@@ -773,11 +773,10 @@ def test_storms_doc_sorts_the_entries_newest_first_and_states_the_band_and_the_r
     assert doc["radius_km_max"] == score.MAX_RADIUS_KM
 
 
-def test_the_storms_schema_requires_non_negative_integer_radius_km_max():
+def test_the_storms_schema_accepts_legacy_index_and_validates_radius_km_max():
     doc = publish.storms_doc([_entry("2024-05-28")], RUN_TIME)
     without = {k: v for k, v in doc.items() if k != "radius_km_max"}
-    with pytest.raises(ValueError, match=r"storms: \$: 'radius_km_max'"):
-        publish.validate(without, "storms")
+    publish.validate(without, "storms")
     with pytest.raises(ValueError, match=r"storms: \$\.radius_km_max"):
         publish.validate(doc | {"radius_km_max": -1}, "storms")
     with pytest.raises(ValueError, match=r"storms: \$\.radius_km_max"):

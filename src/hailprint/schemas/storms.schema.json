@@ -10,7 +10,6 @@
     "run_time",
     "package_version",
     "radius_km_default",
-    "radius_km_max",
     "storms"
   ],
   "properties": {

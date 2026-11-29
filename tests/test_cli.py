@@ -1857,6 +1857,21 @@ def test_publish_does_not_count_skipped_layers_from_a_failed_date(env, capsys):
     }
 
 
+def test_publish_upgrades_existing_storms_index_without_radius_km_max(env):
+    env.add_day(EARLIER)
+    assert cli.main(["publish", str(EARLIER)]) == 0
+    legacy = env.index()
+    del legacy["radius_km_max"]
+    files.write_text_atomic(json.dumps(legacy), env.site / "storms.json")
+
+    env.add_day(LATER)
+    assert cli.main(["publish", str(LATER)]) == 0
+
+    upgraded = env.index()
+    assert upgraded["radius_km_max"] == score.MAX_RADIUS_KM
+    assert [s["storm_date"] for s in upgraded["storms"]] == [str(LATER), str(EARLIER)]
+
+
 def test_publish_with_internet_and_no_internet_file_writes_no_internet_json(env):
     env.add_day(LATER)
 
