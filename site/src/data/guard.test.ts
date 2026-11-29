@@ -385,6 +385,19 @@ describe("guardIndex", () => {
     expect(() => guardIndex({ ...index, radius_km_default: Number.NaN })).toThrow(/radius_km_default is not a number/);
     expect(() => guardIndex({ ...index, radius_km_default: Number.POSITIVE_INFINITY })).toThrow(/radius_km_default is not a number/);
   });
+  it("accepts missing or valid integer radius_km_max and rejects negative, fractional, or non-number values (US-03.2)", () => {
+    expect(guardIndex(index).radius_km_max).toBeUndefined();
+    expect(guardIndex({ ...index, radius_km_default: 0, radius_km_max: 0 }).radius_km_max).toBe(0);
+    expect(guardIndex({ ...index, radius_km_max: 20 }).radius_km_max).toBe(20);
+    expect(() => guardIndex({ ...index, radius_km_default: 6, radius_km_max: 5 })).toThrow(
+      /^storms\.json: radius_km_default \(6\) exceeds radius_km_max \(5\)/,
+    );
+    expect(() => guardIndex({ ...index, radius_km_max: -1 })).toThrow(/^storms\.json: radius_km_max is not a count/);
+    expect(() => guardIndex({ ...index, radius_km_max: 20.5 })).toThrow(/^storms\.json: radius_km_max is not a count/);
+    expect(() => guardIndex({ ...index, radius_km_max: Number.NaN })).toThrow(/^storms\.json: radius_km_max is not a number/);
+    expect(() => guardIndex({ ...index, radius_km_max: "20" })).toThrow(/^storms\.json: radius_km_max is not a number/);
+    expect(() => guardIndex({ ...index, radius_km_max: null })).toThrow(/^storms\.json: radius_km_max is not a number/);
+  });
   it("enforces E8 integer radius, calendar-valid unique newest-first storm dates, and folder-date path matching (US-03.2, US-03.3)", () => {
     expect(() => guardIndex({ ...index, radius_km_default: 5.5 })).toThrow(/radius_km_default/);
     expect(() => guardIndex({ ...index, radius_km_default: -1 })).toThrow(/radius_km_default/);
@@ -612,6 +625,29 @@ describe("guardPipeline", () => {
   it("rejects a document without the archive key and accepts archive null", () => {
     expect(() => guardPipeline(without(pipeline, "archive"))).toThrow(/^pipeline\.json: archive/);
     expect(guardPipeline({ ...pipeline, archive: null }).archive).toBeNull();
+  });
+  it("accepts missing or valid skipped_layers on runs and rejects malformed or negative counts (US-04.1)", () => {
+    expect(guardPipeline(pipeline).runs[0]!.skipped_layers).toBeUndefined();
+    const withSkipped = { ...pipeline, runs: [{ ...run, skipped_layers: { warnings: 0, power: 1, internet: 2 } }] };
+    expect(guardPipeline(withSkipped).runs[0]!.skipped_layers).toEqual({ warnings: 0, power: 1, internet: 2 });
+    expect(() => guardPipeline({ ...pipeline, runs: [{ ...run, skipped_layers: null }] })).toThrow(
+      /^pipeline\.json: runs\[0\]\.skipped_layers is not an object/,
+    );
+    expect(() => guardPipeline({ ...pipeline, runs: [{ ...run, skipped_layers: { warnings: 0, power: 1 } }] })).toThrow(
+      /^pipeline\.json: runs\[0\]\.skipped_layers\.internet is not a number/,
+    );
+    expect(() =>
+      guardPipeline({ ...pipeline, runs: [{ ...run, skipped_layers: { warnings: -1, power: 0, internet: 0 } }] }),
+    ).toThrow(/^pipeline\.json: runs\[0\]\.skipped_layers\.warnings is not a count/);
+    expect(() =>
+      guardPipeline({ ...pipeline, runs: [{ ...run, skipped_layers: { warnings: 0, power: 1.5, internet: 0 } }] }),
+    ).toThrow(/^pipeline\.json: runs\[0\]\.skipped_layers\.power is not a count/);
+    expect(() =>
+      guardPipeline({
+        ...pipeline,
+        runs: [{ ...run, skipped_layers: { warnings: 0, power: 0, internet: 0, extra: 1 } }],
+      }),
+    ).toThrow(/^pipeline\.json: runs\[0\]\.skipped_layers\.extra is not an allowed key/);
   });
 });
 

@@ -277,7 +277,7 @@ export function PointCheck({ index }: { index: StormsIndex }) {
     if (swaths.status === "error") {
       resultsSection = <ErrorState error={swaths.error} onRetry={swaths.retry} />;
     } else if (swathData === null) {
-      resultsSection = swaths.showLoading ? <LoadingState file={SWATH_FILE} /> : null;
+      resultsSection = swaths.showLoading ? <LoadingState file={SWATH_FILE} shape="table" /> : null;
     } else {
       const firstCropStatus = rows[0]?.cropStatus ?? "inside";
       resultsSection = (

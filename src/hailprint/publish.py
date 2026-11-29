@@ -2,7 +2,7 @@
 
 import json
 import math
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from datetime import UTC, date, datetime
 from functools import cache
 from importlib.metadata import version
@@ -53,7 +53,7 @@ RECEIPT_FILES = (
     ("warnings", "warnings"),
 )
 # The entry file keys an older index lacks; merge_entries fills each with null.
-IMPACT_KEYS = ("power", "internet", "warnings")
+IMPACT_KEYS: tuple[LayerKind, ...] = ("power", "internet", "warnings")
 
 
 @cache
@@ -472,6 +472,7 @@ def storms_doc(entries: list[Doc], run_time: datetime) -> Doc:
         "run_time": _utc_text(run_time),
         "package_version": version("hailprint"),
         "radius_km_default": score.DEFAULT_RADIUS_KM,
+        "radius_km_max": score.MAX_RADIUS_KM,
         "storms": sorted(entries, key=lambda entry: entry["storm_date"], reverse=True),
     }
 
@@ -573,14 +574,22 @@ def merge_runs(old: list[Doc], new: Doc) -> list[Doc]:
     return sorted([new, *kept], key=lambda run: run["run_time"], reverse=True)[:MAX_RUNS]
 
 
-def run_entry(storm_dates: list[str], file_count: int, run_time: datetime) -> Doc:
+def run_entry(
+    storm_dates: list[str],
+    file_count: int,
+    run_time: datetime,
+    skipped_layers: Mapping[LayerKind, int] | None = None,
+) -> Doc:
     """One run log row: the run time, the package version, the storm dates, the file count."""
-    return {
+    entry: Doc = {
         "run_time": _utc_text(run_time),
         "package_version": version("hailprint"),
         "storm_dates": storm_dates,
         "file_count": file_count,
     }
+    if skipped_layers is not None:
+        entry["skipped_layers"] = {kind: int(skipped_layers[kind]) for kind in IMPACT_KEYS}
+    return entry
 
 
 def pipeline_doc(

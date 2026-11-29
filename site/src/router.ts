@@ -47,7 +47,7 @@ export type Route =
 
 export type Target =
   | { area: "live" }
-  | { area: "storms"; date: string; tab?: Tab; step?: number }
+  | { area: "storms"; date?: string; tab?: Tab; step?: number }
   | { area: "scorecard"; view?: ScorecardView }
   | { area: "try"; tool?: TryTool }
   | { area: "method"; page?: MethodPage }
@@ -102,6 +102,7 @@ export function match(path: string): Route {
 export function href(target: Target): string {
   if (target.area === "live") return "/live";
   if (target.area === "storms") {
+    if (target.date === undefined) return "/storms";
     const tab = target.tab ?? "map";
     const step = tab === "map" && target.step !== undefined && isStep(target.step) ? `/${target.step}` : "";
     return `/storms/${target.date}/${tab}${step}`;

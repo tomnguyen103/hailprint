@@ -18,6 +18,7 @@ const stub = vi.hoisted(() => ({
   shown: [] as { error: { message: string }; inLayout: boolean }[],
   headers: [] as string[],
   empties: [] as { sentence: string; link?: { href: string } }[],
+  loadingCalls: [] as { file: string; shape?: string }[],
   storms: [{ storm_date: "2024-05-28" }] as Record<string, unknown>[],
   index: null as Record<string, unknown> | null,
   liveProps: [] as { newest?: string | null }[],
@@ -65,7 +66,10 @@ vi.mock("./shell/states", async () => {
       stub.headers.push(props.title);
       return null;
     },
-    LoadingState: () => null,
+    LoadingState: (props: { file: string; shape?: string }) => {
+      stub.loadingCalls.push(props);
+      return null;
+    },
   };
 });
 vi.mock("./state/route", () => ({ useRoute: () => stub.current }));
@@ -283,6 +287,7 @@ describe("App", () => {
     stub.shown.length = 0;
     stub.headers.length = 0;
     stub.empties.length = 0;
+    stub.loadingCalls.length = 0;
     stub.storms = [{ storm_date: "2024-05-28" }];
     stub.index = null;
     stub.liveProps.length = 0;
@@ -370,12 +375,50 @@ describe("App", () => {
 
     expect(stub.log.at(-1)).toBe("live");
     expect(stub.shown).toEqual([]);
-    expect((stub.layouts.at(-1) as unknown as { active: string }).active).toBe("live");
+    expect((stub.layouts.at(-1) as unknown as { active: string; storms?: unknown }).active).toBe("live");
+    expect((stub.layouts.at(-1) as unknown as { storms?: unknown }).storms).toBeUndefined();
     expect(stub.liveProps.at(-1)?.newest).toBeNull();
 
     stub.index = null;
     await mount();
     expect(stub.liveProps.at(-1)?.newest).toBe("2024-05-28");
+    expect((stub.layouts.at(-1) as unknown as { storms?: unknown }).storms).toEqual([{ storm_date: "2024-05-28" }]);
+  });
+
+  it("passes explicit table shape to LoadingState in ScorePane", async () => {
+    const { ScorePane } = await import("./storms/score-pane");
+    const { resetRadiusKm } = await import("./state/radius");
+    resetRadiusKm();
+    setFetch(() => new Promise<Response>(() => {}));
+    vi.stubGlobal("window", { setTimeout, clearTimeout });
+    const storm = {
+      storm_date: "2024-05-28",
+      report_count: 1,
+      max_size_in: 1.5,
+      report_source: "wcm" as const,
+      max_mesh_mm: 40,
+      scored_reports: 1,
+      excluded_reports: 0,
+      table: [],
+      parcel_total: null,
+      files: { swath: "s", reports: "r", pairs: "storms/2024-05-28/pairs.json", zip_counts: null, warnings: null, power: null, internet: null },
+    };
+    try {
+      await act(() =>
+        render(
+          h(ScorePane, { storm, reports: { status: "loading" } }),
+          host,
+        ),
+      );
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(350);
+      });
+      expect(stub.loadingCalls.at(-1)).toEqual({ file: "pairs.json", shape: "table" });
+    } finally {
+      await act(() => render(null, host));
+      setFetch(null);
+      resetRadiusKm();
+    }
   });
 });
 
@@ -813,6 +856,36 @@ describe("ReceiptChip & ScopeDrawer accessibility", () => {
       expect(runText).toContain("uv run hailprint score 2024-05-28 --radius-km 5");
       expect(runText).toContain("cd site && npm run dev");
       expect(runText).toContain("Download table CSV");
+      await act(() => render(null, runHost as unknown as HTMLElement));
+
+      // While pairs.json is pending, Run uses index.radius_km_max instead of DEFAULT_MAX_RADIUS_KM
+      clearFileCache();
+      resetRadiusKm();
+      setFetch(() => new Promise(() => {}));
+      const pendingHost = makeEl("div");
+      const findInputs = (n: FakeDomNode, out: FakeDomNode[] = []): FakeDomNode[] => {
+        if (n.tagName === "INPUT" && n["type"] === "range") out.push(n);
+        for (const c of n.childNodes) findInputs(c, out);
+        return out;
+      };
+      await act(() =>
+        render(
+          h(Run, {
+            index: {
+              confidence: sampleReceipt.confidence,
+              run_time: "2024-06-02T00:00:00Z",
+              package_version: sampleReceipt.package_version,
+              radius_km_default: 5,
+              radius_km_max: 14,
+              storms: [storm],
+            },
+          }),
+          pendingHost as unknown as HTMLElement,
+        ),
+      );
+      const pendingSlider = findInputs(pendingHost)[0];
+      expect(pendingSlider?.["max"]).toBe(14);
+      await act(() => render(null, pendingHost as unknown as HTMLElement));
     } finally {
       setFetch(null);
       clearFileCache();
@@ -843,12 +916,26 @@ describe("ReceiptChip & ScopeDrawer accessibility", () => {
 
     const footerNodes = walk(footerTree);
     expect(footerNodes.some((n) => n.type === "p" && (n.props as { class?: string }).class === "caveat" && n.props.children === CAVEAT)).toBe(true);
+    const sourceLink = footerNodes.find((n) => n.type === "a");
+    expect(sourceLink).toBeDefined();
+    expect((sourceLink!.props as { target?: string; rel?: string }).target).toBe("_blank");
+    expect((sourceLink!.props as { target?: string; rel?: string }).rel).toBe("noopener noreferrer");
     expect(footerNodes.some((n) => typeof n.type === "function")).toBe(false);
     expect(footerNodes.some((n) => n.type === "fieldset" || n.type === "input")).toBe(false);
 
-    const topBarTree = TopBar({ routePath: "/live", isDesktop: true, navExpanded: false, onToggleNav: () => {} });
+    const { Breadcrumb } = await import("./shell/breadcrumb");
+    const topBarTree = TopBar({
+      routePath: "/storms/2099-01-01/map",
+      storms: [storm],
+      isDesktop: true,
+      navExpanded: false,
+      onToggleNav: () => {},
+    });
     const topBarNodes = walk(topBarTree);
     expect(topBarNodes.filter((n) => n.type === ThemeToggle)).toHaveLength(1);
+    const breadcrumbNode = topBarNodes.find((n) => n.type === Breadcrumb);
+    expect(breadcrumbNode).toBeDefined();
+    expect((breadcrumbNode!.props as { storms?: unknown }).storms).toEqual([storm]);
 
     // Real Layout renders TopBar, RouteSidebar, and puts <Footer /> inside <main> so .shell keeps <= 2 resting children
     const { Layout: RealLayout } = await vi.importActual<typeof import("./shell/layout")>("./shell/layout");

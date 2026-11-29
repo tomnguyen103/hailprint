@@ -5,12 +5,19 @@
   "description": "One entry per published storm date, newest first: the report facts, the score table at the default radius, and the relative path of each file.",
   "type": "object",
   "additionalProperties": false,
-  "required": ["confidence", "run_time", "package_version", "radius_km_default", "storms"],
+  "required": [
+    "confidence",
+    "run_time",
+    "package_version",
+    "radius_km_default",
+    "storms"
+  ],
   "properties": {
     "confidence": { "type": "string", "minLength": 1 },
     "run_time": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}Z$" },
     "package_version": { "type": "string", "minLength": 1 },
     "radius_km_default": { "type": "integer", "minimum": 0 },
+    "radius_km_max": { "type": "integer", "minimum": 0 },
     "storms": {
       "type": "array",
       "items": {

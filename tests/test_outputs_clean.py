@@ -13,9 +13,9 @@ from hailprint.swath import FORBIDDEN_WORD
 
 OUTPUT_DIRS = [paths.OUT_DIR, paths.DERIVED_DIR, paths.SITE_DATA_DIR]
 SITE_SRC = paths.ROOT / "site" / "src"
+SITE_FIXTURES = paths.ROOT / "site" / "e2e" / "fixtures"
+LIVE_FIXTURES = paths.ROOT / "site" / "src" / "live" / "fixtures"
 SITE_SUFFIXES = (".ts", ".tsx", ".css")
-# JSON has no NaN or Infinity literal; a browser JSON.parse rejects both
-NON_JSON_TOKENS = ("NaN", "Infinity")
 # Byte ceiling of each per-date impact file (spec Q13). The first real build re-checks them.
 SIZE_CEILINGS = {"warnings.geojson": 400_000, "power.json": 60_000, "internet.json": 80_000}
 
@@ -71,6 +71,37 @@ def missing_keys(root):
     ]
 
 
+def non_json_tokens(root):
+    """One `(path, token)` pair per `*.*json` file with a non-JSON constant or syntax error."""
+    hits = []
+    for path in sorted(root.rglob("*.*json")):
+        seen: list[str] = []
+
+        def reject(token: str, found: list[str] = seen) -> None:
+            if token not in found:
+                found.append(token)
+
+        try:
+            json.loads(path.read_text(encoding="utf-8"), parse_constant=reject)
+        except json.JSONDecodeError as exc:
+            hits.append((path, f"invalid JSON: {exc.msg}"))
+        else:
+            hits.extend((path, token) for token in seen)
+    return hits
+
+
+def fixture_dirs():
+    """Return committed site fixture directories that exist."""
+    return [d for d in (SITE_FIXTURES, LIVE_FIXTURES) if d.exists()]
+
+
+def scan_fixtures(dirs):
+    """Return owner-field, forbidden-word, and non-JSON-token hits under fixture directories."""
+    return scan(dirs) + [
+        f"{path}: {token}" for d in dirs if d.exists() for path, token in non_json_tokens(d)
+    ]
+
+
 @pytest.mark.skipif(not any(d.exists() for d in OUTPUT_DIRS), reason="no outputs written yet")
 def test_outputs_contain_no_owner_field_or_forbidden_word():
     assert scan(OUTPUT_DIRS) == []
@@ -78,10 +109,7 @@ def test_outputs_contain_no_owner_field_or_forbidden_word():
 
 @pytest.mark.skipif(not paths.SITE_DATA_DIR.exists(), reason="no published files yet")
 def test_published_files_hold_no_non_json_token():
-    for path in paths.SITE_DATA_DIR.rglob("*.*json"):
-        text = path.read_text(encoding="utf-8")
-        for token in NON_JSON_TOKENS:
-            assert token not in text, (path, token)
+    assert non_json_tokens(paths.SITE_DATA_DIR) == []
 
 
 @pytest.mark.skipif(not paths.SITE_DATA_DIR.exists(), reason="no published files yet")
@@ -181,3 +209,50 @@ def test_the_scan_flags_the_forbidden_word_in_a_parquet_string_cell(tmp_path):
     hits = scan([tmp_path])
 
     assert any("x.parquet" in hit and "column note" in hit for hit in hits)
+
+
+def test_site_e2e_fixtures_contain_no_owner_field_or_forbidden_word():
+    assert SITE_FIXTURES.exists()
+    assert scan_fixtures(fixture_dirs()) == []
+
+
+def test_site_e2e_fixtures_hold_no_non_json_token():
+    assert SITE_FIXTURES.exists()
+    assert [hit for d in fixture_dirs() for hit in non_json_tokens(d)] == []
+
+
+def test_the_scan_flags_an_owner_field_and_forbidden_word_in_synthetic_fixtures(tmp_path):
+    dirty_owner = tmp_path / "data" / "storms.json"
+    dirty_owner.parent.mkdir(parents=True)
+    dirty_owner.write_text(json.dumps({"note": OWNER_FIELDS[0]}), encoding="utf-8")
+    dirty_word = tmp_path / "data" / "swath.geojson"
+    dirty_word.write_text(json.dumps({"note": f"hail {FORBIDDEN_WORD}"}), encoding="utf-8")
+
+    assert scan_fixtures([tmp_path]) == [
+        f"{dirty_owner}: {OWNER_FIELDS[0]}",
+        f"{dirty_word}: {FORBIDDEN_WORD}",
+    ]
+
+
+def test_non_json_tokens_flags_nan_and_infinity_and_allows_quoted_strings(tmp_path):
+    bad_json = tmp_path / "storms.json"
+    bad_geojson = tmp_path / "swath.geojson"
+    bad_neg_inf = tmp_path / "pairs.json"
+    bad_syntax = tmp_path / "broken.json"
+    ok_string = tmp_path / "quoted.json"
+    bad_json.write_text('{"x": NaN}', encoding="utf-8")
+    bad_geojson.write_text('{"x": Infinity}', encoding="utf-8")
+    bad_neg_inf.write_text('{"x": -Infinity}', encoding="utf-8")
+    bad_syntax.write_text('{"x": ', encoding="utf-8")
+    ok_string.write_text('{"note": "NaN and Infinity"}', encoding="utf-8")
+
+    hits = non_json_tokens(tmp_path)
+    assert (bad_json, "NaN") in hits
+    assert (bad_geojson, "Infinity") in hits
+    assert (bad_neg_inf, "-Infinity") in hits
+    assert any(path == bad_syntax and token.startswith("invalid JSON:") for path, token in hits)
+    assert all(path != ok_string for path, _ in hits)
+
+    combined = scan_fixtures([tmp_path])
+    assert f"{bad_json}: NaN" in combined
+    assert all(str(ok_string) not in hit for hit in combined)

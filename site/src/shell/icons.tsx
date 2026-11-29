@@ -144,6 +144,14 @@ export function MenuIcon(p: Props) {
   );
 }
 
+export function CloseIcon(p: Props) {
+  return (
+    <Svg {...p}>
+      <path d="M6 6 18 18M18 6 6 18" />
+    </Svg>
+  );
+}
+
 /** The empty-state glyph: one hailstone outline with a dotted core. */
 export function GlyphIcon(p: Props) {
   return (

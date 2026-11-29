@@ -22,11 +22,13 @@ export function ScorePane({
   storm,
   runTime,
   radiusKm: defaultRadiusKm,
+  maxRadiusKm: indexMaxRadiusKm = DEFAULT_MAX_RADIUS_KM,
   reports,
 }: {
   storm: Storm;
   runTime?: string;
   radiusKm?: number;
+  maxRadiusKm?: number;
   reports: Load<ReportsFile>;
 }) {
   const pairsKey = runTime ? `${runTime}:${storm.files.pairs}` : storm.files.pairs;
@@ -37,7 +39,7 @@ export function ScorePane({
   const fallbackRadius = data?.radius_km_default ?? defaultRadiusKm ?? 5;
   const [radiusKm, setRadiusKm] = useRadiusKm(fallbackRadius);
 
-  const maxRadiusKm = pairs.status === "ready" ? pairs.data.radius_km_max : DEFAULT_MAX_RADIUS_KM;
+  const maxRadiusKm = pairs.status === "ready" ? pairs.data.radius_km_max : indexMaxRadiusKm;
   const activeRadiusKm = clampRadiusKm(radiusKm, maxRadiusKm) ?? 0;
   const table = useMemo<{ rows: TableRow[] } | { error: DataError } | null>(() => {
     if (data === null) return null;
@@ -50,7 +52,7 @@ export function ScorePane({
   }, [data, activeRadiusKm]);
 
   if (pairs.status === "error") return <ErrorState error={pairs.error} onRetry={pairs.retry} />;
-  if (pairs.status === "loading" || table === null) return pairs.showLoading ? <LoadingState file={FILE} /> : null;
+  if (pairs.status === "loading" || table === null) return pairs.showLoading ? <LoadingState file={FILE} shape="table" /> : null;
   if ("error" in table) return <ErrorState error={table.error} onRetry={pairs.retry} />;
 
   const receipt = pairs.data.receipt;

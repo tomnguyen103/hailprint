@@ -5,6 +5,8 @@ it("sends the root to the live view and bare /storms to the newest storm date", 
   expect(match("/")).toEqual({ kind: "redirect-live" });
   expect(match("/storms")).toEqual({ kind: "redirect-latest" });
   expect(match("/storms/")).toEqual({ kind: "redirect-latest" });
+  expect(href({ area: "storms" })).toBe("/storms");
+  expect(match(href({ area: "storms" }))).toEqual({ kind: "redirect-latest" });
 });
 
 it("matches /live and /live/, and gives not-found below it", () => {

@@ -8,6 +8,7 @@ import { TABS, TAB_LABELS, go, href, type Tab } from "../router";
 import { SubTabs } from "../shell/sub-tabs";
 import { useSelectedCounty } from "../state/county";
 import { useLoad } from "../state/load";
+import { indexMaxRadiusKm } from "../state/radius";
 import { useStep } from "../time/use-step";
 import { DataPane } from "./data-pane";
 import { MapPane } from "./map-pane";
@@ -89,7 +90,16 @@ export function Workspace({ index, storm, tab }: Props) {
     );
   }
   else if (tab === "parcels") pane = <ParcelsPane storm={storm} index={index} runTime={index.run_time} />;
-  else if (tab === "score") pane = <ScorePane storm={storm} runTime={index.run_time} radiusKm={index.radius_km_default} reports={reports} />;
+  else if (tab === "score")
+    pane = (
+      <ScorePane
+        storm={storm}
+        runTime={index.run_time}
+        radiusKm={index.radius_km_default}
+        maxRadiusKm={indexMaxRadiusKm(index)}
+        reports={reports}
+      />
+    );
   else pane = <DataPane storm={storm} runTime={index.run_time} reports={reports} power={power} internet={internet} fips={fips} onCounty={setFips} />;
 
   return (

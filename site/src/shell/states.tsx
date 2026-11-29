@@ -1,4 +1,5 @@
 import type { ComponentChildren } from "preact";
+import { useEffect, useState } from "preact/hooks";
 import type { DataError } from "../data/types";
 import { GlyphIcon } from "./icons";
 import { Link } from "./link";
@@ -39,10 +40,14 @@ const BLOCKS: Record<LoadingShape, number> = { table: 6, stats: 4, map: 1, text:
 
 /** A busy region of skeleton blocks in the shape of the loaded region; a hidden status names the file outside the busy region. */
 export function LoadingState({ file, shape = "table" }: { file: string; shape?: LoadingShape }) {
+  const [statusText, setStatusText] = useState("");
+  useEffect(() => {
+    setStatusText(`Load ${file}…`);
+  }, [file]);
   return (
     <>
       <span class="visually-hidden" role="status">
-        Load {file}{"…"}
+        {statusText}
       </span>
       <div class={`state state-loading skeleton-${shape}`} aria-busy="true">
         {Array.from({ length: BLOCKS[shape] }, (_, i) => (

@@ -211,7 +211,7 @@ describe("RouteSidebar and sidebar-header hamburger (US-01.1, US-01.2, US-01.5)"
     const hamburger = findDomNodes(aside, (n) => n.tagName === "BUTTON" && n["aria-controls"] === "route-sidebar")[0]!;
     expect(hamburger).toBeDefined();
     expect(hamburger["aria-label"]).toBe("Collapse sidebar");
-    expect(hamburger["title"]).toBe("Toggle navigation (Ctrl+B)");
+    expect(hamburger["title"]).toBe("Collapse sidebar");
     expect(String(hamburger["class"] ?? "")).toContain("sidebar-toggle");
     expect(hamburger["aria-expanded"]).toBe(true);
 
@@ -221,6 +221,7 @@ describe("RouteSidebar and sidebar-header hamburger (US-01.1, US-01.2, US-01.5)"
     expect(aside["data-collapsed"]).toBe(true);
     expect(hamburger["aria-expanded"]).toBe(false);
     expect(hamburger["aria-label"]).toBe("Expand sidebar");
+    expect(hamburger["title"]).toBe("Expand sidebar");
     expect(storage.get("hailprint-sidebar")).toBe("collapsed");
 
     // Ctrl+B expands again
@@ -420,16 +421,33 @@ describe("RouteSidebar and sidebar-header hamburger (US-01.1, US-01.2, US-01.5)"
     expect(found).toHaveLength(1);
     expect(header.contains(found[0])).toBe(true);
     expect(found[0]!["aria-label"]).toBe("Open navigation");
-    expect(found[0]!["title"]).toBe("Toggle navigation (Ctrl+B)");
+    expect(found[0]!["title"]).toBe("Open navigation");
 
     await act(() => {
       (found[0]!["on_click"] as (e: { type: string }) => void)({ type: "click" });
     });
     expect(hamburgers(host)).toHaveLength(1);
     expect(found[0]!["aria-label"]).toBe("Close navigation");
+    expect(found[0]!["title"]).toBe("Close navigation");
     const aside = findDomNodes(host, (n) => n.tagName === "ASIDE")[0]!;
     const brand = findDomNodes(aside, (n) => n.tagName === "A" && n["href"] === "/")[0];
     expect(brand).toBeDefined();
+
+    // Mobile drawer header holds Close navigation button without aria-controls="route-sidebar"
+    const drawerClose = findDomNodes(
+      aside,
+      (n) => n.tagName === "BUTTON" && String(n["class"] ?? "").includes("drawer-close"),
+    )[0]!;
+    expect(drawerClose).toBeDefined();
+    expect(drawerClose["aria-label"]).toBe("Close navigation");
+    expect(drawerClose["title"]).toBe("Close navigation");
+    expect(drawerClose["aria-controls"]).toBeUndefined();
+    expect(hamburgers(host)).toHaveLength(1);
+
+    await act(() => {
+      (drawerClose["on_click"] as (e: { type: string }) => void)({ type: "click" });
+    });
+    expect(aside["data-mobile-open"]).toBe(false);
     await act(() => render(null, host as unknown as HTMLElement));
   });
 

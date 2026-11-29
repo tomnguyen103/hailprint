@@ -9,7 +9,7 @@ import { ReceiptChip } from "../shell/receipt-chip";
 import { ErrorState, LoadingState } from "../shell/states";
 import { useLoad } from "../state/load";
 import { useAllFiles } from "../state/pairs-all";
-import { DEFAULT_MAX_RADIUS_KM, clampRadiusKm, useRadiusKm } from "../state/radius";
+import { clampRadiusKm, indexMaxRadiusKm, useRadiusKm } from "../state/radius";
 import { cliSequence } from "./cli-commands";
 import { csvOf } from "./csv";
 import { ScopeSelect, newestFirst } from "./try";
@@ -70,7 +70,7 @@ export function Run({ index }: { index: StormsIndex }) {
   const pairsDoc = pairs.status === "ready" && pairs.data[0] ? pairs.data[0] : null;
   const defaultRadius = pairsDoc ? pairsDoc.radius_km_default : index.radius_km_default;
   const [radiusKm, setRadiusKm] = useRadiusKm(defaultRadius);
-  const maxRadius = pairsDoc ? pairsDoc.radius_km_max : DEFAULT_MAX_RADIUS_KM;
+  const maxRadius = pairsDoc ? pairsDoc.radius_km_max : indexMaxRadiusKm(index);
   const activeRadius = clampRadiusKm(radiusKm, maxRadius) ?? 0;
 
   const copy = async (i: number, text: string) => {

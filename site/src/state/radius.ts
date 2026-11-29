@@ -1,9 +1,14 @@
 // Shared verification radius store across Storms > Score, Scorecard, and Try > Run.
 import { useSyncExternalStore } from "preact/compat";
+import type { StormsIndex } from "../data/types";
 
 const DEFAULT_RADIUS_KM = 5;
-// shortcut: DEFAULT_MAX_RADIUS_KM stands in for radius_km_max until the first pairs.json arrives, upgrade when storms.json carries it
 export const DEFAULT_MAX_RADIUS_KM = 20;
+
+/** Return the index max verification radius in km, falling back to DEFAULT_MAX_RADIUS_KM. */
+export function indexMaxRadiusKm(index: Pick<StormsIndex, "radius_km_max">): number {
+  return index.radius_km_max ?? DEFAULT_MAX_RADIUS_KM;
+}
 
 let customRadius: number | null = null;
 const listeners = new Set<() => void>();
@@ -52,5 +57,3 @@ export function useRadiusKm(fallback: number = DEFAULT_RADIUS_KM): [number, (nex
   const radius = useSyncExternalStore(subscribeRadius, getSnapshot);
   return [radius ?? fallback, setRadiusKm];
 }
-
-

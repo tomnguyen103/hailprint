@@ -1,7 +1,7 @@
 import type { Storm } from "../data/types";
 import { Breadcrumb } from "./breadcrumb";
 import { GlobalSearch } from "./global-search";
-import { MenuIcon } from "./icons";
+import { SidebarToggle } from "./sidebar-toggle";
 import { ThemeToggle } from "./theme-toggle";
 
 interface Props {
@@ -18,19 +18,13 @@ export function TopBar({ routePath, storms, isDesktop, navExpanded, onToggleNav 
     <header class="top-bar">
       <div class="top-bar-left">
         {isDesktop ? null : (
-          <button
-            type="button"
-            class="icon-button sidebar-toggle"
-            aria-label={navExpanded ? "Close navigation" : "Open navigation"}
-            aria-expanded={navExpanded}
-            aria-controls="route-sidebar"
-            title="Toggle navigation (Ctrl+B)"
-            onClick={onToggleNav}
-          >
-            <MenuIcon size={20} />
-          </button>
+          <SidebarToggle
+            expanded={navExpanded}
+            label={navExpanded ? "Close navigation" : "Open navigation"}
+            onToggle={onToggleNav}
+          />
         )}
-        <Breadcrumb routePath={routePath} />
+        <Breadcrumb routePath={routePath} storms={storms} />
       </div>
       <div class="top-bar-center">
         <GlobalSearch storms={storms} />

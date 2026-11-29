@@ -191,7 +191,7 @@ export function buildSearchItems(storms: readonly Storm[]): GlobalSearchItem[] {
     keywords: "scorecard pooled table grid curve hss pod far csi threshold",
   }));
 
-  const countyRoute = landingDate ? href({ area: "storms", date: landingDate, tab: "data" }) : "/storms";
+  const countyRoute = landingDate ? href({ area: "storms", date: landingDate, tab: "data" }) : href({ area: "storms" });
   const countyItems: GlobalSearchItem[] = METRO_COUNTIES.map(([fips, name]) => ({
     id: `county-${fips}`,
     group: "County",

@@ -26,6 +26,7 @@ from hailprint import (
     publish_run,
     reports,
     sbw,
+    score,
     swath,
 )
 from hailprint import files as files_module
@@ -768,7 +769,19 @@ def test_storms_doc_sorts_the_entries_newest_first_and_states_the_band_and_the_r
     assert doc["confidence"] == swath.CONFIDENCE
     assert doc["run_time"] == "2024-05-29T13:00:07Z"
     assert doc["package_version"] == version("hailprint")
-    assert doc["radius_km_default"] == 5
+    assert doc["radius_km_default"] == score.DEFAULT_RADIUS_KM
+    assert doc["radius_km_max"] == score.MAX_RADIUS_KM
+
+
+def test_the_storms_schema_accepts_legacy_index_and_validates_radius_km_max():
+    doc = publish.storms_doc([_entry("2024-05-28")], RUN_TIME)
+    without = {k: v for k, v in doc.items() if k != "radius_km_max"}
+    publish.validate(without, "storms")
+    with pytest.raises(ValueError, match=r"storms: \$\.radius_km_max"):
+        publish.validate(doc | {"radius_km_max": -1}, "storms")
+    with pytest.raises(ValueError, match=r"storms: \$\.radius_km_max"):
+        publish.validate(doc | {"radius_km_max": 1.5}, "storms")
+    publish.validate(doc | {"radius_km_max": 0}, "storms")
 
 
 def test_storms_doc_of_no_entry_validates():
@@ -1234,6 +1247,23 @@ def test_pipeline_schema_refuses_a_directory_a_missing_archive_and_a_bad_date():
     bad_date["runs"][0]["storm_dates"] = ["28-05-2024"]
     with pytest.raises(ValueError, match=r"pipeline: \$\.runs\[0\]\.storm_dates\[0\]"):
         publish.validate(bad_date, "pipeline")
+
+
+def test_pipeline_schema_accepts_old_runs_and_validates_skipped_layers():
+    publish.validate(_pipeline_doc(), "pipeline")
+    counts = {"warnings": 1, "power": 2, "internet": 0}
+    run_with_skips = publish.run_entry(["2024-05-28"], 4, RUN_TIME, skipped_layers=counts)
+    assert run_with_skips["skipped_layers"] == counts
+    publish.validate(_pipeline_doc(runs=[run_with_skips, _run("2024-05-28T13:00:07Z")]), "pipeline")
+
+    for bad in (
+        {"warnings": 1, "power": 0},
+        {"warnings": -1, "power": 0, "internet": 0},
+        {"warnings": 0, "power": 0, "internet": 0, "extra": 1},
+    ):
+        bad_run = _run() | {"skipped_layers": bad}
+        with pytest.raises(ValueError, match=r"pipeline: \$\.runs\[0\]\.skipped_layers"):
+            publish.validate(_pipeline_doc(runs=[bad_run]), "pipeline")
 
 
 def test_pipeline_dumps_refuses_the_forbidden_word():
@@ -1947,6 +1977,11 @@ def test_a_date_without_a_warnings_parquet_gets_a_null_key_and_loses_a_stale_fil
     assert cli.main(["publish"]) == 0
 
     assert not (two_days.storm_dir(LATER) / "warnings.geojson").exists()
+    assert two_days.pipeline()["runs"][0]["skipped_layers"] == {
+        "warnings": 0,
+        "power": 0,
+        "internet": 0,
+    }
     assert (two_days.storm_dir(EARLIER) / "warnings.geojson").exists()
     keys = {e["storm_date"]: e["files"]["warnings"] for e in two_days.index()["storms"]}
     assert keys == {"2024-05-28": None, "2023-06-23": "storms/2023-06-23/warnings.geojson"}
@@ -1990,6 +2025,11 @@ def test_a_warnings_parquet_without_metadata_skips_its_layer_and_publishes_the_d
     assert (two_days.storm_dir(EARLIER) / "warnings.geojson").exists()
     assert (two_days.storm_dir(LATER) / "swath.geojson").exists()
     assert not (two_days.storm_dir(LATER) / "warnings.geojson").exists()
+    assert two_days.pipeline()["runs"][0]["skipped_layers"] == {
+        "warnings": 1,
+        "power": 0,
+        "internet": 0,
+    }
 
 
 def test_corrupt_untouched_earlier_run_pairs_json_aborts_before_overwriting_new_date(two_days):

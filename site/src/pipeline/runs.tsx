@@ -1,8 +1,20 @@
 import { useRef, useState } from "preact/hooks";
-import type { PipelineRun } from "../data/types";
+import type { PipelineRun, SkippedLayers } from "../data/types";
 import { href } from "../router";
 import { Link } from "../shell/link";
 import { EmptyState } from "../shell/states";
+
+const SKIPPED_KEYS = ["warnings", "power", "internet"] as const;
+
+function skippedTotal(skipped?: SkippedLayers): number | null {
+  if (skipped === undefined) return null;
+  return skipped.warnings + skipped.power + skipped.internet;
+}
+
+function nonZeroSkipped(skipped?: SkippedLayers): Array<[typeof SKIPPED_KEYS[number], number]> {
+  if (skipped === undefined) return [];
+  return SKIPPED_KEYS.flatMap((k) => (skipped[k] > 0 ? [[k, skipped[k]] as [typeof k, number]] : []));
+}
 
 /** The run log as a table of row buttons, newest first, and the inspector of the pressed run. */
 export function Runs({ runs }: { runs: PipelineRun[] }) {
@@ -18,6 +30,7 @@ export function Runs({ runs }: { runs: PipelineRun[] }) {
   }
   const at = Math.min(selected, runs.length - 1);
   const run = runs[at]!;
+  const skippedDetails = nonZeroSkipped(run.skipped_layers);
 
   /** ArrowDown and ArrowUp move focus between the row buttons; Enter and click press one. */
   const onKey = (event: KeyboardEvent) => {
@@ -42,21 +55,26 @@ export function Runs({ runs }: { runs: PipelineRun[] }) {
                 <th scope="col" class="num">Version</th>
                 <th scope="col" class="num">Storm dates</th>
                 <th scope="col" class="num">Files</th>
+                <th scope="col" class="num">Skipped</th>
               </tr>
             </thead>
             <tbody>
-              {runs.map((r, i) => (
-                <tr key={r.run_time}>
-                  <td>
-                    <button type="button" class="row-pick mono" aria-pressed={i === at} onClick={() => setSelected(i)}>
-                      {r.run_time}
-                    </button>
-                  </td>
-                  <td class="num">{r.package_version}</td>
-                  <td class="num">{r.storm_dates.length}</td>
-                  <td class="num">{r.file_count}</td>
-                </tr>
-              ))}
+              {runs.map((r, i) => {
+                const skipped = skippedTotal(r.skipped_layers);
+                return (
+                  <tr key={r.run_time}>
+                    <td>
+                      <button type="button" class="row-pick mono" aria-pressed={i === at} onClick={() => setSelected(i)}>
+                        {r.run_time}
+                      </button>
+                    </td>
+                    <td class="num">{r.package_version}</td>
+                    <td class="num">{r.storm_dates.length}</td>
+                    <td class="num">{r.file_count}</td>
+                    <td class="num">{skipped === null ? "\u2014" : skipped}</td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>
@@ -68,6 +86,17 @@ export function Runs({ runs }: { runs: PipelineRun[] }) {
         <div class="pane-note">
           <span class="mono">{run.file_count}</span> files, version <span class="mono">{run.package_version}</span>
         </div>
+        {skippedDetails.length > 0 ? (
+          <div class="pane-note">
+            Skipped layers:{" "}
+            {skippedDetails.map(([layer, n], idx) => (
+              <span key={layer}>
+                {idx > 0 ? ", " : ""}
+                {layer} <span class="mono">{n}</span>
+              </span>
+            ))}
+          </div>
+        ) : null}
         <ul class="date-list">
           {run.storm_dates.map((date) => (
             <li key={date}>
