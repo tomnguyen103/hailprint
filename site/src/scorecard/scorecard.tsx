@@ -19,7 +19,7 @@ import { ReceiptChip } from "../shell/receipt-chip";
 import { EmptyState, ErrorState, LoadingState, PageHeader } from "../shell/states";
 import { SubTabs } from "../shell/sub-tabs";
 import { usePairsAll } from "../state/pairs-all";
-import { DEFAULT_MAX_RADIUS_KM, clampRadiusKm, useRadiusKm } from "../state/radius";
+import { clampRadiusKm, indexMaxRadiusKm, useRadiusKm } from "../state/radius";
 import { GridView } from "./grid-view";
 import { TableView } from "./table-view";
 import { ThresholdCurve } from "./threshold-curve";
@@ -59,7 +59,7 @@ export function Scorecard({ index, view }: { index: StormsIndex; view: Scorecard
   const data = filtered?.pairs ?? null;
   const activeStormCount = filtered?.storms.length ?? index.storms.length;
   const maxRadiusKm =
-    data !== null && data.length > 0 ? Math.min(...data.map((f) => f.radius_km_max)) : DEFAULT_MAX_RADIUS_KM;
+    data !== null && data.length > 0 ? Math.min(...data.map((f) => f.radius_km_max)) : indexMaxRadiusKm(index);
   const activeRadius = clampRadiusKm(radius, maxRadiusKm) ?? 0;
 
   const table = useMemo(

@@ -120,6 +120,9 @@ export function guardIndex(value: unknown): StormsIndex {
   runTime(file, root["run_time"], "run_time");
   str(file, root["package_version"], "package_version");
   count(file, root["radius_km_default"], "radius_km_default");
+  if (root["radius_km_max"] !== undefined) {
+    count(file, root["radius_km_max"], "radius_km_max");
+  }
   const seenDates = new Set<string>();
   let prevDate: string | null = null;
   list(file, root["storms"], "storms").forEach((item, i) => {
@@ -202,6 +205,12 @@ export function guardPipeline(value: unknown): PipelineFile {
     runTime(file, run["run_time"], `${at}.run_time`);
     dates(file, run["storm_dates"], `${at}.storm_dates`);
     count(file, run["file_count"], `${at}.file_count`);
+    if (run["skipped_layers"] !== undefined) {
+      const skipped = rec(file, run["skipped_layers"], `${at}.skipped_layers`);
+      for (const key of ["warnings", "power", "internet"]) {
+        count(file, skipped[key], `${at}.skipped_layers.${key}`);
+      }
+    }
   });
   if (!("archive" in root)) throw new DataError(file, "archive is missing");
   if (root["archive"] !== null) {
@@ -229,6 +238,9 @@ export function guardPairs(value: unknown): Pairs {
   const root = rec(file, value, "pairs");
   guardReceipt(file, root["receipt"]);
   count(file, root["radius_km_default"], "radius_km_default");
+  if (root["radius_km_max"] !== undefined) {
+    count(file, root["radius_km_max"], "radius_km_max");
+  }
   count(file, root["radius_km_max"], "radius_km_max");
   const radiusDefault = root["radius_km_default"] as number;
   const radiusMax = root["radius_km_max"] as number;

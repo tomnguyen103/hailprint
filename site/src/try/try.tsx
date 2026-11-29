@@ -8,7 +8,7 @@ import { TOOL_LABELS, TRY_TOOLS, href, type TryTool } from "../router";
 import { PageHeader } from "../shell/states";
 import { SubTabs } from "../shell/sub-tabs";
 import { useAllFiles } from "../state/pairs-all";
-import { DEFAULT_MAX_RADIUS_KM, clampRadiusKm } from "../state/radius";
+import { clampRadiusKm, indexMaxRadiusKm } from "../state/radius";
 import { Compare } from "./compare";
 import { newestFirst } from "./compare-data";
 import { PointCheck } from "./point";
@@ -59,7 +59,7 @@ export function useScopeRows(index: StormsIndex, scope: string, radius: number) 
   );
   const data = load.status === "ready" ? load.data : null;
   const maxRadiusKm =
-    data !== null && data.length > 0 ? Math.min(...data.map((f) => f.radius_km_max)) : DEFAULT_MAX_RADIUS_KM;
+    data !== null && data.length > 0 ? Math.min(...data.map((f) => f.radius_km_max)) : indexMaxRadiusKm(index);
   const activeRadius = clampRadiusKm(radius, maxRadiusKm) ?? 0;
   const table = useMemo(() => (data === null ? null : pooledRows(data, activeRadius)), [data, activeRadius]);
   const first = data?.[0];

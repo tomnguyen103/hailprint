@@ -74,6 +74,7 @@ export interface StormsIndex {
   run_time: string;
   package_version: string;
   radius_km_default: number;
+  radius_km_max?: number;
   storms: Storm[];
 }
 
@@ -183,12 +184,19 @@ export interface InternetFile {
   counties: InternetCounty[];
 }
 
+export interface SkippedLayers {
+  warnings: number;
+  power: number;
+  internet: number;
+}
+
 /** One `publish` run in the run log, newest first in `pipeline.json`. */
 export interface PipelineRun {
   run_time: string;
   package_version: string;
   storm_dates: string[];
   file_count: number;
+  skipped_layers?: SkippedLayers;
 }
 
 export interface ArchiveYear {

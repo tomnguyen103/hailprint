@@ -13,18 +13,33 @@ import { Runs } from "./runs";
 import { Sources } from "./sources";
 
 const FILE = "pipeline.json";
+const FRESH_MAX_MS = 26 * 3_600_000;
+const AGING_MAX_MS = 50 * 3_600_000;
 
-// shortcut: the Pipeline services dot reads presence in the published file, upgrade to a freshness rule when a cron runs
-export function services(file: PipelineFile) {
+export type ServiceState = "fresh" | "aging" | "stale" | "missing";
+
+function publishFreshness(runTime: string, now: Date): Exclude<ServiceState, "missing"> {
+  const then = new Date(runTime).getTime();
+  if (Number.isNaN(then)) return "stale";
+  const ageMs = Math.max(0, now.getTime() - then);
+  if (ageMs <= FRESH_MAX_MS) return "fresh";
+  if (ageMs <= AGING_MAX_MS) return "aging";
+  return "stale";
+}
+
+/** Return each pipeline service with its publish-freshness or missing state. */
+export function services(file: PipelineFile, now: Date = new Date()): { name: string; state: ServiceState }[] {
   const has = (key: "source" | "product", word: string) =>
     file.sources.some((s) => s[key].toLowerCase().split(/[^a-z0-9]+/).includes(word));
+  const freshness = publishFreshness(file.run_time, now);
+  const status = (present: boolean): ServiceState => (present ? freshness : "missing");
   return [
-    { name: "MESH archive", ok: file.archive !== null || has("source", "mrms") },
-    { name: "SPC reports", ok: has("product", "hail") || has("source", "spc") },
-    { name: "HCAD parcels", ok: has("source", "hcad") },
-    { name: "IEM warnings", ok: has("source", "iem") },
-    { name: "EAGLE-I/ODIN", ok: has("source", "eaglei") || has("source", "odin") },
-    { name: "IODA", ok: has("source", "ioda") },
+    { name: "MESH archive", state: status(file.archive !== null || has("source", "mrms")) },
+    { name: "SPC reports", state: status(has("product", "hail") || has("source", "spc")) },
+    { name: "HCAD parcels", state: status(has("source", "hcad")) },
+    { name: "IEM warnings", state: status(has("source", "iem")) },
+    { name: "EAGLE-I/ODIN", state: status(has("source", "eaglei") || has("source", "odin")) },
+    { name: "IODA", state: status(has("source", "ioda")) },
   ];
 }
 
@@ -65,7 +80,7 @@ export function Pipeline({ view }: { view: PipelineView }) {
         <ul class="service-list">
           {services(data).map((s) => (
             <li key={s.name} class="service">
-              <span class="dot" data-state={s.ok ? "ok" : "missing"} role="img" aria-label={s.ok ? "present" : "missing"} />
+              <span class="dot" data-state={s.state} role="img" aria-label={s.state} />
               <span>{s.name}</span>
             </li>
           ))}

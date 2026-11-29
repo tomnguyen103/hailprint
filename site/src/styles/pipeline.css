@@ -1,4 +1,4 @@
-/* Pipeline: the monitoring archetype. Services with a presence dot in the scope sidebar; run log, coverage, and sources in the main column. */
+/* Pipeline: the monitoring archetype. Services with a freshness dot in the scope sidebar; run log, coverage, and sources in the main column. */
 
 .service-list {
   display: grid;
@@ -21,7 +21,6 @@
   padding: 0 8px;
 }
 
-/* shortcut: the dot reads presence in the published file, upgrade to a freshness rule when a cron runs */
 .dot {
   width: 10px;
   height: 10px;
@@ -30,6 +29,18 @@
 
 .dot[data-state="ok"] {
   background: var(--primary);
+}
+
+.dot[data-state="fresh"] {
+  background: var(--success);
+}
+
+.dot[data-state="aging"] {
+  background: var(--warning);
+}
+
+.dot[data-state="stale"] {
+  background: var(--danger);
 }
 
 .dot[data-state="missing"] {
