@@ -1,0 +1,338 @@
+import { readFile } from "node:fs/promises";
+import { dirname, join, normalize, sep } from "node:path";
+import { fileURLToPath } from "node:url";
+import { expect, type Page, type Route, test } from "@playwright/test";
+
+const FIXTURES = join(dirname(fileURLToPath(import.meta.url)), "fixtures");
+
+// 1x1 transparent PNG for offline MapLibre sprite requests during E2E runs.
+const EMPTY_PNG = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=",
+  "base64",
+);
+
+async function handleE2eRoute(route: Route): Promise<void> {
+  const url = new URL(route.request().url());
+  if (url.hostname === "protomaps.github.io") {
+    if (url.pathname.endsWith(".json")) {
+      return route.fulfill({ status: 200, contentType: "application/json", body: "{}" });
+    }
+    if (url.pathname.endsWith(".png")) {
+      return route.fulfill({ status: 200, contentType: "image/png", body: EMPTY_PNG });
+    }
+    return route.fulfill({ status: 200, contentType: "application/x-protobuf", body: Buffer.alloc(0) });
+  }
+  if (url.hostname !== "localhost" && url.hostname !== "127.0.0.1") {
+    return route.abort();
+  }
+  if (!url.pathname.startsWith("/data/")) {
+    return route.continue();
+  }
+  const file = normalize(join(FIXTURES, url.pathname));
+  if (!file.startsWith(FIXTURES + sep)) {
+    return route.fulfill({ status: 404 });
+  }
+  try {
+    return await route.fulfill({ body: await readFile(file), contentType: "application/json" });
+  } catch {
+    return route.fulfill({ status: 404 });
+  }
+}
+
+function trackErrors(page: Page) {
+  const consoleErrors: string[] = [];
+  const pageErrors: string[] = [];
+  page.on("console", (msg) => {
+    if (msg.type() === "error") consoleErrors.push(msg.text());
+  });
+  page.on("pageerror", (err) => {
+    pageErrors.push(err.message);
+  });
+  return { consoleErrors, pageErrors };
+}
+
+test.beforeEach(async ({ page }) => {
+  await page.route("**/*", handleE2eRoute);
+});
+
+test.describe("Mobile shell and responsive layout (375x812)", () => {
+  test.use({ viewport: { width: 375, height: 812 } });
+
+  test("drawer open/close controls, single hamburger, mono crumb, and no horizontal overflow", async ({ page }) => {
+    const { consoleErrors, pageErrors } = trackErrors(page);
+
+    await page.goto("/storms/2026-08-28/map/39");
+    await expect(page.locator(".breadcrumb")).toBeVisible();
+    await page.evaluate(() => document.fonts.ready);
+
+    // Only one hamburger exists in the DOM
+    const hamburgers = page.locator('button[aria-controls="route-sidebar"]');
+    await expect(hamburgers).toHaveCount(1);
+    await expect(hamburgers).toHaveAttribute("aria-label", "Open navigation");
+
+    // Mono storm-date crumb stays readable without collapsing
+    const dateCrumb = page.locator(".breadcrumb li.crumb-mono a");
+    await expect(dateCrumb).toHaveText("2026-08-28");
+    const dateBox = await dateCrumb.boundingBox();
+    expect(dateBox).not.toBeNull();
+    expect(dateBox!.width).toBeGreaterThanOrEqual(70);
+
+    // Open drawer via hamburger
+    await hamburgers.click();
+    const drawer = page.locator('aside#route-sidebar[role="dialog"][data-mobile-open="true"]');
+    await expect(drawer).toBeVisible();
+
+    // Explicit close button inside .route-sidebar-header has >= 44x44 tap target and closes drawer
+    const closeBtn = drawer.locator('.route-sidebar-header button[aria-label="Close navigation"]');
+    await expect(closeBtn).toBeVisible();
+    const closeBox = await closeBtn.boundingBox();
+    expect(closeBox).not.toBeNull();
+    expect(closeBox!.width).toBeGreaterThanOrEqual(44);
+    expect(closeBox!.height).toBeGreaterThanOrEqual(44);
+    await closeBtn.click();
+    await expect(drawer).toBeHidden();
+
+    // Escape closes drawer (wait for modal focus trap effect to attach)
+    await hamburgers.click();
+    await expect(drawer).toBeVisible();
+    await expect(drawer.locator(".wordmark")).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(drawer).toBeHidden();
+
+    // Scrim closes drawer
+    await hamburgers.click();
+    await expect(drawer).toBeVisible();
+    await page.locator(".route-sidebar-backdrop").dispatchEvent("mousedown");
+    await expect(drawer).toBeHidden();
+
+    // Sub-tabs and no page-level horizontal overflow on storm score
+    await page.goto("/storms/2026-08-28/score");
+    await expect(page.locator(".sub-tabs")).toBeVisible();
+    const scoreDoc = await page.evaluate(() => ({
+      scrollWidth: document.documentElement.scrollWidth,
+      clientWidth: document.documentElement.clientWidth,
+    }));
+    expect(scoreDoc.scrollWidth).toBeLessThanOrEqual(scoreDoc.clientWidth);
+
+    // Dot and no page-level horizontal overflow on /live and /pipeline/runs
+    await page.goto("/live");
+    await expect(page.locator(".live-freshness .dot")).toBeVisible();
+    const liveDoc = await page.evaluate(() => ({
+      scrollWidth: document.documentElement.scrollWidth,
+      clientWidth: document.documentElement.clientWidth,
+    }));
+    expect(liveDoc.scrollWidth).toBeLessThanOrEqual(liveDoc.clientWidth);
+
+    await page.goto("/pipeline/runs");
+    await expect(page.locator(".sub-tabs")).toBeVisible();
+    await page.getByRole("button", { name: "Services" }).click();
+    await expect(page.locator(".service-list .dot").first()).toBeVisible();
+    await page.keyboard.press("Escape");
+    const pipeDoc = await page.evaluate(() => ({
+      scrollWidth: document.documentElement.scrollWidth,
+      clientWidth: document.documentElement.clientWidth,
+    }));
+    expect(pipeDoc.scrollWidth).toBeLessThanOrEqual(pipeDoc.clientWidth);
+
+    expect(consoleErrors).toEqual([]);
+    expect(pageErrors).toEqual([]);
+  });
+});
+
+test.describe("Breadcrumb contract", () => {
+  test.use({ viewport: { width: 1280, height: 800 } });
+
+  test("preserves step on date crumb, plain text for unknown date, Storms crumb on /storms, explicit separators", async ({
+    page,
+  }) => {
+    const { consoleErrors, pageErrors } = trackErrors(page);
+
+    // /storms/<date>/map/39 preserves /39 on date crumb href and sets aria-current="page" only on last item
+    await page.goto("/storms/2026-08-28/map/39");
+    const crumbs = page.locator(".breadcrumb li");
+    await expect(crumbs).toHaveCount(3);
+    await expect(page.locator(".breadcrumb .crumb-sep")).toHaveCount(2);
+    await expect(page.locator('.breadcrumb .crumb-sep[aria-hidden="true"]').first()).toHaveText("/");
+
+    const stormsCrumbLink = crumbs.nth(0).locator("a");
+    await expect(stormsCrumbLink).toHaveAttribute("href", "/storms");
+    await expect(crumbs.nth(0).locator('[aria-current="page"]')).toHaveCount(0);
+
+    const dateCrumbLink = crumbs.nth(1).locator("a");
+    await expect(dateCrumbLink).toHaveAttribute("href", "/storms/2026-08-28/map/39");
+    await expect(crumbs.nth(1).locator('[aria-current="page"]')).toHaveCount(0);
+
+    await expect(crumbs.nth(2).locator('[aria-current="page"]')).toHaveText("Map");
+
+    // Unknown storm date renders plain text (not a link, no aria-current)
+    await page.goto("/storms/2099-01-01/map");
+    const unknownDateCrumb = page.locator(".breadcrumb li").nth(1);
+    await expect(unknownDateCrumb.locator("a")).toHaveCount(0);
+    await expect(unknownDateCrumb.locator('[aria-current="page"]')).toHaveCount(0);
+    await expect(unknownDateCrumb.locator("span.mono")).toHaveText("2099-01-01");
+
+    // /storms renders Storms crumb while storms.json is pending, then redirects to newest storm
+    let releaseStorms!: () => void;
+    const stormsGate = new Promise<void>((resolve) => {
+      releaseStorms = resolve;
+    });
+    await page.route("**/data/storms.json", async (route) => {
+      await stormsGate;
+      await handleE2eRoute(route);
+    });
+    await page.goto("/storms", { waitUntil: "domcontentloaded" });
+    await expect(page.locator(".breadcrumb li")).toHaveCount(1);
+    await expect(page.locator('.breadcrumb li [aria-current="page"]')).toHaveText("Storms");
+    releaseStorms();
+    await expect(page).toHaveURL(/\/storms\/2026-08-28\/map$/);
+
+    expect(consoleErrors).toEqual([]);
+    expect(pageErrors).toEqual([]);
+  });
+});
+
+for (const [width, height] of [
+  [1280, 800],
+  [1920, 1080],
+] as const) {
+  test.describe(`Desktop shell and routes (${width}x${height})`, () => {
+    test.use({ viewport: { width, height } });
+
+    test("sidebar collapse/expand, Ctrl+K search, theme toggle, footer link, and zero errors across routes", async ({
+      page,
+    }) => {
+      const { consoleErrors, pageErrors } = trackErrors(page);
+
+      await page.goto("/live");
+      await expect(page.locator("h1")).toHaveText("Live · Harris County");
+
+      // Sidebar collapse/expand (256px <-> 56px)
+      const sidebar = page.locator("aside#route-sidebar");
+      await expect(sidebar).toHaveAttribute("data-collapsed", "false");
+      expect((await sidebar.boundingBox())!.width).toBe(256);
+
+      await page.locator('button[aria-label="Collapse sidebar"]').click();
+      await expect(sidebar).toHaveAttribute("data-collapsed", "true");
+      expect((await sidebar.boundingBox())!.width).toBe(56);
+
+      await page.locator('button[aria-label="Expand sidebar"]').click();
+      await expect(sidebar).toHaveAttribute("data-collapsed", "false");
+      expect((await sidebar.boundingBox())!.width).toBe(256);
+
+      // Ctrl+K GlobalSearch modal
+      await page.keyboard.press("Control+k");
+      const searchDialog = page.locator('[role="dialog"][aria-label="Search Hailprint"]');
+      await expect(searchDialog).toBeVisible();
+      await searchDialog.locator('input[role="combobox"]').fill("2026-08-28");
+      await expect(searchDialog.locator('[role="option"]').first()).toContainText("2026-08-28");
+      await page.keyboard.press("Escape");
+      await expect(searchDialog).toBeHidden();
+
+      // Theme toggle Light <-> Dark (rgb(12, 17, 29) dark bg)
+      const themeTrigger = page.locator('button.theme-trigger[aria-label="Theme"]');
+      await themeTrigger.click();
+      await page.locator('[role="menuitemradio"]', { hasText: "Dark" }).click();
+      await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+      const darkBg = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+      expect(darkBg).toBe("rgb(12, 17, 29)");
+
+      await themeTrigger.click();
+      await page.locator('[role="menuitemradio"]', { hasText: "Light" }).click();
+      await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
+      const lightBg = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+      expect(lightBg).toBe("rgb(255, 255, 255)");
+
+      // Footer target="_blank" rel="noopener noreferrer"
+      const sourceLink = page.locator('footer.site-footer a', { hasText: "Source code" });
+      await expect(sourceLink).toHaveAttribute("target", "_blank");
+      await expect(sourceLink).toHaveAttribute("rel", "noopener noreferrer");
+
+      // Visit all core routes and verify zero errors & no horizontal overflow
+      for (const route of [
+        "/storms/2026-08-28/map/39",
+        "/storms/2026-08-28/score",
+        "/scorecard/curve",
+        "/try/point",
+        "/try/tune",
+        "/pipeline/runs",
+        "/nope",
+      ]) {
+        await page.goto(route);
+        await expect(page.locator("main")).toBeVisible();
+        const doc = await page.evaluate(() => ({
+          scrollWidth: document.documentElement.scrollWidth,
+          clientWidth: document.documentElement.clientWidth,
+        }));
+        expect(doc.scrollWidth).toBeLessThanOrEqual(doc.clientWidth);
+      }
+
+      expect(consoleErrors).toEqual([]);
+      expect(pageErrors).toEqual([]);
+    });
+  });
+}
+
+test.describe("Tune max radius and Pipeline states", () => {
+  test.use({ viewport: { width: 1280, height: 800 } });
+
+  test("Tune reads radius_km_max from storms.json before pairs.json resolves", async ({ page }) => {
+    const { consoleErrors, pageErrors } = trackErrors(page);
+
+    const raw = JSON.parse(await readFile(join(FIXTURES, "data", "storms.json"), "utf-8"));
+    raw.radius_km_max = 14;
+    await page.route("**/data/storms.json", (route) =>
+      route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(raw) }),
+    );
+    let releasePairs!: () => void;
+    const pairsGate = new Promise<void>((resolve) => {
+      releasePairs = resolve;
+    });
+    await page.route("**/data/storms/*/pairs.json", async (route) => {
+      await pairsGate;
+      await handleE2eRoute(route);
+    });
+
+    await page.goto("/try/tune");
+    const radiusSlider = page.locator('.radius-slider input[type="range"]').first();
+    await expect(radiusSlider).toHaveAttribute("max", "14");
+    releasePairs();
+    await expect(page.locator(".metric-row")).toBeVisible();
+
+    expect(consoleErrors).toEqual([]);
+    expect(pageErrors).toEqual([]);
+  });
+
+  test("Pipeline displays fresh/aging/stale/missing service dots and skipped_layers on /pipeline/runs", async ({
+    page,
+  }) => {
+    const { consoleErrors, pageErrors } = trackErrors(page);
+    const basePipeline = JSON.parse(await readFile(join(FIXTURES, "data", "pipeline.json"), "utf-8"));
+
+    // 1) Base fixture: skipped_layers rendered on /pipeline/runs + missing IODA/EAGLE-I
+    await page.goto("/pipeline/runs");
+    await expect(page.locator("table[aria-label='Run log'] thead")).toContainText("Skipped");
+    await expect(page.locator("table[aria-label='Run log'] tbody tr").first().locator("td").last()).toHaveText("3");
+    await expect(page.locator('section[aria-live="polite"]')).toContainText("Skipped layers: warnings 1, internet 2");
+
+    // 2) Verify fresh (1h ago), aging (30h ago), stale (60h ago), and missing dot states
+    const isoOffset = (hoursAgo: number) =>
+      new Date(Date.now() - hoursAgo * 3_600_000).toISOString().replace(/\.\d{3}Z$/, "Z");
+
+    for (const [hoursAgo, expectedState] of [
+      [1, "fresh"],
+      [30, "aging"],
+      [60, "stale"],
+    ] as const) {
+      const doc = { ...basePipeline, run_time: isoOffset(hoursAgo) };
+      await page.route("**/data/pipeline.json", (route) =>
+        route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(doc) }),
+      );
+      await page.goto("/pipeline/runs");
+      await expect(page.locator(`.service-list .dot[data-state="${expectedState}"]`).first()).toBeVisible();
+      await expect(page.locator('.service-list .dot[data-state="missing"]').first()).toBeVisible();
+    }
+
+    expect(consoleErrors).toEqual([]);
+    expect(pageErrors).toEqual([]);
+  });
+});

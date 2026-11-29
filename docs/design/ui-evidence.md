@@ -1,15 +1,15 @@
-head: bfffdfe0a2b78f250da2468d892eb9214ecb8a0b
+head: 6f2fd2e2e539a829416c54000663f34901cc75ab
 
 # UI evidence
 
 This file is the capture receipt for the shell standard (`docs/audits/ui-audit-2026-11-24.md`, T11).
 Each row names one render state at 375, 1280, and 1920 px and the `design.md` section that it is compared with.
-The captures sit under `docs/design/captures/batch-b/` and show commit d530da3. Batch A captures sit under `docs/design/captures/batch-a/`. The known-gap fix captures sit under `docs/design/captures/gaps/` and show commit bfb52c4 (the squash of fba838c on main). The matrix-fit captures sit under `docs/design/captures/matrix/` (light) and `docs/design/captures/gaps-dark/` (dark).
-Line 1 names the last UI commit on main, which the matrix-fit captures show (bfffdfe, the squash of 5848d2b).
+The captures sit under `docs/design/captures/batch-b/` and show commit d530da3. Batch A captures sit under `docs/design/captures/batch-a/`. The known-gap fix captures sit under `docs/design/captures/gaps/` and show commit bfb52c4 (the squash of fba838c on main). The matrix-fit captures sit under `docs/design/captures/matrix/` (light) and `docs/design/captures/gaps-dark/` (dark). The Phase 1 and Phase 2 captures sit under `docs/design/captures/phase1-2/` (light and dark across all three viewports) and show `feat/remaining-work-resolution`.
+Line 1 names the last UI commit on main, which the Phase 1 and Phase 2 captures show.
 
 ## Method
 
-- Browser: Playwright Chromium against the Vite dev server with the local `site/data/`.
+- Browser: Playwright Chromium against the Vite dev server (`npm run test:e2e`) and the production preview build (`npm run test:e2e:prod`, `vite preview` on `127.0.0.1:4174`) with `site/data/` and `site/e2e/fixtures/data/`.
 - Viewports: 375x812, 1280x800, and 1920x1080.
 - Loading: every storm data request is held open, so the skeleton stays on screen.
 - Error: `pairs.json` answers HTTP 500.
@@ -46,6 +46,24 @@ Line 1 names the last UI commit on main, which the matrix-fit captures show (bff
 | error | `/storms/2024-05-28/score (pairs.json 500)` | `batch-b/error-375.png`, pass | `batch-b/error-1280.png`, pass | `batch-b/error-1920.png`, pass | Shell; Copy and domain rules |
 | rail | `/storms/2024-05-28/score` | not applicable | `batch-b/rail-1280.png`, pass | `batch-b/rail-1920.png`, pass | Shell; Sanctioned deviations (56 px rail) |
 | drawer | `/storms/2024-05-28/score` | `batch-b/drawer-375.png`, pass | not applicable | not applicable | Shell (288 px modal drawer) |
+| live-phase1-2-light | `/live` | `phase1-2/live-light-375.png`, pass | `phase1-2/live-light-1280.png`, pass | `phase1-2/live-light-1920.png`, pass | Shell; Signature elements; Light |
+| live-phase1-2-dark | `/live` | `phase1-2/live-dark-375.png`, pass | `phase1-2/live-dark-1280.png`, pass | `phase1-2/live-dark-1920.png`, pass | Shell; Signature elements; Dark |
+| storms-map-phase1-2-light | `/storms/2024-05-28/map` | `phase1-2/storms-map-light-375.png`, pass | `phase1-2/storms-map-light-1280.png`, pass | `phase1-2/storms-map-light-1920.png`, pass | Shell; Hail ramp; Impact tokens; Light |
+| storms-map-phase1-2-dark | `/storms/2024-05-28/map` | `phase1-2/storms-map-dark-375.png`, pass | `phase1-2/storms-map-dark-1280.png`, pass | `phase1-2/storms-map-dark-1920.png`, pass | Shell; Hail ramp; Impact tokens; Dark |
+| storms-score-phase1-2-light | `/storms/2024-05-28/score` | `phase1-2/storms-score-light-375.png`, pass | `phase1-2/storms-score-light-1280.png`, pass | `phase1-2/storms-score-light-1920.png`, pass | Shell; Shape and density; Light |
+| storms-score-phase1-2-dark | `/storms/2024-05-28/score` | `phase1-2/storms-score-dark-375.png`, pass | `phase1-2/storms-score-dark-1280.png`, pass | `phase1-2/storms-score-dark-1920.png`, pass | Shell; Shape and density; Dark |
+| scorecard-curve-phase1-2-light | `/scorecard/curve` | `phase1-2/scorecard-curve-light-375.png`, pass | `phase1-2/scorecard-curve-light-1280.png`, pass | `phase1-2/scorecard-curve-light-1920.png`, pass | Shell; Type; Matrix fit; Light |
+| scorecard-curve-phase1-2-dark | `/scorecard/curve` | `phase1-2/scorecard-curve-dark-375.png`, pass | `phase1-2/scorecard-curve-dark-1280.png`, pass | `phase1-2/scorecard-curve-dark-1920.png`, pass | Shell; Type; Matrix fit; Dark |
+| try-point-phase1-2-light | `/try/point` | `phase1-2/try-point-light-375.png`, pass | `phase1-2/try-point-light-1280.png`, pass | `phase1-2/try-point-light-1920.png`, pass | Shell; Shape and density; Light |
+| try-point-phase1-2-dark | `/try/point` | `phase1-2/try-point-dark-375.png`, pass | `phase1-2/try-point-dark-1280.png`, pass | `phase1-2/try-point-dark-1920.png`, pass | Shell; Shape and density; Dark |
+| try-tune-phase1-2-light | `/try/tune` | `phase1-2/try-tune-light-375.png`, pass | `phase1-2/try-tune-light-1280.png`, pass | `phase1-2/try-tune-light-1920.png`, pass | Shell; Type; Light |
+| try-tune-phase1-2-dark | `/try/tune` | `phase1-2/try-tune-dark-375.png`, pass | `phase1-2/try-tune-dark-1280.png`, pass | `phase1-2/try-tune-dark-1920.png`, pass | Shell; Type; Dark |
+| pipeline-runs-phase1-2-light | `/pipeline/runs` | `phase1-2/pipeline-runs-light-375.png`, pass | `phase1-2/pipeline-runs-light-1280.png`, pass | `phase1-2/pipeline-runs-light-1920.png`, pass | Shell; Pipeline freshness; Light |
+| pipeline-runs-phase1-2-dark | `/pipeline/runs` | `phase1-2/pipeline-runs-dark-375.png`, pass | `phase1-2/pipeline-runs-dark-1280.png`, pass | `phase1-2/pipeline-runs-dark-1920.png`, pass | Shell; Pipeline freshness; Dark |
+| not-found-phase1-2-light | `/nope` | `phase1-2/not-found-light-375.png`, pass | `phase1-2/not-found-light-1280.png`, pass | `phase1-2/not-found-light-1920.png`, pass | Shell; Copy and domain rules; Light |
+| not-found-phase1-2-dark | `/nope` | `phase1-2/not-found-dark-375.png`, pass | `phase1-2/not-found-dark-1280.png`, pass | `phase1-2/not-found-dark-1920.png`, pass | Shell; Copy and domain rules; Dark |
+| drawer-phase1-2-light | `/storms/2024-05-28/map` | `phase1-2/drawer-light-375.png`, pass | not applicable | not applicable | Shell (288 px drawer, Close button); Light |
+| drawer-phase1-2-dark | `/storms/2024-05-28/map` | `phase1-2/drawer-dark-375.png`, pass | not applicable | not applicable | Shell (288 px drawer, Close button); Dark |
 
 ## Measurements
 
@@ -64,7 +82,9 @@ Line 1 names the last UI commit on main, which the matrix-fit captures show (bff
 | Table fit | `.table-fit` (`width: auto`) on the `/scorecard/table` table, the two `/storms/<date>/score` tables, and the HSS matrix | at 1920 px: scorecard table 384 px, per-class table 278 px, report outcomes 568 px, matrix 680 px (1017 px before the matrix fit); before: 1328 px and 1600 px (`gaps/storms-score-1920.png`, `gaps/scorecard-curve-1920.png`) |
 | Matrix fit | each HSS matrix column header puts the inch label on line 1 and the mm label on line 2, so the matrix fits its pane at 1280 px | table `getBoundingClientRect().width` 680 px; `.table-scroll` `clientWidth` 976 px at 1280 px and 1616 px at 1920 px; `scrollWidth <= clientWidth` at both; 654 px in a 343 px pane at 375 px; before: 1017 px (`matrix/scorecard-curve-1280.png`); `site/e2e/matrix.e2e.ts` checks `scrollWidth <= clientWidth` at 1280 and 1920 px and fails at 1280 px (1017 px in 976 px) without the line break |
 | Matrix header name | the line break keeps a space in the accessible name of each column header | Playwright `ariaSnapshot()` at 1280 px: `columnheader "≥ 0.75 in (19.05 mm)"` and 6 more in the same form; `site/e2e/matrix.e2e.ts` checks the first name |
-| Dark theme | the gap routes paint the dark tokens (`localStorage.theme = "dark"`) with no page scroll sideways | `getComputedStyle(document.body).backgroundColor` is `rgb(12, 17, 29)` and `documentElement.scrollWidth <= innerWidth` on `/scorecard/curve`, `/scorecard/table`, `/try/compare`, and `/storms/2024-05-28/score` at 375, 1280, and 1920 px (`gaps-dark/`) |
+| Dark theme | the gap routes paint the dark tokens (`localStorage.theme = "dark"`) with no page scroll sideways | `getComputedStyle(document.body).backgroundColor` is `rgb(12, 17, 29)` and `documentElement.scrollWidth <= innerWidth` on `/scorecard/curve`, `/scorecard/table`, `/try/compare`, and `/storms/2024-05-28/score` at 375, 1280, and 1920 px (`gaps-dark/`) and across `phase1-2/` |
+| Production E2E | `npm run test:e2e` and `npm run test:e2e:prod` (`vite preview` on `127.0.0.1:4174` with SPA fallback) | 8 passed on dev and 8 passed on production build (`matrix.e2e.ts` + `shell.e2e.ts`) with 0 console errors and 0 page errors |
+| DOM audit | `dom-audit.mjs --shape three-pane` on `/live`, `/scorecard/curve`, `/try/point`, and `/pipeline/runs` at 390x844, 1280x800, and 1920x1080 | exit 0 across all 3 viewports (0 HIGH, 0 MEDIUM) |
 | Impeccable detector | exit 0 on `site/src` | exit 0 |
 
 Computed fonts at 1280x800 (`getComputedStyle`, first family):

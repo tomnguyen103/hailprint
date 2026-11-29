@@ -8,7 +8,7 @@ const FIXTURES = join(dirname(fileURLToPath(import.meta.url)), "fixtures");
 test.beforeEach(async ({ page }) => {
   await page.route("**/*", async (route) => {
     const url = new URL(route.request().url());
-    if (url.hostname !== "localhost") return route.abort();
+    if (url.hostname !== "localhost" && url.hostname !== "127.0.0.1") return route.abort();
     if (!url.pathname.startsWith("/data/")) return route.continue();
     const file = normalize(join(FIXTURES, url.pathname));
     if (!file.startsWith(FIXTURES + sep)) return route.fulfill({ status: 404 });

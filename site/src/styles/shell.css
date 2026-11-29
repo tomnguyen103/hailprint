@@ -775,7 +775,7 @@
 .site-footer a {
   display: inline-flex;
   align-items: center;
-  min-height: 24px;
+  min-height: 40px;
 }
 
 .caveat {
