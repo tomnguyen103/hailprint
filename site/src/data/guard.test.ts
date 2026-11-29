@@ -387,8 +387,11 @@ describe("guardIndex", () => {
   });
   it("accepts missing or valid integer radius_km_max and rejects negative, fractional, or non-number values (US-03.2)", () => {
     expect(guardIndex(index).radius_km_max).toBeUndefined();
-    expect(guardIndex({ ...index, radius_km_max: 0 }).radius_km_max).toBe(0);
+    expect(guardIndex({ ...index, radius_km_default: 0, radius_km_max: 0 }).radius_km_max).toBe(0);
     expect(guardIndex({ ...index, radius_km_max: 20 }).radius_km_max).toBe(20);
+    expect(() => guardIndex({ ...index, radius_km_default: 6, radius_km_max: 5 })).toThrow(
+      /^storms\.json: radius_km_default \(6\) exceeds radius_km_max \(5\)/,
+    );
     expect(() => guardIndex({ ...index, radius_km_max: -1 })).toThrow(/^storms\.json: radius_km_max is not a count/);
     expect(() => guardIndex({ ...index, radius_km_max: 20.5 })).toThrow(/^storms\.json: radius_km_max is not a count/);
     expect(() => guardIndex({ ...index, radius_km_max: Number.NaN })).toThrow(/^storms\.json: radius_km_max is not a number/);
@@ -639,6 +642,12 @@ describe("guardPipeline", () => {
     expect(() =>
       guardPipeline({ ...pipeline, runs: [{ ...run, skipped_layers: { warnings: 0, power: 1.5, internet: 0 } }] }),
     ).toThrow(/^pipeline\.json: runs\[0\]\.skipped_layers\.power is not a count/);
+    expect(() =>
+      guardPipeline({
+        ...pipeline,
+        runs: [{ ...run, skipped_layers: { warnings: 0, power: 0, internet: 0, extra: 1 } }],
+      }),
+    ).toThrow(/^pipeline\.json: runs\[0\]\.skipped_layers\.extra is not an allowed key/);
   });
 });
 

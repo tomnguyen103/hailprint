@@ -22,11 +22,13 @@ export function ScorePane({
   storm,
   runTime,
   radiusKm: defaultRadiusKm,
+  maxRadiusKm: indexMaxRadiusKm = DEFAULT_MAX_RADIUS_KM,
   reports,
 }: {
   storm: Storm;
   runTime?: string;
   radiusKm?: number;
+  maxRadiusKm?: number;
   reports: Load<ReportsFile>;
 }) {
   const pairsKey = runTime ? `${runTime}:${storm.files.pairs}` : storm.files.pairs;
@@ -37,7 +39,7 @@ export function ScorePane({
   const fallbackRadius = data?.radius_km_default ?? defaultRadiusKm ?? 5;
   const [radiusKm, setRadiusKm] = useRadiusKm(fallbackRadius);
 
-  const maxRadiusKm = pairs.status === "ready" ? pairs.data.radius_km_max : DEFAULT_MAX_RADIUS_KM;
+  const maxRadiusKm = pairs.status === "ready" ? pairs.data.radius_km_max : indexMaxRadiusKm;
   const activeRadiusKm = clampRadiusKm(radiusKm, maxRadiusKm) ?? 0;
   const table = useMemo<{ rows: TableRow[] } | { error: DataError } | null>(() => {
     if (data === null) return null;

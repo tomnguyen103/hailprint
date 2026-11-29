@@ -1,23 +1,8 @@
-import { readFile } from "node:fs/promises";
-import { dirname, join, normalize, sep } from "node:path";
-import { fileURLToPath } from "node:url";
 import { expect, test } from "@playwright/test";
-
-const FIXTURES = join(dirname(fileURLToPath(import.meta.url)), "fixtures");
+import { installFixtureRoute } from "./fixtures";
 
 test.beforeEach(async ({ page }) => {
-  await page.route("**/*", async (route) => {
-    const url = new URL(route.request().url());
-    if (url.hostname !== "localhost" && url.hostname !== "127.0.0.1") return route.abort();
-    if (!url.pathname.startsWith("/data/")) return route.continue();
-    const file = normalize(join(FIXTURES, url.pathname));
-    if (!file.startsWith(FIXTURES + sep)) return route.fulfill({ status: 404 });
-    try {
-      return await route.fulfill({ body: await readFile(file), contentType: "application/json" });
-    } catch {
-      return route.fulfill({ status: 404 });
-    }
-  });
+  await installFixtureRoute(page);
 });
 
 for (const [width, height] of [

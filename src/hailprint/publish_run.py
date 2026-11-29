@@ -200,7 +200,7 @@ def run(
     run_time = now
     built: list[tuple[date, dict[str, str], dict]] = []
     entries, written, failed = [], [], []
-    skipped_layers: dict[publish.LayerKind, int] = {"warnings": 0, "power": 0, "internet": 0}
+    skipped_layers: dict[publish.LayerKind, int] = dict.fromkeys(publish.IMPACT_KEYS, 0)
     file_count = 0
     for storm_date, swath_path in selected:
         try:
@@ -216,6 +216,7 @@ def run(
         has_zips = zips_path.exists()
         spc = publish.spc_source(storm_date)
         hcad = publish.hcad_source(zips_path.name) if has_zips else None
+        day_skipped: dict[publish.LayerKind, int] = {}
         try:
             mrms, max_mesh_mm = publish.swath_source(swath_path)
             texts, entry = publish.build_day(
@@ -234,14 +235,14 @@ def run(
                     dirs.warnings / sbw.file_name(storm_date),
                     storm_date,
                     run_time,
-                    skipped=skipped_layers,
+                    skipped=day_skipped,
                 ),
                 power=impact_layer(
                     "power",
                     dirs.power / power.day_file_name(storm_date),
                     storm_date,
                     run_time,
-                    skipped=skipped_layers,
+                    skipped=day_skipped,
                 ),
                 # shortcut: internet publish gated by --with-internet, remove the gate when IODA
                 # replies
@@ -250,7 +251,7 @@ def run(
                     dirs.internet / internet.file_name(storm_date),
                     storm_date,
                     run_time,
-                    skipped=skipped_layers,
+                    skipped=day_skipped,
                 )
                 if with_internet
                 else None,
@@ -260,6 +261,8 @@ def run(
             print(f"{storm_date}: {detail}", file=sys.stderr)
             failed.append(storm_date.isoformat())
             continue
+        for kind, count in day_skipped.items():
+            skipped_layers[kind] += count
         built.append((storm_date, texts, entry))
     if not built:
         raise RuntimeError(

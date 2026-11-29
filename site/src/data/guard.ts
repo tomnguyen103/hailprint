@@ -87,9 +87,10 @@ function runTime(file: string, value: unknown, path: string): void {
 }
 
 /** A whole number of files or days, never negative. */
-function count(file: string, value: unknown, path: string): void {
+function count(file: string, value: unknown, path: string): number {
   const n = num(file, value, path);
   if (!Number.isInteger(n) || n < 0) throw new DataError(file, `${path} is not a count`);
+  return n;
 }
 
 function filePath(file: string, value: unknown, path: string, pattern: RegExp, stormDate?: string): void {
@@ -119,9 +120,12 @@ export function guardIndex(value: unknown): StormsIndex {
   str(file, root["confidence"], "confidence");
   runTime(file, root["run_time"], "run_time");
   str(file, root["package_version"], "package_version");
-  count(file, root["radius_km_default"], "radius_km_default");
+  const radiusDefault = count(file, root["radius_km_default"], "radius_km_default");
   if (root["radius_km_max"] !== undefined) {
-    count(file, root["radius_km_max"], "radius_km_max");
+    const radiusMax = count(file, root["radius_km_max"], "radius_km_max");
+    if (radiusDefault > radiusMax) {
+      throw new DataError(file, `radius_km_default (${radiusDefault}) exceeds radius_km_max (${radiusMax})`);
+    }
   }
   const seenDates = new Set<string>();
   let prevDate: string | null = null;
@@ -191,6 +195,8 @@ function dates(file: string, value: unknown, path: string): void {
   list(file, value, path).forEach((v, j) => date(file, v, `${path}[${j}]`));
 }
 
+const SKIPPED_LAYER_KEYS = ["warnings", "power", "internet"];
+
 export function guardPipeline(value: unknown): PipelineFile {
   const file = "pipeline.json";
   const root = rec(file, value, "pipeline");
@@ -207,7 +213,12 @@ export function guardPipeline(value: unknown): PipelineFile {
     count(file, run["file_count"], `${at}.file_count`);
     if (run["skipped_layers"] !== undefined) {
       const skipped = rec(file, run["skipped_layers"], `${at}.skipped_layers`);
-      for (const key of ["warnings", "power", "internet"]) {
+      for (const key of Object.keys(skipped)) {
+        if (!SKIPPED_LAYER_KEYS.includes(key)) {
+          throw new DataError(file, `${at}.skipped_layers.${key} is not an allowed key`);
+        }
+      }
+      for (const key of SKIPPED_LAYER_KEYS) {
         count(file, skipped[key], `${at}.skipped_layers.${key}`);
       }
     }
@@ -237,13 +248,8 @@ export function guardPairs(value: unknown): Pairs {
   const file = "pairs.json";
   const root = rec(file, value, "pairs");
   guardReceipt(file, root["receipt"]);
-  count(file, root["radius_km_default"], "radius_km_default");
-  if (root["radius_km_max"] !== undefined) {
-    count(file, root["radius_km_max"], "radius_km_max");
-  }
-  count(file, root["radius_km_max"], "radius_km_max");
-  const radiusDefault = root["radius_km_default"] as number;
-  const radiusMax = root["radius_km_max"] as number;
+  const radiusDefault = count(file, root["radius_km_default"], "radius_km_default");
+  const radiusMax = count(file, root["radius_km_max"], "radius_km_max");
   if (radiusDefault > radiusMax) {
     throw new DataError(file, `radius_km_default (${radiusDefault}) exceeds radius_km_max (${radiusMax})`);
   }

@@ -1,43 +1,7 @@
 import { readFile } from "node:fs/promises";
-import { dirname, join, normalize, sep } from "node:path";
-import { fileURLToPath } from "node:url";
-import { expect, type Page, type Route, test } from "@playwright/test";
-
-const FIXTURES = join(dirname(fileURLToPath(import.meta.url)), "fixtures");
-
-// 1x1 transparent PNG for offline MapLibre sprite requests during E2E runs.
-const EMPTY_PNG = Buffer.from(
-  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=",
-  "base64",
-);
-
-async function handleE2eRoute(route: Route): Promise<void> {
-  const url = new URL(route.request().url());
-  if (url.hostname === "protomaps.github.io") {
-    if (url.pathname.endsWith(".json")) {
-      return route.fulfill({ status: 200, contentType: "application/json", body: "{}" });
-    }
-    if (url.pathname.endsWith(".png")) {
-      return route.fulfill({ status: 200, contentType: "image/png", body: EMPTY_PNG });
-    }
-    return route.fulfill({ status: 200, contentType: "application/x-protobuf", body: Buffer.alloc(0) });
-  }
-  if (url.hostname !== "localhost" && url.hostname !== "127.0.0.1") {
-    return route.abort();
-  }
-  if (!url.pathname.startsWith("/data/")) {
-    return route.continue();
-  }
-  const file = normalize(join(FIXTURES, url.pathname));
-  if (!file.startsWith(FIXTURES + sep)) {
-    return route.fulfill({ status: 404 });
-  }
-  try {
-    return await route.fulfill({ body: await readFile(file), contentType: "application/json" });
-  } catch {
-    return route.fulfill({ status: 404 });
-  }
-}
+import { join } from "node:path";
+import { expect, type Page, test } from "@playwright/test";
+import { FIXTURES, handleE2eRoute, installFixtureRoute } from "./fixtures";
 
 function trackErrors(page: Page) {
   const consoleErrors: string[] = [];
@@ -52,7 +16,7 @@ function trackErrors(page: Page) {
 }
 
 test.beforeEach(async ({ page }) => {
-  await page.route("**/*", handleE2eRoute);
+  await installFixtureRoute(page);
 });
 
 test.describe("Mobile shell and responsive layout (375x812)", () => {
@@ -133,6 +97,24 @@ test.describe("Mobile shell and responsive layout (375x812)", () => {
       clientWidth: document.documentElement.clientWidth,
     }));
     expect(pipeDoc.scrollWidth).toBeLessThanOrEqual(pipeDoc.clientWidth);
+
+    // Dark theme at 375x812: rgb(12, 17, 29), mobile drawer open/close, and zero horizontal overflow
+    await page.locator('button.theme-trigger[aria-label="Theme"]').click();
+    await page.locator('[role="menuitemradio"]', { hasText: "Dark" }).click();
+    await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+    const darkBg = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+    expect(darkBg).toBe("rgb(12, 17, 29)");
+
+    await hamburgers.click();
+    await expect(drawer).toBeVisible();
+    await closeBtn.click();
+    await expect(drawer).toBeHidden();
+
+    const darkDoc = await page.evaluate(() => ({
+      scrollWidth: document.documentElement.scrollWidth,
+      clientWidth: document.documentElement.clientWidth,
+    }));
+    expect(darkDoc.scrollWidth).toBeLessThanOrEqual(darkDoc.clientWidth);
 
     expect(consoleErrors).toEqual([]);
     expect(pageErrors).toEqual([]);
@@ -311,6 +293,12 @@ test.describe("Tune max radius and Pipeline states", () => {
     // 1) Base fixture: skipped_layers rendered on /pipeline/runs + missing IODA/EAGLE-I
     await page.goto("/pipeline/runs");
     await expect(page.locator("table[aria-label='Run log'] thead")).toContainText("Skipped");
+    const runLogScroll = page.locator(".table-scroll", { has: page.locator("table[aria-label='Run log']") });
+    const runLogMetrics = await runLogScroll.evaluate((el) => ({
+      scrollWidth: el.scrollWidth,
+      clientWidth: el.clientWidth,
+    }));
+    expect(runLogMetrics.scrollWidth).toBeLessThanOrEqual(runLogMetrics.clientWidth);
     await expect(page.locator("table[aria-label='Run log'] tbody tr").first().locator("td").last()).toHaveText("3");
     await expect(page.locator('section[aria-live="polite"]')).toContainText("Skipped layers: warnings 1, internet 2");
 

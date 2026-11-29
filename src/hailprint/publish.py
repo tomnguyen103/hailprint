@@ -53,7 +53,7 @@ RECEIPT_FILES = (
     ("warnings", "warnings"),
 )
 # The entry file keys an older index lacks; merge_entries fills each with null.
-IMPACT_KEYS = ("power", "internet", "warnings")
+IMPACT_KEYS: tuple[LayerKind, ...] = ("power", "internet", "warnings")
 
 
 @cache
@@ -588,9 +588,7 @@ def run_entry(
         "file_count": file_count,
     }
     if skipped_layers is not None:
-        entry["skipped_layers"] = {
-            kind: int(skipped_layers[kind]) for kind in ("warnings", "power", "internet")
-        }
+        entry["skipped_layers"] = {kind: int(skipped_layers[kind]) for kind in IMPACT_KEYS}
     return entry
 
 

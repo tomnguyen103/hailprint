@@ -856,6 +856,36 @@ describe("ReceiptChip & ScopeDrawer accessibility", () => {
       expect(runText).toContain("uv run hailprint score 2024-05-28 --radius-km 5");
       expect(runText).toContain("cd site && npm run dev");
       expect(runText).toContain("Download table CSV");
+      await act(() => render(null, runHost as unknown as HTMLElement));
+
+      // While pairs.json is pending, Run uses index.radius_km_max instead of DEFAULT_MAX_RADIUS_KM
+      clearFileCache();
+      resetRadiusKm();
+      setFetch(() => new Promise(() => {}));
+      const pendingHost = makeEl("div");
+      const findInputs = (n: FakeDomNode, out: FakeDomNode[] = []): FakeDomNode[] => {
+        if (n.tagName === "INPUT" && n["type"] === "range") out.push(n);
+        for (const c of n.childNodes) findInputs(c, out);
+        return out;
+      };
+      await act(() =>
+        render(
+          h(Run, {
+            index: {
+              confidence: sampleReceipt.confidence,
+              run_time: "2024-06-02T00:00:00Z",
+              package_version: sampleReceipt.package_version,
+              radius_km_default: 5,
+              radius_km_max: 14,
+              storms: [storm],
+            },
+          }),
+          pendingHost as unknown as HTMLElement,
+        ),
+      );
+      const pendingSlider = findInputs(pendingHost)[0];
+      expect(pendingSlider?.["max"]).toBe(14);
+      await act(() => render(null, pendingHost as unknown as HTMLElement));
     } finally {
       setFetch(null);
       clearFileCache();

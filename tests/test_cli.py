@@ -1835,6 +1835,28 @@ def test_publish_counts_skipped_impact_layers_across_dates_in_pipeline_json(env,
     }
 
 
+def test_publish_does_not_count_skipped_layers_from_a_failed_date(env, capsys):
+    env.add_day(EARLIER)
+    env.add_day(LATER)
+    zips_path = env.add_zips(EARLIER, [("77001", 19.05, 3)])
+    files.write_atomic(pd.read_parquet(zips_path).drop(columns="parcel_count"), zips_path)
+    env.warnings.mkdir(parents=True)
+    env.power.mkdir(parents=True)
+    _warnings_file(env, EARLIER).write_bytes(b"not a parquet file")
+    _power_file(env, EARLIER).write_bytes(b"not a parquet file")
+
+    assert cli.main(["publish"]) == 3
+
+    err = capsys.readouterr().err
+    assert str(EARLIER) in err
+    assert [s["storm_date"] for s in env.index()["storms"]] == [str(LATER)]
+    assert env.pipeline()["runs"][0]["skipped_layers"] == {
+        "warnings": 0,
+        "power": 0,
+        "internet": 0,
+    }
+
+
 def test_publish_with_internet_and_no_internet_file_writes_no_internet_json(env):
     env.add_day(LATER)
 
