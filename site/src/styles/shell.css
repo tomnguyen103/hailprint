@@ -104,21 +104,25 @@
 .breadcrumb li {
   display: flex;
   align-items: center;
+  gap: 8px;
   min-width: 0;
   white-space: nowrap;
 }
 
-.breadcrumb .crumb-label,
+.breadcrumb li.crumb-mono {
+  flex-shrink: 0;
+}
+
+.breadcrumb .crumb-sep {
+  flex-shrink: 0;
+  color: var(--text-muted);
+}
+
+.breadcrumb li:not(.crumb-mono) .crumb-label,
 .breadcrumb [aria-current="page"] {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
-}
-
-.breadcrumb li + li::before {
-  content: "/" / "";
-  margin-right: 8px;
-  color: var(--text-muted);
 }
 
 .breadcrumb a {
@@ -441,6 +445,10 @@
   height: var(--bar-height);
   padding: 0 8px;
   border-bottom: 1px solid var(--border);
+}
+
+.drawer-close {
+  margin-left: auto;
 }
 
 .route-nav {
@@ -963,11 +971,7 @@
     min-width: 44px;
   }
 
-  /* Link crumbs keep a 44 px tap width; only the current crumb shrinks. */
-  .breadcrumb li:not(:last-child) {
-    flex-shrink: 0;
-  }
-
+  /* Link crumbs keep a 44 px tap width; area and current crumbs truncate while mono dates keep flex-shrink: 0. */
   .breadcrumb a {
     min-width: 44px;
     justify-content: center;

@@ -1,13 +1,10 @@
 import { useEffect, useRef } from "preact/hooks";
 import { AREAS, AREA_LABELS, type Area, href } from "../router";
 import { useSidebar } from "../state/sidebar";
-import { AREA_ICONS, GlyphIcon, MenuIcon } from "./icons";
+import { AREA_ICONS, CloseIcon, GlyphIcon } from "./icons";
 import { Link } from "./link";
 import { useModalFocusTrap } from "./modal-focus";
-
-function areaHref(area: Area): string {
-  return area === "storms" ? "/storms" : href({ area });
-}
+import { SidebarToggle } from "./sidebar-toggle";
 
 interface Props {
   active: Area | null;
@@ -67,22 +64,27 @@ export function RouteSidebar({ active, isDesktop, mobileOpen, onToggleMobile, on
       >
         <div class="route-sidebar-header">
           {desktop ? (
-            <button
-              type="button"
-              class="icon-button sidebar-toggle"
-              aria-label={expanded ? "Collapse sidebar" : "Expand sidebar"}
-              aria-expanded={expanded}
-              aria-controls="route-sidebar"
-              title="Toggle navigation (Ctrl+B)"
-              onClick={toggle}
-            >
-              <MenuIcon size={20} />
-            </button>
+            <SidebarToggle
+              expanded={expanded}
+              label={expanded ? "Collapse sidebar" : "Expand sidebar"}
+              onToggle={toggle}
+            />
           ) : null}
           <Link href="/" class="wordmark" onClick={isMobileModal ? onCloseMobile : undefined}>
             <GlyphIcon size={20} />
             <span>Hailprint</span>
           </Link>
+          {isMobileModal ? (
+            <button
+              type="button"
+              class="icon-button drawer-close"
+              aria-label="Close navigation"
+              title="Close navigation"
+              onClick={onCloseMobile}
+            >
+              <CloseIcon size={20} />
+            </button>
+          ) : null}
         </div>
         <nav class="route-nav" aria-label="Primary">
           {AREAS.map((area) => {
@@ -92,7 +94,7 @@ export function RouteSidebar({ active, isDesktop, mobileOpen, onToggleMobile, on
             return (
               <Link
                 key={area}
-                href={areaHref(area)}
+                href={href({ area })}
                 class="route-link"
                 aria-current={isCurrent ? "page" : undefined}
                 aria-label={label}

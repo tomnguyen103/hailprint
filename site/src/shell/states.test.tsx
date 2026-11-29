@@ -1,56 +1,143 @@
-import type { VNode } from "preact";
-import { describe, expect, it } from "vitest";
+import { h, render } from "preact";
+import { act } from "preact/test-utils";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { LoadingState } from "./states";
 
-type Props = Record<string, unknown> & { children?: unknown };
+interface FakeDomNode {
+  nodeType: number;
+  tagName: string;
+  data?: string;
+  childNodes: FakeDomNode[];
+  firstChild: FakeDomNode | null;
+  parentNode: FakeDomNode | null;
+  namespaceURI: string;
+  style: Record<string, unknown>;
+  [key: string]: unknown;
+}
 
-function walk(node: unknown, out: VNode<Props>[] = []): VNode<Props>[] {
-  if (Array.isArray(node)) node.forEach((n) => walk(n, out));
-  else if (node && typeof node === "object" && "props" in node) {
-    const v = node as VNode<Props>;
-    out.push(v);
-    walk(v.props.children, out);
-  }
+function makeFakeElement(tag: string, text = ""): FakeDomNode {
+  const el: FakeDomNode = {
+    nodeType: tag === "#text" ? 3 : 1,
+    tagName: tag.toUpperCase(),
+    data: text,
+    childNodes: [],
+    firstChild: null,
+    parentNode: null,
+    namespaceURI: "http://www.w3.org/1999/xhtml",
+    style: {},
+    setAttribute(k: string, v: unknown) {
+      el[k] = v;
+    },
+    removeAttribute(k: string) {
+      delete el[k];
+    },
+    appendChild(child: FakeDomNode) {
+      if (child.parentNode) {
+        const i = child.parentNode.childNodes.indexOf(child);
+        if (i >= 0) child.parentNode.childNodes.splice(i, 1);
+      }
+      el.childNodes.push(child);
+      child.parentNode = el;
+      el.firstChild = el.childNodes[0] ?? null;
+      return child;
+    },
+    insertBefore(child: FakeDomNode, ref: FakeDomNode | null) {
+      if (child.parentNode) {
+        const i = child.parentNode.childNodes.indexOf(child);
+        if (i >= 0) child.parentNode.childNodes.splice(i, 1);
+      }
+      const idx = ref ? el.childNodes.indexOf(ref) : -1;
+      if (idx >= 0) el.childNodes.splice(idx, 0, child);
+      else el.childNodes.push(child);
+      child.parentNode = el;
+      el.firstChild = el.childNodes[0] ?? null;
+      return child;
+    },
+    removeChild(child: FakeDomNode) {
+      const idx = el.childNodes.indexOf(child);
+      if (idx >= 0) el.childNodes.splice(idx, 1);
+      child.parentNode = null;
+      el.firstChild = el.childNodes[0] ?? null;
+      return child;
+    },
+  };
+  return el;
+}
+
+function findDomNodes(root: FakeDomNode, match: (n: FakeDomNode) => boolean, out: FakeDomNode[] = []): FakeDomNode[] {
+  if (match(root)) out.push(root);
+  for (const child of root.childNodes) findDomNodes(child, match, out);
   return out;
 }
 
-const text = (node: unknown): string =>
-  Array.isArray(node) ? node.map(text).join("") : typeof node === "string" || typeof node === "number" ? String(node) : "";
+function domText(node: FakeDomNode): string {
+  if (node.nodeType === 3) return String(node.data ?? "");
+  return node.childNodes.map(domText).join("");
+}
 
-describe("LoadingState (US-04.1, US-04.2)", () => {
-  const frag = LoadingState({ file: "pairs.json" }) as VNode<Props>;
-  const [status, root] = frag.props.children as VNode<Props>[];
-  const all = walk(root!);
-
-  it("marks the region busy", () => {
-    expect(root!.props["aria-busy"]).toBe("true");
+describe("LoadingState (US-01.4, US-04.1, US-04.2)", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.stubGlobal("document", {
+      createElement: (tag: string) => makeFakeElement(tag),
+      createElementNS: (_ns: string, tag: string) => makeFakeElement(tag),
+      createTextNode: (text: string) => makeFakeElement("#text", text),
+    });
   });
 
-  it("holds hidden skeleton blocks", () => {
-    const blocks = all.filter((n) => String(n.props["class"]).includes("skeleton-block"));
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  });
+
+  it("mounts status region empty initially and sets Load <file>… inside useEffect", async () => {
+    const host = makeFakeElement("div");
+    render(h(LoadingState, { file: "pairs.json" }), host as unknown as HTMLElement);
+    const statusBefore = findDomNodes(host, (n) => n["role"] === "status")[0]!;
+    expect(statusBefore).toBeDefined();
+    expect(String(statusBefore["class"] ?? "")).toContain("visually-hidden");
+    expect(domText(statusBefore)).toBe("");
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(150);
+    });
+    expect(domText(statusBefore)).toBe("Load pairs.json…");
+
+    const busy = findDomNodes(host, (n) => n["aria-busy"] === "true")[0]!;
+    expect(busy).toBeDefined();
+    expect(findDomNodes(busy, (n) => n === statusBefore)).toHaveLength(0);
+    const blocks = findDomNodes(busy, (n) => String(n["class"] ?? "").includes("skeleton-block"));
     expect(blocks.length).toBeGreaterThan(0);
-    expect(blocks.every((b) => b.props["aria-hidden"] === "true")).toBe(true);
+    expect(blocks.every((b) => b["aria-hidden"] === "true")).toBe(true);
+
+    await act(() => render(null, host as unknown as HTMLElement));
   });
 
-  it("names the file in a visually hidden status outside the busy region", () => {
-    expect(status!.props["role"]).toBe("status");
-    expect(String(status!.props["class"])).toContain("visually-hidden");
-    expect(text(status!.props.children)).toBe("Load pairs.json…");
-    expect(walk(root!)).not.toContain(status);
-  });
-});
+  it("updates the status text when file changes", async () => {
+    const host = makeFakeElement("div");
+    await act(() => render(h(LoadingState, { file: "a.json" }), host as unknown as HTMLElement));
+    expect(domText(findDomNodes(host, (n) => n["role"] === "status")[0]!)).toBe("Load a.json…");
 
-describe("LoadingState shape (US-04.2)", () => {
-  const busy = (props: { file: string; shape?: "table" | "stats" | "map" | "text" }) =>
-    ((LoadingState(props) as VNode<Props>).props.children as VNode<Props>[])[1]!;
+    await act(() => render(h(LoadingState, { file: "b.json" }), host as unknown as HTMLElement));
+    expect(domText(findDomNodes(host, (n) => n["role"] === "status")[0]!)).toBe("Load b.json…");
 
-  it("defaults to the table shape", () => {
-    expect(busy({ file: "a.json" }).props["class"]).toContain("skeleton-table");
+    await act(() => render(null, host as unknown as HTMLElement));
   });
 
-  it.each(["table", "stats", "map", "text"] as const)("marks the %s shape with its class", (shape) => {
-    const root = busy({ file: "a.json", shape });
-    expect(root.props["class"]).toContain(`skeleton-${shape}`);
-    expect(root.props["aria-busy"]).toBe("true");
+  it("defaults to the table shape", async () => {
+    const host = makeFakeElement("div");
+    await act(() => render(h(LoadingState, { file: "a.json" }), host as unknown as HTMLElement));
+    const busy = findDomNodes(host, (n) => n["aria-busy"] === "true")[0]!;
+    expect(String(busy["class"] ?? "")).toContain("skeleton-table");
+    await act(() => render(null, host as unknown as HTMLElement));
+  });
+
+  it.each(["table", "stats", "map", "text"] as const)("marks the %s shape with its class", async (shape) => {
+    const host = makeFakeElement("div");
+    await act(() => render(h(LoadingState, { file: "a.json", shape }), host as unknown as HTMLElement));
+    const busy = findDomNodes(host, (n) => n["aria-busy"] === "true")[0]!;
+    expect(String(busy["class"] ?? "")).toContain(`skeleton-${shape}`);
+    expect(busy["aria-busy"]).toBe("true");
+    await act(() => render(null, host as unknown as HTMLElement));
   });
 });

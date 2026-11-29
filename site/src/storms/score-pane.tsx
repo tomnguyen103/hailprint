@@ -50,7 +50,7 @@ export function ScorePane({
   }, [data, activeRadiusKm]);
 
   if (pairs.status === "error") return <ErrorState error={pairs.error} onRetry={pairs.retry} />;
-  if (pairs.status === "loading" || table === null) return pairs.showLoading ? <LoadingState file={FILE} /> : null;
+  if (pairs.status === "loading" || table === null) return pairs.showLoading ? <LoadingState file={FILE} shape="table" /> : null;
   if ("error" in table) return <ErrorState error={table.error} onRetry={pairs.retry} />;
 
   const receipt = pairs.data.receipt;

@@ -6,7 +6,7 @@ export function Footer() {
   return (
     <footer class="site-footer">
       <p class="caveat">{CAVEAT}</p>
-      <a href={SOURCE_URL} rel="noopener">
+      <a href={SOURCE_URL} target="_blank" rel="noopener noreferrer">
         Source code
       </a>
     </footer>
