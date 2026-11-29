@@ -6,6 +6,7 @@ The caller holds the publish lock. A run reads the directories of `Dirs` and wri
 
 import json
 import sys
+from collections.abc import Mapping
 from datetime import date, datetime
 from pathlib import Path
 from typing import NamedTuple
@@ -71,6 +72,7 @@ def pipeline_doc(
     summary: dict | None,
     file_count: int,
     run_time: datetime,
+    skipped_layers: Mapping[publish.LayerKind, int] | None = None,
 ) -> dict:
     """Build the pipeline document: this run, the archive coverage, the sources.
 
@@ -78,7 +80,7 @@ def pipeline_doc(
     counts, power, internet, and warnings) of every published storm date, so the sources cover
     the whole index and not this run alone.
     """
-    run = publish.run_entry(storm_dates, file_count, run_time)
+    run = publish.run_entry(storm_dates, file_count, run_time, skipped_layers=skipped_layers)
     return publish.pipeline_doc(
         publish.merge_runs(old_runs, run), summary, publish.sources_of(receipts), run_time
     )
@@ -92,7 +94,11 @@ _LAYER_SOURCE = {
 
 
 def impact_layer(
-    kind: publish.LayerKind, path: Path, storm_date: date, run_time: datetime
+    kind: publish.LayerKind,
+    path: Path,
+    storm_date: date,
+    run_time: datetime,
+    skipped: dict[publish.LayerKind, int] | None = None,
 ) -> str | None:
     """The serialised JSON text of one impact layer, or None for a missing or bad file.
 
@@ -113,6 +119,8 @@ def impact_layer(
         return publish.dumps(doc, kind)
     except runs.UNREADABLE as exc:  # an explicit `<kind> <date>` run rebuilds the file
         print(f"{path.name}: unreadable, {kind} layer skipped: {exc!r}", file=sys.stderr)
+        if skipped is not None:
+            skipped[kind] = skipped.get(kind, 0) + 1
         return None
 
 
@@ -192,6 +200,7 @@ def run(
     run_time = now
     built: list[tuple[date, dict[str, str], dict]] = []
     entries, written, failed = [], [], []
+    skipped_layers: dict[publish.LayerKind, int] = {"warnings": 0, "power": 0, "internet": 0}
     file_count = 0
     for storm_date, swath_path in selected:
         try:
@@ -221,15 +230,27 @@ def run(
                 facts=facts.get(storm_date.isoformat()),
                 run_time=run_time,
                 warnings=impact_layer(
-                    "warnings", dirs.warnings / sbw.file_name(storm_date), storm_date, run_time
+                    "warnings",
+                    dirs.warnings / sbw.file_name(storm_date),
+                    storm_date,
+                    run_time,
+                    skipped=skipped_layers,
                 ),
                 power=impact_layer(
-                    "power", dirs.power / power.day_file_name(storm_date), storm_date, run_time
+                    "power",
+                    dirs.power / power.day_file_name(storm_date),
+                    storm_date,
+                    run_time,
+                    skipped=skipped_layers,
                 ),
                 # shortcut: internet publish gated by --with-internet, remove the gate when IODA
                 # replies
                 internet=impact_layer(
-                    "internet", dirs.internet / internet.file_name(storm_date), storm_date, run_time
+                    "internet",
+                    dirs.internet / internet.file_name(storm_date),
+                    storm_date,
+                    run_time,
+                    skipped=skipped_layers,
                 )
                 if with_internet
                 else None,
@@ -270,7 +291,9 @@ def run(
     receipts = untouched_receipts + publish.index_receipts(built_entries, dirs.site)
     doc = publish.storms_doc(merged, run_time)
     this_run = [entry["storm_date"] for entry in entries]
-    pipeline = pipeline_doc(old_runs, this_run, receipts, summary, file_count, run_time)
+    pipeline = pipeline_doc(
+        old_runs, this_run, receipts, summary, file_count, run_time, skipped_layers=skipped_layers
+    )
     # both documents pass validate and dumps before the first index write
     publish.validate(doc, "storms")
     publish.validate(pipeline, "pipeline")

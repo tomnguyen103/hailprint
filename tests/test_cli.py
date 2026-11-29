@@ -160,6 +160,8 @@ def test_publish_one_date_writes_three_valid_files_and_one_index_entry(env, caps
     assert sorted(docs) == ["pairs.json", "reports.geojson", "swath.geojson"]
     index = env.index()
     publish.validate(index, "storms")
+    assert index["radius_km_default"] == score.DEFAULT_RADIUS_KM
+    assert index["radius_km_max"] == score.MAX_RADIUS_KM
     (entry,) = index["storms"]
     golden = GOLDEN["2024-05-28"]
     assert entry["storm_date"] == "2024-05-28"
@@ -1573,6 +1575,11 @@ def test_publish_without_a_power_file_writes_no_power_json_and_nulls_the_entry(e
 
     assert not (env.storm_dir(LATER) / publish.POWER_FILE).exists()
     assert env.index()["storms"][0]["files"]["power"] is None
+    assert env.pipeline()["runs"][0]["skipped_layers"] == {
+        "warnings": 0,
+        "power": 0,
+        "internet": 0,
+    }
 
 
 def test_publish_removes_a_stale_power_json_when_the_power_file_is_gone(env):
@@ -1586,6 +1593,11 @@ def test_publish_removes_a_stale_power_json_when_the_power_file_is_gone(env):
 
     assert not (env.storm_dir(LATER) / publish.POWER_FILE).exists()
     assert env.index()["storms"][0]["files"]["power"] is None
+    assert env.pipeline()["runs"][0]["skipped_layers"] == {
+        "warnings": 0,
+        "power": 0,
+        "internet": 0,
+    }
 
 
 def test_publish_skips_the_power_layer_of_a_power_file_without_metadata(env, capsys):
@@ -1603,6 +1615,11 @@ def test_publish_skips_the_power_layer_of_a_power_file_without_metadata(env, cap
     assert (env.storm_dir(LATER) / publish.SWATH_FILE).exists()
     assert not (env.storm_dir(LATER) / publish.POWER_FILE).exists()
     assert env.index()["storms"][0]["files"]["power"] is None
+    assert env.pipeline()["runs"][0]["skipped_layers"] == {
+        "warnings": 0,
+        "power": 1,
+        "internet": 0,
+    }
 
 
 @pytest.mark.parametrize("column", ["geometry", "eventid"])
@@ -1751,6 +1768,11 @@ def test_publish_with_internet_skips_a_file_that_holds_no_ratio(env, ioda):
 
     assert not (env.storm_dir(LATER) / publish.INTERNET_FILE).exists()
     assert env.index()["storms"][0]["files"]["internet"] is None
+    assert env.pipeline()["runs"][0]["skipped_layers"] == {
+        "warnings": 0,
+        "power": 0,
+        "internet": 0,
+    }
 
 
 def test_publish_with_internet_skips_an_unreadable_file_and_publishes_the_date(env, capsys):
@@ -1764,6 +1786,11 @@ def test_publish_with_internet_skips_an_unreadable_file_and_publishes_the_date(e
     assert (env.storm_dir(LATER) / publish.SWATH_FILE).exists()
     assert not (env.storm_dir(LATER) / publish.INTERNET_FILE).exists()
     assert env.index()["storms"][0]["files"]["internet"] is None
+    assert env.pipeline()["runs"][0]["skipped_layers"] == {
+        "warnings": 0,
+        "power": 0,
+        "internet": 1,
+    }
 
 
 def test_publish_with_internet_skips_a_file_without_a_ratio_column(env, capsys):
@@ -1776,6 +1803,36 @@ def test_publish_with_internet_skips_a_file_without_a_ratio_column(env, capsys):
     assert "unreadable" in capsys.readouterr().err
     assert not (env.storm_dir(LATER) / publish.INTERNET_FILE).exists()
     assert env.index()["storms"][0]["files"]["internet"] is None
+    assert env.pipeline()["runs"][0]["skipped_layers"] == {
+        "warnings": 0,
+        "power": 0,
+        "internet": 1,
+    }
+
+
+def test_publish_counts_skipped_impact_layers_across_dates_in_pipeline_json(env, capsys):
+    env.add_day(EARLIER)
+    env.add_day(LATER)
+    env.warnings.mkdir(parents=True)
+    env.power.mkdir(parents=True)
+    env.internet.mkdir(parents=True)
+    _warnings_file(env, EARLIER).write_bytes(b"not a parquet file")
+    _warnings_file(env, LATER).write_bytes(b"not a parquet file")
+    _power_file(env, EARLIER).write_bytes(b"not a parquet file")
+    _internet_file(env, LATER).write_bytes(b"not a parquet file")
+
+    assert cli.main(["publish", "--with-internet"]) == 0
+
+    err = capsys.readouterr().err
+    assert f"warnings-{EARLIER}.parquet: unreadable, warnings layer skipped" in err
+    assert f"warnings-{LATER}.parquet: unreadable, warnings layer skipped" in err
+    assert f"power-{EARLIER}.parquet: unreadable, power layer skipped" in err
+    assert f"internet-{LATER}.parquet: unreadable, internet layer skipped" in err
+    assert env.pipeline()["runs"][0]["skipped_layers"] == {
+        "warnings": 2,
+        "power": 1,
+        "internet": 1,
+    }
 
 
 def test_publish_with_internet_and_no_internet_file_writes_no_internet_json(env):
