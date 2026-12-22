@@ -9,7 +9,7 @@ import os
 import re
 import sys
 import time
-from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
@@ -19,7 +19,7 @@ from typing import Any
 import boto3
 import pandas as pd
 
-from hailprint import candidates, files, net, odin, paths, publish_run
+from hailprint import candidates, files, mesh, net, odin, paths, publish_run
 
 ENV_VARS: tuple[str, ...] = (
     "SUPABASE_S3_ENDPOINT",
@@ -149,42 +149,6 @@ def _validate_key(key: str, local_base: Path | None = None, *, public: bool = Fa
             raise ValueError("unsafe S3 key")
 
 
-_SINGLE_PART_ETAG_RE = re.compile(r"^[0-9a-f]{32}$")
-
-
-def _list_objects(
-    client: Any, bucket: str, prefix: str
-) -> Iterator[tuple[str, str | None, int | None]]:
-    token: str | None = None
-    seen_tokens: set[str] = set()
-    while True:
-        kwargs: dict[str, Any] = {"Bucket": bucket, "Prefix": prefix}
-        if token is not None:
-            kwargs["ContinuationToken"] = token
-        resp = client.list_objects_v2(**kwargs)
-        for obj in resp.get("Contents", []) or []:
-            key = obj.get("Key", "")
-            if key and not key.endswith("/"):
-                raw_size = obj.get("Size")
-                size = (
-                    raw_size
-                    if isinstance(raw_size, int) and not isinstance(raw_size, bool)
-                    else None
-                )
-                raw_etag = obj.get("ETag")
-                etag = raw_etag.strip('"').lower() if isinstance(raw_etag, str) else None
-                valid_etag = etag if etag and _SINGLE_PART_ETAG_RE.fullmatch(etag) else None
-                yield (key, valid_etag, size)
-        if not resp.get("IsTruncated"):
-            break
-        token = resp.get("NextContinuationToken")
-        if not isinstance(token, str) or not token:
-            break
-        if token in seen_tokens:
-            raise RuntimeError("cyclic S3 continuation token")
-        seen_tokens.add(token)
-
-
 def _fetch_s3_object(client: Any, bucket: str, key: str, max_bytes: int) -> bytes:
     resp = client.get_object(Bucket=bucket, Key=key)
     body: bytes = resp["Body"].read(max_bytes + 1)
@@ -210,7 +174,7 @@ def sync_down(
     exclude_tuple = tuple(exclude_prefixes)
     to_fetch: list[tuple[str, Path]] = []
     for prefix in prefix_tuple:
-        for key, etag, size in _list_objects(client, bucket, prefix):
+        for key, etag, size in mesh.list_objects(client, bucket, prefix):
             if key in seen:
                 continue
             seen.add(key)

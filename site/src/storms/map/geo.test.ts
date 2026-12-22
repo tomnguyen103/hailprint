@@ -2,7 +2,6 @@ import type { Feature, Point } from "geojson";
 import { describe, expect, it } from "vitest";
 import type { ReportProps, SwathFile, WarningsFile } from "../../data/types";
 import {
-  coveringAt,
   buildPick,
   refreshPick,
   distanceKm,
@@ -71,7 +70,7 @@ const square = (x0: number, y0: number, x1: number, y1: number) => [
   [x0, y0],
 ];
 
-describe("coveringAt and swathExposureAt", () => {
+describe("swathExposureAt", () => {
   const receipt = {} as SwathFile["receipt"];
   const feature = (mm: number, lonMax: number): SwathFile["features"][number] => ({
     type: "Feature",
@@ -85,9 +84,10 @@ describe("coveringAt and swathExposureAt", () => {
   };
 
   it("returns covering, withinRadius, and nearest swath classes", () => {
-    expect(coveringAt(swath, [-95.48, 29.75])?.threshold_mm).toBe(25.4);
-    expect(coveringAt(swath, [-95.42, 29.75])?.threshold_mm).toBe(19.05);
-    expect(coveringAt(swath, [-95.3, 29.75])).toBeNull();
+    const covering = (lon: number) => swathExposureAt(swath, [lon, 29.75], 5).covering;
+    expect(covering(-95.48)?.threshold_mm).toBe(25.4);
+    expect(covering(-95.42)?.threshold_mm).toBe(19.05);
+    expect(covering(-95.3)).toBeNull();
 
     // Point at -95.39, 29.75 is ~1 km east of 19.05 mm (-95.4) and ~5.8 km east of 25.4 mm (-95.45)
     const exp = swathExposureAt(swath, [-95.39, 29.75], 5);

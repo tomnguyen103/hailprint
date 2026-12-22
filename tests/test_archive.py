@@ -18,28 +18,20 @@ def _stamps(count):
     return [f"{h:02d}{m:02d}00" for h in range(24) for m in (0, 30)][:count]
 
 
-class FakePaginator:
+class FakeS3:
     def __init__(self, objects, page_size=1000):
         self.objects = objects
         self.page_size = page_size
 
-    def paginate(self, Bucket, Prefix):
+    def list_objects_v2(self, Bucket, Prefix, ContinuationToken="0"):
         assert Bucket == "noaa-mrms-pds"
         assert Prefix == PREFIX
-        for start in range(0, len(self.objects), self.page_size):
-            page = self.objects[start : start + self.page_size]
-            yield {"Contents": [{"Key": k, "Size": s} for k, s in page]} if page else {}
-        if not self.objects:
-            yield {}
-
-
-class FakeS3:
-    def __init__(self, objects, page_size=1000):
-        self.paginator = FakePaginator(objects, page_size)
-
-    def get_paginator(self, name):
-        assert name == "list_objects_v2"
-        return self.paginator
+        start = int(ContinuationToken)
+        end = start + self.page_size
+        page = [{"Key": k, "Size": s} for k, s in self.objects[start:end]]
+        if end >= len(self.objects):
+            return {"Contents": page} if page else {}
+        return {"Contents": page, "IsTruncated": True, "NextContinuationToken": str(end)}
 
 
 def test_build_index_one_row_per_folder_day():

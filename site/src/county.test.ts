@@ -4,7 +4,7 @@ import type { FeatureCollection, MultiPolygon } from "geojson";
 import { afterEach, describe, expect, it } from "vitest";
 import { setFetch, type Fetch } from "./data/fetch";
 import { DataError } from "./data/types";
-import { HARRIS_BBOX, METRO_BBOX, PAD_DEG, combineCountyFailure, contains, fetchCounties, fetchCounty, harrisFeature, resetCounties } from "./county";
+import { HARRIS_BBOX, METRO_BBOX, PAD_DEG, contains, fetchCounties, harrisFeature, resetCounties } from "./county";
 
 const FILE = fileURLToPath(new URL("../public/counties.geojson", import.meta.url));
 const text = readFileSync(FILE, "utf8");
@@ -67,7 +67,7 @@ describe("METRO_BBOX", () => {
   });
 });
 
-describe("fetchCounties and fetchCounty", () => {
+describe("fetchCounties", () => {
   const fake = async (input: RequestInfo | URL) => {
     expect(String(input)).toBe("/counties.geojson");
     return new Response(text, { status: 200 });
@@ -76,13 +76,6 @@ describe("fetchCounties and fetchCounty", () => {
   it("fetchCounties returns all 8 features", async () => {
     setFetch(fake);
     expect((await fetchCounties()).features).toHaveLength(8);
-  });
-
-  it("fetchCounty returns the Harris feature alone", async () => {
-    setFetch(fake);
-    const result = await fetchCounty();
-    expect(result.features).toHaveLength(1);
-    expect(result.features[0]?.properties?.["fips"]).toBe("48201");
   });
 
   function counted(respond: () => Response = () => new Response(text, { status: 200 })) {
@@ -101,15 +94,6 @@ describe("fetchCounties and fetchCounty", () => {
     const second = await fetchCounties();
     expect(calls()).toBe(1);
     expect(second).toBe(first);
-  });
-
-  it("makes no second request when fetchCounty follows fetchCounties", async () => {
-    const { fetcher, calls } = counted();
-    setFetch(fetcher);
-    await fetchCounties();
-    const result = await fetchCounty();
-    expect(calls()).toBe(1);
-    expect(result.features.map((f) => f.properties?.["fips"])).toEqual(["48201"]);
   });
 
   it("does not cache a rejection, so the next call fetches again", async () => {
@@ -146,39 +130,6 @@ describe("fetchCounties and fetchCounty", () => {
     expect(fetchCounties()).toBe(fresh);
     await fresh;
     expect(calls()).toBe(1);
-  });
-
-  it("combineCountyFailure catches either county or metro error and retries both on Retry", () => {
-    let countyRetries = 0;
-    let metroRetries = 0;
-    const err = new DataError("/counties.geojson", "HTTP 500");
-    const ready = { status: "ready" as const, data: counties };
-    const failed = { status: "error" as const, error: err };
-
-    expect(
-      combineCountyFailure(
-        { ...ready, retry: () => countyRetries++ },
-        { ...ready, retry: () => metroRetries++ },
-      ),
-    ).toBeNull();
-
-    const bothFail = combineCountyFailure(
-      { ...failed, retry: () => countyRetries++ },
-      { ...failed, retry: () => metroRetries++ },
-    );
-    expect(bothFail?.error).toBe(err);
-    bothFail?.retry();
-    expect(countyRetries).toBe(1);
-    expect(metroRetries).toBe(1);
-
-    const metroOnlyFails = combineCountyFailure(
-      { ...ready, retry: () => countyRetries++ },
-      { ...failed, retry: () => metroRetries++ },
-    );
-    expect(metroOnlyFails?.error).toBe(err);
-    metroOnlyFails?.retry();
-    expect(countyRetries).toBe(2);
-    expect(metroRetries).toBe(2);
   });
 
   it("harrisFeature extracts the Harris County feature synchronously and throws DataError when absent", async () => {

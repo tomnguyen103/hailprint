@@ -1577,7 +1577,7 @@ def test_list_objects_and_sync_down_reject_cyclic_continuation_token(tmp_path: P
     s3 = CyclicS3({("hailprint-state", "derived/a.parquet"): b"a"})
 
     with pytest.raises(RuntimeError, match="cyclic S3 continuation token"):
-        list(cloud._list_objects(s3, "hailprint-state", "derived/"))
+        list(cloud.mesh.list_objects(s3, "hailprint-state", "derived/"))
 
     with pytest.raises(RuntimeError, match="cyclic S3 continuation token"):
         cloud.sync_down(s3, "hailprint-state", ("derived/",), tmp_path / "data")

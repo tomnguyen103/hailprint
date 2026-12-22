@@ -3,10 +3,11 @@
 import gzip
 import re
 import zlib
+from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, timedelta
 from pathlib import Path
-from typing import cast
+from typing import Any, cast
 
 import boto3
 import eccodes
@@ -58,29 +59,50 @@ def s3_client():
     return boto3.client("s3", region_name="us-east-1", config=config)
 
 
-def list_keys(client, product: str, day: date) -> list[str]:
-    """Every key under CONUS/<product>/<YYYYMMDD>/ in the MRMS bucket."""
-    prefix = f"CONUS/{product}/{day:%Y%m%d}/"
-    keys: list[str] = []
+_SINGLE_PART_ETAG_RE = re.compile(r"^[0-9a-f]{32}$")
+
+
+def list_objects(
+    client: Any, bucket: str, prefix: str
+) -> Iterator[tuple[str, str | None, int | None]]:
+    """Yield (key, single-part MD5 ETag or None, size) for every object under a prefix."""
     token: str | None = None
+    seen_tokens: set[str] = set()
     while True:
-        kwargs = {"Bucket": BUCKET, "Prefix": prefix}
+        kwargs: dict[str, Any] = {"Bucket": bucket, "Prefix": prefix}
         if token is not None:
             kwargs["ContinuationToken"] = token
-        try:
-            resp = client.list_objects_v2(**kwargs)
-        except (BotoCoreError, ClientError, OSError) as exc:
-            raise RuntimeError(f"MESH list failed for {prefix}: {exc}") from exc
+        resp = client.list_objects_v2(**kwargs)
         for obj in resp.get("Contents", []) or []:
             key = obj.get("Key", "")
             if key and not key.endswith("/"):
-                keys.append(key)
+                raw_size = obj.get("Size")
+                size = (
+                    raw_size
+                    if isinstance(raw_size, int) and not isinstance(raw_size, bool)
+                    else None
+                )
+                raw_etag = obj.get("ETag")
+                etag = raw_etag.strip('"').lower() if isinstance(raw_etag, str) else None
+                valid_etag = etag if etag and _SINGLE_PART_ETAG_RE.fullmatch(etag) else None
+                yield (key, valid_etag, size)
         if not resp.get("IsTruncated"):
             break
         token = resp.get("NextContinuationToken")
-        if not token:
+        if not isinstance(token, str) or not token:
             break
-    return keys
+        if token in seen_tokens:
+            raise RuntimeError("cyclic S3 continuation token")
+        seen_tokens.add(token)
+
+
+def list_keys(client, product: str, day: date) -> list[str]:
+    """Every key under CONUS/<product>/<YYYYMMDD>/ in the MRMS bucket."""
+    prefix = f"CONUS/{product}/{day:%Y%m%d}/"
+    try:
+        return [key for key, _, _ in list_objects(client, BUCKET, prefix)]
+    except (BotoCoreError, ClientError, OSError) as exc:
+        raise RuntimeError(f"MESH list failed for {prefix}: {exc}") from exc
 
 
 def download_many(keys: list[str], raw_dir: Path, client=None, workers: int = 8) -> list[Path]:

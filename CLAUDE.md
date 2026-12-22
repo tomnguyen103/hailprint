@@ -58,7 +58,7 @@ Data flow, one module per step (`src/hailprint/`):
 
 ```
 mesh.py       S3 (noaa-mrms-pds, anonymous) -> gz GRIB2 -> eccodes decode -> xarray cropped to Harris bbox
-   |          key_for(storm_date) picks the single D+1 12:00 UTC MESH_Max_1440min file; sentinels -3/-1 masked to NaN
+   |          key_for(storm_date) picks the single D+1 12:00 UTC MESH_Max_1440min file; sentinels -3/-1 masked to NaN; list_objects() is the one S3 listing (archive.py and cloud.py use it)
 swath.py      daily max raster -> one dissolved polygon per size class (7 nested thresholds) -> GeoParquet
 reports.py    SPC preliminary hail CSV for the day -> points with county and state; nearby_reports keeps BUFFER_KM = 50 km around the outline (buffer only), harris_reports keeps
               Harris, TX by county and state name (name only, as the WCM count does)

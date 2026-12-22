@@ -159,7 +159,7 @@ The owner approved each recommendation on 2026-12-22. One pull request from `fix
 | 4 | Done | The schema keeps the three impact keys optional, because the pipeline reads an index from before them. |
 | 5 | Done | U-22 to U-25, U-27 to U-29, U-32, and U-33 stay on the list. |
 | 6 | Part | Ticket 3 (P-19) waits for new secret variables, which only the owner can set. |
-| 7 | Part | Done: the raster attributes, the warnings filter, and the matrix on the Curve view. Open: S-33 to S-35, S-37, the one S3 listing, and P-16. |
+| 7 | Part | Done: one S3 listing, the raster attributes, the warnings filter, the matrix on the Curve view, and the site code that only tests used. Open: the repeated helpers of S-33 to S-37, small Python helpers that tests use, and P-16. |
 | 8 | Done | The rest of the captures stay in git (R-10). |
 
 One ticket is one reviewable change with one check. Each pull request can merge alone, except where "After" names another.
