@@ -284,7 +284,7 @@ test.describe("Tune max radius and Pipeline states", () => {
     expect(pageErrors).toEqual([]);
   });
 
-  test("Pipeline displays fresh/aging/stale/missing service dots and skipped_layers on /pipeline/runs", async ({
+  test("Pipeline names each service present or missing, shows the publish age, and lists skipped_layers on /pipeline/runs", async ({
     page,
   }) => {
     const { consoleErrors, pageErrors } = trackErrors(page);
@@ -300,9 +300,9 @@ test.describe("Tune max radius and Pipeline states", () => {
     }));
     expect(runLogMetrics.scrollWidth).toBeLessThanOrEqual(runLogMetrics.clientWidth);
     await expect(page.locator("table[aria-label='Run log'] tbody tr").first().locator("td").last()).toHaveText("3");
-    await expect(page.locator('section[aria-live="polite"]')).toContainText("Skipped layers: warnings 1, internet 2");
+    await expect(page.locator(".pane-note", { hasText: "Skipped layers" })).toContainText("Skipped layers: warnings 1, internet 2");
 
-    // 2) Verify fresh (1h ago), aging (30h ago), stale (60h ago), and missing dot states
+    // 2) Verify fresh (1h ago), aging (30h ago), stale (60h ago), and stale on the publish line, never on a service
     const isoOffset = (hoursAgo: number) =>
       new Date(Date.now() - hoursAgo * 3_600_000).toISOString().replace(/\.\d{3}Z$/, "Z");
 
@@ -316,8 +316,10 @@ test.describe("Tune max radius and Pipeline states", () => {
         route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(doc) }),
       );
       await page.goto("/pipeline/runs");
-      await expect(page.locator(`.service-list .dot[data-state="${expectedState}"]`).first()).toBeVisible();
-      await expect(page.locator('.service-list .dot[data-state="missing"]').first()).toBeVisible();
+      await expect(page.locator(`.service-publish .dot[data-state="${expectedState}"]`)).toBeVisible();
+      await expect(page.locator(".service-publish")).toContainText(expectedState);
+      await expect(page.locator(".service-list .service-state")).toContainText(["present", "missing"]);
+      await expect(page.locator('.service-list .dot[data-state="stale"]')).toHaveCount(0);
     }
 
     expect(consoleErrors).toEqual([]);
