@@ -601,8 +601,11 @@ def _upload_parcels(s3: Any, bucket: str, storm_dates: Sequence[date], data_dir:
     absent = [key for key in keys if not (data_dir / key).is_file()]
     if absent:
         raise FileNotFoundError(f"run hailprint parcels first: {', '.join(absent)}")
-    for key in sync_up(s3, bucket, keys, data_dir, SyncState()):
+    sent = sync_up(s3, bucket, keys, data_dir, SyncState())
+    for key in sent:
         print(key)
+    if refused := [key for key in keys if key not in sent]:
+        raise OSError(f"not uploaded, a symlink is in the path: {', '.join(refused)}")
     return 0
 
 

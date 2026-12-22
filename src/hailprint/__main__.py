@@ -6,6 +6,7 @@ Run ``hailprint <command> --help`` for the arguments of one command.
 """
 
 import argparse
+import json
 import math
 import re
 import sys
@@ -302,16 +303,17 @@ def rank_candidates(top: int, missing: bool = False) -> Path:
     days = candidates.all_days(candidates.fetch_database(), index_df)
     ranked = candidates.rank(days, index_df)
     path = files.write_atomic(ranked, candidates.CANDIDATES_PATH)
+    skipped = [str(day) for day in days.attrs.get("skipped_days", [])]
+    files.write_text_atomic(json.dumps(skipped), path.with_name(candidates.SKIPPED_FILE))
     if missing:
         failures = candidates.read_failures(path.with_name(candidates.FAILURES_FILE))
         for storm_date in candidates.missing_days(ranked, DERIVED_DIR, failures)[:top]:
             print(storm_date)
     else:
         print(ranked.head(top).to_string(index=False))
-    skipped = days.attrs.get("skipped_days", [])
     if skipped:
         raise candidates.SkippedDays(
-            f"ranking written without {len(skipped)} days: {', '.join(map(str, skipped))}"
+            f"ranking written without {len(skipped)} days: {', '.join(skipped)}"
         )
     return path
 

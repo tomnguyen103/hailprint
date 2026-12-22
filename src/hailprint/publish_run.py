@@ -193,8 +193,9 @@ def run(
     index_path = dirs.site / "storms.json"
     pipeline_path = dirs.site / publish.PIPELINE_FILE
     old = publish.read_published(index_path, "storms")["storms"] if index_path.exists() else []
-    # `candidates` leaves out a day whose CSV fails, so a published date keeps its known facts
-    facts = {e["storm_date"]: e for e in old} | candidate_facts
+    skipped = candidates.read_skipped(candidates.CANDIDATES_PATH.with_name(candidates.SKIPPED_FILE))
+    # a day whose CSV failed keeps its known facts; any other day with no row has no report now
+    facts = {e["storm_date"]: e for e in old if e["storm_date"] in skipped} | candidate_facts
     old_runs = (
         publish.read_published(pipeline_path, "pipeline")["runs"] if pipeline_path.exists() else []
     )

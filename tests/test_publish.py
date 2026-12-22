@@ -2074,7 +2074,8 @@ def test_a_rerun_with_the_same_inputs_keeps_every_per_date_file_byte_for_byte(tw
     assert {r["run_time"] for r in receipts} == {"2024-06-01T12:00:00Z"}
 
 
-def test_a_published_date_that_the_candidate_file_leaves_out_keeps_its_report_facts(two_days):
+@pytest.mark.parametrize("csv_failed", [True, False])
+def test_a_published_date_keeps_its_report_facts_only_when_its_csv_failed(two_days, csv_failed):
     _publish_later(two_days, FIRST_RUN)
     (before,) = two_days.index()["storms"]
     assert before["report_count"] is not None
@@ -2082,12 +2083,14 @@ def test_a_published_date_that_the_candidate_file_leaves_out_keeps_its_report_fa
     rows = path.read_text(encoding="utf-8").splitlines(keepends=True)
     kept = [row for row in rows if not row.startswith(LATER.isoformat())]
     path.write_text("".join(kept), encoding="utf-8")
+    skipped = json.dumps([LATER.isoformat()] if csv_failed else [])
+    path.with_name(publish_run.candidates.SKIPPED_FILE).write_text(skipped, encoding="utf-8")
 
     _publish_later(two_days, NEXT_RUN)
 
     (after,) = two_days.index()["storms"]
     for key in ("report_count", "max_size_in", "report_source"):
-        assert after[key] == before[key]
+        assert after[key] == (before[key] if csv_failed else None)
 
 
 def test_one_more_report_rewrites_only_the_files_that_hold_it(two_days):

@@ -39,7 +39,12 @@ npx trigger.dev deploy
 
 Each run entry of `pipeline.json` and each `live/now.json` holds `commit`, the git commit that the deploy built. A `-dirty` suffix means that the deploy had uncommitted changes. Compare `commit` with `main` to find an old deploy. The live task runs every 10 minutes, so `live/now.json` shows a new deploy first.
 
-Merge the site before the deploy, because an older browser guard ignores `commit` but an older pipeline rejects a `pipeline.json` that holds it. To roll back past the commit stamp, remove the `commit` keys from the public `pipeline.json` first, then run `npx trigger.dev promote <version>`.
+Merge the site before the deploy, because an older browser guard ignores `commit` but an older pipeline rejects a `pipeline.json` that holds it. To roll back past the commit stamp:
+
+1. Turn off the `nightly` schedule in the Trigger.dev dashboard, start no `backfill`, and wait until no run of the two is active. A run that ends later writes the stamp again.
+2. Remove the `commit` keys from the public `pipeline.json`.
+3. Run `npx trigger.dev promote <version>`.
+4. Turn the schedule on again.
 
 ## Parcel counts for a new date
 
@@ -51,7 +56,9 @@ uv run hailprint parcels <storm-date>
 uv run hailprint cloud parcels <storm-date>
 ```
 
-The last command uploads the two parcel files of each date to the state bucket. The next nightly run publishes the counts.
+The last command uploads the two parcel files of each date to the state bucket. The next nightly run publishes the counts when the cloud already has the swath of that date. If it has none, the counts wait until a nightly run ingests the date.
+
+Use the same package version as the cloud, because the counts come from the local swath. The command fails when a symlink in the path keeps a file out of the upload.
 
 ## Failed steps
 

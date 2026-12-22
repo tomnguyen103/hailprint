@@ -687,6 +687,12 @@ def test_candidates_command_exits_3_and_writes_the_file_when_a_day_is_left_out(
     assert captured.out == "2026-01-05\n"
     assert "2026-01-09" in captured.err
     assert out_path.is_file()
+    skipped_path = out_path.with_name(candidates.SKIPPED_FILE)
+    assert candidates.read_skipped(skipped_path) == {"2026-01-09"}
+
+    days.attrs["skipped_days"] = []
+    assert main(["candidates", "--missing"]) == 0
+    assert candidates.read_skipped(skipped_path) == set()
 
 
 def test_all_days_asks_again_for_an_absent_day_only_after_recheck_days(tmp_path, monkeypatch):

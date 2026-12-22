@@ -28,6 +28,7 @@ COLUMNS = ["storm_date", "report_count", "max_size_in", "has_12z", "report_sourc
 FRESH_DAYS = 3  # SPC may still change a day this young, so it never lands in the cache
 RECHECK_DAYS = 7  # a day that SPC never published is asked for again after this many days
 FAILURES_FILE = "ingest-failures.json"  # beside the candidate file: failed ingests per storm date
+SKIPPED_FILE = "skipped-days.json"  # beside the candidate file: days left out by a failed CSV
 FETCH_THREADS = 8
 USECOLS = ["date", "time", "tz", "st", "mag", "f1", "f2", "f3", "f4"]
 CST_TZ = 3  # WCM tz code for CST
@@ -234,6 +235,11 @@ def read_facts(path: Path) -> dict[str, dict]:
         }
         for row in frame.to_dict("records")
     }
+
+
+def read_skipped(path: Path) -> set[str]:
+    """The storm dates that the last ranking left out because their SPC daily CSV failed."""
+    return set(json.loads(path.read_text(encoding="utf-8"))) if path.exists() else set()
 
 
 def _daily_or_failure(storm_date: date, cache_dir: Path, today: date) -> str | BadDay | None:
