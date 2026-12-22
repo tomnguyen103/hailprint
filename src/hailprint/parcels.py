@@ -11,6 +11,7 @@ import pyogrio
 from shapely.geometry.base import BaseGeometry
 
 from hailprint import swath
+from hailprint.files import OWNER_FIELDS as OWNER_FIELDS
 
 ALLOWED = {
     "HCAD_NUM_1": "hcad_num",
@@ -21,17 +22,6 @@ ALLOWED = {
     "StatedArea": "stated_area",
     "Stacked": "stacked",
 }
-OWNER_FIELDS = (
-    "CurrOwner",
-    "mail_addr_1",
-    "mail_addr_2",
-    "mail_city",
-    "mail_state",
-    "mail_zip",
-    "LocAddr",
-    "LocNum",
-    "LocName",
-)
 # one foot is projection noise after densify; one MESH cell is 3600 ft wide
 NEST_TOLERANCE_FT = 1.0
 # a straight edge in degrees bends in EPSG:2278; vertices every 0.002 degree keep the bend

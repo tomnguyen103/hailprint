@@ -708,6 +708,8 @@ describe("ReceiptChip & ScopeDrawer accessibility", () => {
       internet: true,
       power: "eaglei",
     });
+    // publish stops on a fresh clone without the candidate CSV
+    expect(cliLines.slice(0, 2)).toEqual(["uv run hailprint index", "uv run hailprint candidates"]);
     expect(cliLines).toContain("uv run hailprint score 2024-05-28 --radius-km 5");
     expect(cliLines).toContain("uv run hailprint warnings 2024-05-28");
     expect(cliLines).toContain("uv run hailprint eaglei 2024");

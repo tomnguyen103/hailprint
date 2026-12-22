@@ -31,12 +31,6 @@
   --road-major: #cfd5df;
   --shadow: 0 4px 12px rgb(16 24 40 / 0.08);
 
-  /* Contingency outcomes */
-  --hit: var(--success);
-  --miss: var(--danger);
-  --false-alarm: var(--warning);
-  --correct-neg: var(--text-muted);
-
   /* Hail ramp, data only, never chrome */
   --hail-1: oklch(0.92 0.032 224);
   --hail-2: oklch(0.84 0.058 222);
@@ -61,7 +55,7 @@
   --warn-to: #a3175f;
   --warn-ff: #0a6b73;
 
-  --font-sans: "IBM Plex Sans Variable", "IBM Plex Sans", system-ui, -apple-system, sans-serif;
+  --font-sans: "IBM Plex Sans", system-ui, -apple-system, sans-serif;
   --font-mono: "IBM Plex Mono", ui-monospace, monospace;
 
   --radius: 4px;

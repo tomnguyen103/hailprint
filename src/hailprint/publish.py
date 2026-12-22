@@ -146,16 +146,13 @@ def utc_text(run_time: datetime) -> str:
     return run_time.astimezone(UTC).strftime(RUN_TIME_FORMAT)
 
 
-_utc_text = utc_text
-
-
 def receipt(storm_date: date, sources: list[dict[str, str]], run_time: datetime) -> Doc:
     """The provenance block of one published file; `run_time` needs a time zone."""
     return {
         "storm_date": storm_date.isoformat(),
         "sources": [dict(source) for source in sources],
         "confidence": swath.CONFIDENCE,
-        "run_time": _utc_text(run_time),
+        "run_time": utc_text(run_time),
         "package_version": version("hailprint"),
     }
 
@@ -223,8 +220,8 @@ def warnings_doc(frame: gpd.GeoDataFrame, rcpt: Doc) -> Doc:
                 "significance": str(row["significance"]),
                 "event_label": str(row["event_label"]),
                 "eventid": int(row["eventid"]),
-                "polygon_begin": _utc_text(row["polygon_begin"]),
-                "polygon_end": _utc_text(row["polygon_end"]),
+                "polygon_begin": utc_text(row["polygon_begin"]),
+                "polygon_end": utc_text(row["polygon_end"]),
                 "product_id": str(row["product_id"]),
             },
             "geometry": _multipolygon(row["geometry"], WARNINGS_COORD_DECIMALS),
@@ -249,7 +246,7 @@ def _county_rows(
 def _window_block(start: datetime) -> Doc:
     """The `window` block of the power and internet documents."""
     return {
-        "start": _utc_text(start),
+        "start": utc_text(start),
         "step_minutes": int(impact.STEP.total_seconds() // 60),
         "steps": impact.STEPS,
     }
@@ -469,7 +466,7 @@ def storms_doc(entries: list[Doc], run_time: datetime) -> Doc:
     """The storms index: the entries newest first, the confidence band, and the run time."""
     return {
         "confidence": swath.CONFIDENCE,
-        "run_time": _utc_text(run_time),
+        "run_time": utc_text(run_time),
         "package_version": version("hailprint"),
         "radius_km_default": score.DEFAULT_RADIUS_KM,
         "radius_km_max": score.MAX_RADIUS_KM,
@@ -582,7 +579,7 @@ def run_entry(
 ) -> Doc:
     """One run log row: the run time, the package version, the storm dates, the file count."""
     entry: Doc = {
-        "run_time": _utc_text(run_time),
+        "run_time": utc_text(run_time),
         "package_version": version("hailprint"),
         "storm_dates": storm_dates,
         "file_count": file_count,
@@ -598,7 +595,7 @@ def pipeline_doc(
     """The pipeline file: the run log, the archive coverage or null, and the sources."""
     return {
         "confidence": swath.CONFIDENCE,
-        "run_time": _utc_text(run_time),
+        "run_time": utc_text(run_time),
         "package_version": version("hailprint"),
         "runs": runs,
         "archive": archive,

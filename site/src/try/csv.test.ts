@@ -150,6 +150,8 @@ describe("pointCsvOf", () => {
           },
           hasActivityNearPin: true,
           swathReceipt: null,
+          reportsLoaded: true,
+          warningsLoaded: true,
         },
       ],
       [-95.3698, 29.7604],

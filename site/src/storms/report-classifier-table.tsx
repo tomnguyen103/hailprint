@@ -4,7 +4,7 @@ import { formatInches, formatReportTime } from "../format";
 import { OUTCOME_LABELS, classifyReports, type ReportOutcome } from "../rescore";
 import { go, href } from "../router";
 import { PeekDrawer } from "../shell/peek-drawer";
-import { setPin } from "../state/pin";
+import { isMetroCoordinate, setPin } from "../state/pin";
 import { reportStep } from "../time/step";
 import { objectForSize } from "./select";
 
@@ -17,6 +17,9 @@ interface Props {
   radiusKm: number;
   thresholdMm: number;
   thresholdIn: number;
+  /** The report of the open drawer; the pane owns it so only one drawer is open. */
+  peekId: number | null;
+  onPeek: (id: number | null) => void;
 }
 
 export function ReportClassifierTable({
@@ -26,9 +29,10 @@ export function ReportClassifierTable({
   radiusKm,
   thresholdMm,
   thresholdIn,
+  peekId,
+  onPeek,
 }: Props) {
   const [filter, setFilter] = useState<FilterOutcome>("all");
-  const [peekId, setPeekId] = useState<number | null>(null);
 
   const classified = useMemo(
     () => classifyReports(pairs, radiusKm, thresholdMm, reportsGeo),
@@ -138,7 +142,7 @@ export function ReportClassifierTable({
                           class="class-pick"
                           aria-pressed={peekId === r.id}
                           aria-label={r.location ? `Inspect #${r.id + 1}, ${r.location}` : `Inspect #${r.id + 1}`}
-                          onClick={() => setPeekId(r.id)}
+                          onClick={() => onPeek(r.id)}
                         >
                           <span class="mono">#{r.id + 1}</span>
                         </button>
@@ -171,7 +175,7 @@ export function ReportClassifierTable({
         subtitle={peekReport ? `${stormDate} · ${OUTCOME_LABELS[peekReport.outcome]}` : undefined}
         receipt={pairs.receipt}
         file="pairs.json"
-        onClose={() => setPeekId(null)}
+        onClose={() => onPeek(null)}
       >
         {peekReport ? (
           <>
@@ -201,7 +205,7 @@ export function ReportClassifierTable({
                 </>
               ) : null}
             </dl>
-            {peekReport.lngLat ? (
+            {peekReport.lngLat && isMetroCoordinate(peekReport.lngLat) ? (
               <p class="pane-note">
                 <button
                   type="button"

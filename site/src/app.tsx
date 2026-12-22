@@ -6,6 +6,7 @@ import { Pipeline } from "./pipeline/pipeline";
 import { href, replace, type Area } from "./router";
 import { Scorecard } from "./scorecard/scorecard";
 import { AreaBoundary } from "./shell/area-boundary";
+import { pageTitle } from "./shell/breadcrumb";
 import { Layout } from "./shell/layout";
 import { EmptyState, ErrorState, LoadingState, PageHeader } from "./shell/states";
 import { useIndex } from "./state/index";
@@ -30,6 +31,9 @@ export function App() {
       replace(href({ area: "storms", date: landing.storm_date, tab: "map" }));
     }
   }, [route.kind, landing]);
+  useEffect(() => {
+    document.title = pageTitle(path);
+  }, [path]);
   const active: Area | null =
     route.kind === "redirect-live" || route.kind === "live"
       ? "live"

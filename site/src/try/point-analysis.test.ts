@@ -17,6 +17,7 @@ import { useInternetAll, usePowerAll, useReportsAll, useWarningsAll } from "../s
 import { clearFileCache, useSparseFiles } from "../state/pairs-all";
 import { cropStatusAt } from "../geometry";
 import { reportsWithinRadius, swathExposureAt, warningsAtPoint } from "../storms/map/geo";
+import { pointCsvOf } from "./csv";
 import * as pointAnalysis from "./point-analysis";
 import { analyzeStormAtPin, internetSeriesTrough, powerSeriesPeak, summarizeArchiveAtPin } from "./point-analysis";
 
@@ -289,6 +290,25 @@ describe("analyzeStormAtPin and summarizeArchiveAtPin (US-02.3, US-02.4, US-02.5
     expect(summary.deepestInternetTrough?.maxDrop).toBe(0.039);
   });
 
+  it("keeps a missing reports or warnings file apart from a zero count", () => {
+    const row = analyzeStormAtPin({
+      storm: stormFixture,
+      point: [-95.55, 29.75],
+      radiusKm: 5,
+      fips: "48201",
+      swath: swathFixture,
+      reports: null,
+      warnings: null,
+      power: null,
+      internet: null,
+    });
+
+    const summary = summarizeArchiveAtPin([row]);
+    expect([summary.stormsWithoutReports, summary.stormsWithoutWarnings]).toEqual([1, 1]);
+    const cells = pointCsvOf([row], [-95.55, 29.75], 5).trim().split("\n")[1]!.split(",");
+    expect(cells.slice(8, 10)).toEqual(["", ""]);
+  });
+
   it("marks cropStatus as outside-crop in Galveston (48167) while preserving warnings, power peak, and internet trough (US-02.4)", () => {
     const row = analyzeStormAtPin({
       storm: stormFixture,
@@ -433,6 +453,8 @@ describe("point distance pass and radius threshold pass (US-12.2)", () => {
             (powerPeak?.peakShare ?? 0) >= 0.01 ||
             (internetTrough?.maxDrop ?? 0) >= 0.02,
           swathReceipt: swathFixture.receipt,
+          reportsLoaded: true,
+          warningsLoaded: true,
         };
         expect(fromSplit).toEqual(expected);
       }

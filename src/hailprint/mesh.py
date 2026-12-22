@@ -174,6 +174,9 @@ def decode(path: Path, max_bytes: int = MAX_DECODE_BYTES) -> xr.DataArray:
     # slice the numpy array to the Harris bbox before the DataArray build
     lat_keep = (lat >= min_lat) & (lat <= max_lat)
     lon_keep = (lon >= min_lon) & (lon <= max_lon)
+    # one row or column gives no cell size, and no cell gives a swath that reads as "no hail"
+    if lat_keep.sum() < 2 or lon_keep.sum() < 2:
+        raise RuntimeError(f"no MESH grid over the Harris bbox in {path}")
     lon_cropped = lon[lon_keep]
     lon_order = np.argsort(lon_cropped, kind="stable")
     cropped = values[lat_keep][:, lon_keep][:, lon_order].astype(np.float32)

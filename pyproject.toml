@@ -4,13 +4,16 @@ version = "0.1.0"
 description = "Hail exposure map for Harris County from MRMS MESH."
 requires-python = ">=3.12,<3.13"
 dependencies = [
+    "botocore",
     "eccodes",
     "xarray",
     "numpy",
     "rasterio",
     "shapely",
     "geopandas",
+    "pandas",
     "pyogrio",
+    "pyproj",
     "pyarrow",
     "matplotlib",
     "boto3",

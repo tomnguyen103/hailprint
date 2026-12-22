@@ -10,8 +10,8 @@ import type {
   SwathFile,
   WarningsFile,
 } from "../../data/types";
-import { BELOW_FIRST_CLASS, formatCount, formatInches } from "../../format";
-import { pointInMultiPolygon } from "../../geometry";
+import { BELOW_FIRST_CLASS, OUTSIDE_CROP, formatCount, formatInches } from "../../format";
+import { cropStatusAt, pointInMultiPolygon } from "../../geometry";
 import { dropOf } from "../../impact/internet";
 import { ODIN_LABEL, percentText, shareOut } from "../../impact/power";
 import { internetSeriesTrough, powerSeriesPeak } from "../../impact/series";
@@ -270,6 +270,11 @@ export interface InspectorProps {
   onClose: () => void;
 }
 
+/** The text for a point without a size class: no radar value exists outside the crop, so "below" is wrong there. */
+function uncoveredText(point: [number, number]): string {
+  return cropStatusAt(point, 0) === "outside-crop" ? OUTSIDE_CROP : BELOW_FIRST_CLASS;
+}
+
 /** Plain-text field note citation for a picked coordinate on a storm map. */
 export function formatPointFieldNote(
   pick: Pick,
@@ -279,7 +284,7 @@ export function formatPointFieldNote(
   const [lon, lat] = pick.lngLat;
   const covering =
     pick.coveringMm === null
-      ? BELOW_FIRST_CLASS
+      ? uncoveredText(pick.lngLat)
       : `${objectName(pick.coveringMm)} (${(pick.coveringMm / 25.4).toFixed(2)} in)`;
   const nearReport =
     pick.nearest === null
@@ -332,7 +337,7 @@ export function InspectorView({
     activePin !== null && Math.abs(activePin[0] - lon) < 1e-5 && Math.abs(activePin[1] - lat) < 1e-5;
   const covering =
     pick.coveringMm === null
-      ? BELOW_FIRST_CLASS
+      ? uncoveredText(pick.lngLat)
       : `${objectName(pick.coveringMm)}, ${(pick.coveringMm / 25.4).toFixed(2)} in`;
   const nearestSwath =
     pick.coveringMm === null
@@ -460,7 +465,6 @@ export function InspectorView({
 }
 
 /** The point inspector. Escape and Close call `onClose`; the caller returns focus. */
-/** Render the map point inspector drawer with radar, report, warning, and impact sections. */
 export function Inspector(props: InspectorProps) {
   const panel = useRef<HTMLDivElement>(null);
   const { pin } = usePin();

@@ -261,6 +261,17 @@ def test_decode_accepts_a_message_without_a_bitmap(tmp_path, monkeypatch):
     assert da.attrs["units"] == "mm"
 
 
+@pytest.mark.parametrize("box", [(-10.0, 50.0, -9.0, 51.0), (-95.6, 29.4, -95.4, 30.6)])
+def test_decode_rejects_a_grid_without_two_cells_each_way_in_the_bbox(tmp_path, monkeypatch, box):
+    _fake_eccodes(monkeypatch, bitmap=0)
+    monkeypatch.setattr(mesh, "bbox", lambda: box)
+    grib = tmp_path / "MRMS_test.grib2"
+    grib.write_bytes(b"x")
+
+    with pytest.raises(RuntimeError, match="no MESH grid over the Harris bbox"):
+        mesh.decode(grib)
+
+
 def test_daily_max_attrs_hold_the_decode_keys_and_the_file_count(tmp_path, monkeypatch):
     _fake_eccodes(monkeypatch, bitmap=0)
     local = mesh.local_path(KEY_12Z, tmp_path)

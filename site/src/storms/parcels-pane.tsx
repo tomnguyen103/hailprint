@@ -175,7 +175,7 @@ function ParcelsTable({
                         Parcels
                       </th>
                       <th scope="col" class="num">
-                        % of storm parcels
+                        % of class parcels
                       </th>
                     </tr>
                   </thead>
@@ -263,7 +263,7 @@ function ParcelsTable({
                         Storm class total
                       </th>
                       <th scope="col" class="num">
-                        % of storm parcels
+                        % of class parcels
                       </th>
                       <th scope="col" class="num">
                         Peak MESH (mm)

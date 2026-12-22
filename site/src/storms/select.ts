@@ -54,7 +54,7 @@ export const CASE_STUDIES: readonly CaseStudy[] = [
   {
     storm_date: "2023-06-23",
     title: "2023-06-23 Hail",
-    summary: "Montgomery County & The Woodlands",
+    summary: "Central Houston & Jersey Village",
     defaultTab: "map",
   },
   {

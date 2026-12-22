@@ -3,7 +3,7 @@ import "../styles/pipeline.css";
 import "../styles/live.css";
 import type { LiveFile } from "../data/types";
 import { BELOW_FIRST_CLASS, formatCount, formatInches } from "../format";
-import { ODIN_LABEL } from "../impact/power";
+import { ODIN_LABEL, percentText } from "../impact/power";
 import { href } from "../router";
 import { RULER } from "../ruler";
 import { Link } from "../shell/link";
@@ -139,7 +139,7 @@ export function LiveViewContent({
           {live.power.counties.map((county) => (
             <div key={county.fips} class="live-county">
               <dt>{county.name}</dt>
-              <dd>{`${formatCount(county.customers_out)} (${(county.share_out * 100).toFixed(1)}%)`}</dd>
+              <dd>{`${formatCount(county.customers_out)} (${percentText(county.share_out)})`}</dd>
             </div>
           ))}
         </dl>

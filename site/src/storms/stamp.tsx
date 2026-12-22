@@ -1,13 +1,11 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { Receipt, ReportsFile, Storm } from "../data/types";
-import { formatInches } from "../format";
+import { formatInches, reportCountText } from "../format";
 import { ReceiptChip } from "../shell/receipt-chip";
 import { CELLS, cellFor, cells, formatStormFieldNote } from "../stamp";
 import type { Load } from "../state/load";
 import { STEPS_PER_HOUR } from "../time/step";
 import { objectForSize } from "./select";
-
-export { formatStormFieldNote };
 
 const COPIED_MS = 2000;
 
@@ -75,28 +73,6 @@ export function Stamp({ storm, reports, step, indexReceipt, datesOpen = false, o
   const hours = HOUR_LABELS.filter((_, i) => filled[i]);
   const marked = step === null ? null : sliderCell(step);
   const label = `Storm window 12Z to 12Z, reports in ${hours.length} of ${CELLS} hours${marked === null ? "" : `, map time in the ${HOUR_LABELS[marked]} hour`}`;
-  const baseReceipt = reports.status === "ready" ? reports.data.receipt : indexReceipt;
-  const spcCsv = `${storm.storm_date.slice(2, 4)}${storm.storm_date.slice(5, 7)}${storm.storm_date.slice(8, 10)}.csv`;
-  const mrmsSourceEntry = {
-    source: "NOAA MRMS",
-    product: "MESH_Max_1440min",
-    file: `swaths-${storm.storm_date}.parquet`,
-  };
-  const reportSourceEntry = {
-    source: "SPC",
-    product: storm.report_source === "wcm" ? "WCM hail (wcm)" : "daily hail (spc-daily)",
-    file: spcCsv,
-  };
-  const hasMrms = baseReceipt.sources.some((s) => s.source.includes("MRMS"));
-  const hasSpc = baseReceipt.sources.some((s) => s.source === "SPC");
-  const activeReceipt: Receipt = {
-    ...baseReceipt,
-    sources: [
-      ...(hasMrms ? [] : [mrmsSourceEntry]),
-      ...baseReceipt.sources,
-      ...(hasSpc ? [] : [reportSourceEntry]),
-    ],
-  };
   return (
     <div class="stamp">
       <button
@@ -121,7 +97,7 @@ export function Stamp({ storm, reports, step, indexReceipt, datesOpen = false, o
         ))}
       </ul>
       <span class="stamp-fact">
-        <span class="mono">{storm.report_count ?? 0}</span> reports
+        {reportCountText(storm.report_count)}
       </span>
       <span class="stamp-fact">
         {storm.max_size_in === null ? (
@@ -133,7 +109,7 @@ export function Stamp({ storm, reports, step, indexReceipt, datesOpen = false, o
         )}
       </span>
       <ReceiptChip receipt={indexReceipt} file="storms.json" />
-      <StampCopyButton key={storm.storm_date} storm={storm} receipt={activeReceipt} />
+      <StampCopyButton key={storm.storm_date} storm={storm} receipt={indexReceipt} />
       <span class="visually-hidden">{times.map(cellFor).filter((c) => c !== null).length} reports placed</span>
     </div>
   );

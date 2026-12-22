@@ -18,6 +18,9 @@ import { ScorePane } from "./score-pane";
 import { availableCaseStudies } from "./select";
 import { Stamp } from "./stamp";
 
+// candidates.WCM_URL in the pipeline names the same file
+const WCM_FILE = "1955-2025_hail.csv.zip";
+
 interface Props {
   index: StormsIndex;
   storm: Storm;
@@ -64,7 +67,7 @@ export function Workspace({ index, storm, tab }: Props) {
       {
         source: "SPC",
         product: storm.report_source === "wcm" ? "WCM hail (wcm)" : "daily hail (spc-daily)",
-        file: spcCsv,
+        file: storm.report_source === "wcm" ? WCM_FILE : spcCsv,
       },
     ],
     confidence: index.confidence,

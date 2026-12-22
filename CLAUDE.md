@@ -36,14 +36,17 @@ uv run hailprint cloud backfill             # syncs state/public down, runs warn
 uv run hailprint live                       # live files under site/data/live/ (rolling 24 h MESH, SPC, HGX warnings, ODIN), now.json last
 uv run hailprint cloud live                 # syncs public live/ down, runs `live`, syncs changed live/ keys up with now.json last
 make site                                   # cd site && npm ci && npx playwright install chromium && npm run check && npm run test:e2e
+make trigger                                # npm ci && npm run check at the repo root: type check of trigger/ and trigger.config.ts
 cd site && npm run dev                      # Vite dev server at http://localhost:5173
-cd site && npm run check                    # tsc --noEmit && tsc --noEmit -p tsconfig.e2e.json && vitest run && vite build
+cd site && npm run check                    # tsc --noEmit && tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.e2e.json && vitest run && vite build
 cd site && npm run test:e2e                 # Playwright (Chromium) against a Vite dev server on port 4174 with the fixture under site/e2e/fixtures/; run `npx playwright install chromium` once first
+cd site && npm run test:e2e:prod            # the same tests against the production build
 ```
 
 Tests that need downloaded data self-skip: `needs_raw_mesh` (the 12Z GRIB2 under
 `data/raw/mesh/`), `needs_wcm` (the SPC WCM zip under `data/raw/spc/`), and `needs_hcad` (the
-HCAD gdb and the 2024-05-28 swath file), all in `tests/conftest.py`. `tests/test_parcels.py` uses the committed fixture
+HCAD gdb and the 2024-05-28 swath file), all in `tests/conftest.py`. `needs_eaglei` needs the EAGLE-I 2024 Parquet. Live
+network checks run with `HAILPRINT_NETWORK=1`, and the wall-clock benchmark runs with `HAILPRINT_RUN_BENCHMARKS=1`. `tests/test_parcels.py` uses the committed fixture
 `tests/fixtures/parcels_sample.gpkg`, so parcel logic is testable without HCAD data.
 `tests/test_outputs_clean.py` scans every file in `out/`, `data/derived/`, and `site/data/` for owner
 fields and the word "damage", and every published file for `NaN` and `Infinity`.
@@ -138,7 +141,7 @@ Conventions that span modules:
   file share `threshold_mm`, `threshold_in`, `label`.
 - **CRS**: parcels arrive in EPSG:2278 (US survey feet) and `load_parcels` keeps that CRS. Use it
   for the parcel join and square-feet area. Reproject to EPSG:32615 before any metre distance, as
-  `reports.nearby_reports` does. See `docs/solutions/geo/`.
+  `reports.nearby_reports` does. See `docs/solutions/geo/` (local only).
 - **Report frames** carry `time, location, county, state, size_in, geometry`. `reports.BUFFER_KM`
   is the neighbourhood buffer. `candidates.all_days` caches each daily CSV older than
   `FRESH_DAYS` at `data/raw/spc/daily/<yymmdd>.csv`. `candidate-days.csv` columns are
@@ -170,11 +173,11 @@ Conventions that span modules:
 
 ## Documents
 
-- `docs/plans/plan-vN.md` plans, newest first (v6 shipped, v5 plan of record, v4 week-1 plan); `docs/DECISIONS.md` adopted
+- `docs/plans/plan-vN.md` plans, newest first (v6 and v5 shipped, v4 week-1 plan); `docs/DECISIONS.md` adopted
   answers and standing constraints.
 - `docs/reports/week-NN.md` per-week evidence reports; the week-1 prompt is the appendix of `docs/plans/plan-v4.md`.
 - `docs/plans/consolidated-roadmap.md` the one ledger of every phase; `docs/plans/research.md` the research before v4;
   `docs/audits/` audits; `docs/design/` the design direction record and the UI evidence; `docs/README.md` the index.
-- `docs/solutions/<category>/` learn-loop entries. Read before debugging; the Parquet metadata,
+- `docs/solutions/<category>/` learn-loop entries, local only and ignored by git. Read before debugging; the Parquet metadata,
   EPSG:2278 feet, and Windows file-write lessons live there.
 - `.scratch/<feature>/` holds specs and tickets for pipeline runs (gitignored).

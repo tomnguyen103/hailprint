@@ -218,6 +218,26 @@ describe("ScorePane row PeekDrawer with ContingencyGrid (US-01.1, US-05.1)", () 
     expect(findDomNodes(host, (n) => hasClass(n, "peek-drawer"))).toHaveLength(0);
   });
 
+  it("holds one open drawer: a report replaces the size class", async () => {
+    const host = makeFakeElement("div");
+    await act(() =>
+      render(h(ScorePane, { storm, reports: { status: "ready", data: reports } }), host as unknown as HTMLElement),
+    );
+    await act(async () => void (await vi.advanceTimersByTimeAsync(10)));
+    const click = (n: FakeDomNode) =>
+      act(() => {
+        (n["on_click"] as (e: { type: string }) => void)({ type: "click" });
+      });
+    const picks = () => findDomNodes(host, (n) => n.tagName === "BUTTON" && hasClass(n, "class-pick"));
+
+    await click(picks()[1]!);
+    await click(picks().at(-1)!);
+
+    const drawers = findDomNodes(host, (n) => hasClass(n, "peek-drawer"));
+    expect(drawers).toHaveLength(1);
+    expect(domText(drawers[0]!)).toContain("Report #2");
+  });
+
   it("renders the score-pane tables with the table-fit class (G4)", async () => {
     const host = makeFakeElement("div");
     await act(() =>

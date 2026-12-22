@@ -22,4 +22,5 @@ PR links point to `tomnguyen103/hailprint`.
 
 ## Open items
 
+- The remediation plan of the 2026-12-22 review: [remediation-2026-12-22.md](remediation-2026-12-22.md).
 - The owner sends the HCAD GIS reuse-terms request: [../drafts/hcad-gis-reuse-email.md](../drafts/hcad-gis-reuse-email.md).

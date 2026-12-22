@@ -3,6 +3,7 @@ import type { Metric } from "./data/types";
 
 const NULL_METRIC_TEXT = "undefined, zero denominator";
 export const BELOW_FIRST_CLASS = "below 0.75 in";
+export const OUTSIDE_CROP = "outside Harris MESH crop";
 
 export const METRICS = ["pod", "far", "csi", "hss"] as const;
 export type MetricKey = (typeof METRICS)[number];
@@ -23,6 +24,12 @@ export function formatReportTime(time: string): string {
 
 export function formatCount(n: number): string {
   return n.toLocaleString("en-US");
+}
+
+/** The report count of one storm date; null means the index holds no count, which is not zero. */
+export function reportCountText(count: number | null): string {
+  if (count === null) return "no report count";
+  return `${formatCount(count)} ${count === 1 ? "report" : "reports"}`;
 }
 
 export function formatInches(inches: number): string {

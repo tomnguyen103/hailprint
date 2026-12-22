@@ -29,6 +29,20 @@ This guide covers the Trigger.dev tasks, the Supabase Storage buckets, and the e
 - `nightly` and `backfill` exclude `live/` from the public download, the upload, and the mirror delete. The `live` task never touches `storms/`, `storms.json`, or `pipeline.json`. The tasks never delete or overwrite a key of the other.
 - Outbound HTTP requests in `hailprint.net` send `User-Agent: hailprint/<version> (+https://hailprint.tomnguyen.me)` and retry HTTP 408, 429 (honouring numeric `Retry-After` up to 30 s), and 5xx.
 
+## Deploy
+
+A merge to `main` deploys the site on Vercel. It does not deploy the pipeline. The Trigger.dev tasks run the code of the last `trigger.dev deploy`, so deploy after each merge that changes `src/`, `trigger/`, `trigger.config.ts`, `pyproject.toml`, or `requirements.txt`:
+
+```bash
+npx trigger.dev deploy
+```
+
+The `package_version` in the receipts stays `0.1.0`, so it does not identify the deployed code.
+
+## Limits
+
+- The cloud holds no HCAD geodatabase, so a storm date that `nightly` ingests gets no ZIP counts and no parcel total.
+
 ## Environment variables
 
 Configure these variables in the Trigger.dev environment. Never commit a value to the repository. `trigger.config.ts` syncs every variable in this list except `HAILPRINT_ROOT` from the deploy environment; set `HAILPRINT_ROOT` in the Trigger.dev dashboard when a task needs it.

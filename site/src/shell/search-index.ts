@@ -1,15 +1,17 @@
 // Pure search item index, filtering/grouping, and recent-search storage for GlobalSearch.
 import { METRO_COUNTIES } from "../data/constants";
 import type { Storm } from "../data/types";
+import { reportCountText } from "../format";
 import {
   METHOD_LABELS,
   METHOD_PAGES,
   PIPELINE_LABELS,
   PIPELINE_VIEWS,
   SCORECARD_VIEWS,
+  VIEW_LABELS,
   href,
-  type ScorecardView,
 } from "../router";
+import { CASE_STUDIES } from "../storms/select";
 
 export const RECENT_KEY = "hailprint-recent-searches";
 export const MAX_RECENT = 5;
@@ -38,19 +40,6 @@ const GROUP_LABELS: Record<GlobalSearchItem["group"], string> = {
   County: "Counties",
   Method: "Method",
   Pipeline: "Pipeline",
-};
-
-const SCORECARD_LABELS: Record<ScorecardView, string> = {
-  table: "Table",
-  grid: "Grid",
-  curve: "Curve",
-};
-
-const STORM_CASE_TAGS: Record<string, { title: string; summary: string }> = {
-  "2024-05-28": { title: "2024-05-28 Derecho", summary: "Northwest Harris & Cypress corridor" },
-  "2024-12-24": { title: "2024-12-24 Christmas", summary: "Single-storm verification case study" },
-  "2023-06-23": { title: "2023-06-23 Hail", summary: "Montgomery County & The Woodlands" },
-  "2024-03-15": { title: "2024-03-15 Spring", summary: "Metro hail swath and radar comparison" },
 };
 
 const TRY_SEARCH_ITEMS: readonly { id: string; title: string; subtitle: string; route: string; keywords: string }[] = [
@@ -169,14 +158,14 @@ export function buildSearchItems(storms: readonly Storm[]): GlobalSearchItem[] {
   };
 
   const stormItems: GlobalSearchItem[] = storms.map((s) => {
-    const tag = STORM_CASE_TAGS[s.storm_date];
+    const tag = CASE_STUDIES.find((cs) => cs.storm_date === s.storm_date);
     const meshPart = typeof s.max_mesh_mm === "number" ? ` · ${s.max_mesh_mm.toFixed(0)} mm` : "";
     const casePart = tag ? ` · ${tag.title}` : "";
     return {
       id: `storm-${s.storm_date}`,
       group: "Storm",
       title: s.storm_date,
-      subtitle: `${s.report_count ?? 0} reports${meshPart}${casePart}`,
+      subtitle: `${reportCountText(s.report_count)}${meshPart}${casePart}`,
       route: href({ area: "storms", date: s.storm_date, tab: "map" }),
       keywords: `${s.storm_date} ${s.report_source ?? ""} ${tag?.title ?? ""} ${tag?.summary ?? ""} storm`,
     };
@@ -185,7 +174,7 @@ export function buildSearchItems(storms: readonly Storm[]): GlobalSearchItem[] {
   const scorecardItems: GlobalSearchItem[] = SCORECARD_VIEWS.map((view) => ({
     id: `scorecard-${view}`,
     group: "Scorecard",
-    title: SCORECARD_LABELS[view],
+    title: VIEW_LABELS[view],
     subtitle: "Scorecard",
     route: href({ area: "scorecard", view }),
     keywords: "scorecard pooled table grid curve hss pod far csi threshold",

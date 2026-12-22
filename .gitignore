@@ -33,6 +33,9 @@ dist/
 .DS_Store
 .scratch/
 
+# learn-loop entries stay on this machine
+docs/solutions/
+
 # code intelligence & agent scratch
 .agents/
 .codegraph/

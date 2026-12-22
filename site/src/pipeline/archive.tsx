@@ -2,6 +2,11 @@ import type { ArchiveSummary } from "../data/types";
 import { EmptyState } from "../shell/states";
 import { coverageRows, type CoverageRow } from "./coverage";
 
+/** A whole percent; a share below 1 never reads 100. */
+export function sharePercent(share: number): number {
+  return share < 1 ? Math.min(99, Math.round(share * 100)) : 100;
+}
+
 function cells(row: CoverageRow) {
   return (
     <>
@@ -10,7 +15,7 @@ function cells(row: CoverageRow) {
       <td class="num">{row.daysWith12z}</td>
       <td class="share">
         <span class="share-bar" style={`--k: ${row.share}`} aria-hidden="true" />
-        <span class="mono">{Math.round(row.share * 100)} %</span>
+        <span class="mono">{sharePercent(row.share)} %</span>
       </td>
     </>
   );

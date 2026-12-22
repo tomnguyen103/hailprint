@@ -55,7 +55,7 @@ Trigger.dev schedules run `hailprint cloud nightly` at 13:30 UTC, `hailprint clo
 - [Site](site/README.md): routes, data path, basemap, and dev harness.
 - [Glossary](GLOSSARY.md) and [decisions](docs/DECISIONS.md).
 - [Roadmap](docs/plans/consolidated-roadmap.md): every phase with its plan, pull requests, and status.
-- [Documentation index](docs/README.md): plans, research, design records, audits, and learn-loop entries.
+- [Documentation index](docs/README.md): plans, research, design records, and audits.
 
 Weekly reports: [01](docs/reports/week-01.md) · [02](docs/reports/week-02.md) · [03](docs/reports/week-03.md) · [04](docs/reports/week-04.md) · [05](docs/reports/week-05.md) · [06](docs/reports/week-06.md) · [07](docs/reports/week-07.md) · [08](docs/reports/week-08.md)
 

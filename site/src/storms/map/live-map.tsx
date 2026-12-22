@@ -44,12 +44,13 @@ export function LiveMap({ swath, reports, warnings }: Props) {
 
   const swathRef = useRef(swath);
   swathRef.current = swath;
-  const swathRunTime = swath?.receipt.run_time ?? null;
+  const hasSwath = swath !== null && swath.features.length > 0;
+  // Fit on the first map and when a swath appears; a ten-minute refresh keeps the camera of the reader.
   useEffect(() => {
     if (!ready || !handle.current) return;
     const current = swathRef.current;
     handle.current.fit(current ? boundsOf(current) : null);
-  }, [ready, swathRunTime]);
+  }, [ready, hasSwath]);
 
   useEffect(() => {
     if (!ready || !handle.current) return;

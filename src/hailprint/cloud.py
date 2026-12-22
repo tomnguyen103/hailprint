@@ -460,10 +460,6 @@ def _log(msg: str) -> None:
     print(msg, file=sys.stderr)
 
 
-def _root_paths(root: Path) -> dict[str, Path]:
-    return paths.root_paths(root)
-
-
 def _publish(run_cli: Callable[[list[str]], int], env: Mapping[str, str], step_failed: bool) -> int:
     cmd = ["publish", "--with-internet"] if env.get("PUBLISH_INTERNET") == "1" else ["publish"]
     # a nonzero publish code wins; a failed step before a clean publish reads as partial
@@ -484,7 +480,7 @@ def nightly(
     if rc != 0:
         return rc
 
-    rp = _root_paths(root)
+    rp = paths.root_paths(root)
     cand_path = rp["candidates"]
     swaths_dir = rp["swaths"]
     if not cand_path.is_file():
@@ -542,7 +538,7 @@ def backfill(
         _log("warnings failed; publish goes on")
         step_failed = True
 
-    eaglei_dir = _root_paths(root)["eaglei"]
+    eaglei_dir = paths.root_paths(root)["eaglei"]
     missing_years = [
         str(y) for y in BACKFILL_EAGLEI_YEARS if not (eaglei_dir / f"eaglei-{y}.parquet").exists()
     ]
@@ -563,7 +559,7 @@ def _cli_context(root: Path, now: datetime | None):
     from hailprint import __main__ as cli_mod
     from hailprint import archive
 
-    rp = _root_paths(root)
+    rp = paths.root_paths(root)
     patches: list[tuple[Any, str, Any]] = [
         (paths, "ROOT", rp["root"]),
         (paths, "RAW_DIR", rp["raw"]),

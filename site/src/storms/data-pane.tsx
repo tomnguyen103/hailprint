@@ -30,9 +30,10 @@ export function FileItem({ name, path, receipt }: { name: string; path: string |
       </>
     );
   }
+  // browsers ignore the download attribute on another origin; Supabase Storage reads the query instead
   return (
     <>
-      <a class="mono" href={DATA_BASE + path} download>
+      <a class="mono" href={`${DATA_BASE}${path}?download=${name}`} download>
         {name}
       </a>
       {receipt === null ? null : (
@@ -98,6 +99,8 @@ export function DataPane({ storm, runTime, reports: reportsProp, power, internet
     <div class="pane-grid">
       <section>
         <h2>Published files</h2>
+        {swath.status === "error" ? <ErrorState error={swath.error} onRetry={swath.retry} /> : null}
+        {zipCounts.status === "error" ? <ErrorState error={zipCounts.error} onRetry={zipCounts.retry} /> : null}
         <ul class="file-list">
           {files.map(([name, path, receipt]) => (
             <li key={name}>
@@ -121,7 +124,7 @@ export function DataPane({ storm, runTime, reports: reportsProp, power, internet
             extra={
               <>
                 <dt>Report source</dt>
-                <dd class="mono">{storm.report_source ?? "spc-daily"}</dd>
+                <dd class="mono">{storm.report_source ?? "none"}</dd>
               </>
             }
           />

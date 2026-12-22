@@ -134,7 +134,7 @@ def post(
             _check_redirect(url, response)
             raw = response.read(max_bytes + 1)
             if len(raw) > max_bytes:
-                raise RuntimeError("Supabase Auth token response exceeds 64 KiB")
+                raise RuntimeError(f"response exceeds {max_bytes} bytes: {url}")
             return raw
 
     return _retry(attempt)

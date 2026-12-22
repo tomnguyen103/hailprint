@@ -19,6 +19,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 OUT_PATH = ROOT / "site" / "public" / "basemap.pmtiles"
 BIN_DIR = ROOT / ".scratch" / "bin"
+# county.metro_bbox(), the same value as METRO_BBOX in site/src/county.ts
 BBOX = "-96.242208,28.77556588,-94.303383,30.680284"
 MAXZOOM = 12
 BUILDS_URL = "https://build.protomaps.com"

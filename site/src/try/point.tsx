@@ -2,7 +2,7 @@ import type { FeatureCollection, MultiPolygon } from "geojson";
 import { useEffect, useId, useMemo, useState } from "preact/hooks";
 import { METRO_BBOX, contains, fetchCounties, harrisFeature } from "../county";
 import { DataError, PHENOMENA, type StormsIndex } from "../data/types";
-import { BELOW_FIRST_CLASS, formatCount, formatInches } from "../format";
+import { BELOW_FIRST_CLASS, OUTSIDE_CROP, formatCount, formatInches } from "../format";
 import { ODIN_LABEL, percentText } from "../impact/power";
 import { href } from "../router";
 import { objectName } from "../ruler";
@@ -42,7 +42,7 @@ function cropBadgeText(cropStatus: StormPinRow["cropStatus"], radiusKm: number):
 
 function renderSwathCell(row: StormPinRow): string {
   if (row.cropStatus === "outside-crop") {
-    return "outside Harris MESH crop";
+    return OUTSIDE_CROP;
   }
   if (row.covering !== null) {
     return `${objectName(row.covering.threshold_mm)}, \u2265 ${formatInches(row.covering.threshold_in)} (at pin)`;
@@ -65,6 +65,7 @@ function renderReportsCell(row: StormPinRow): string {
 }
 
 function renderWarningsCell(row: StormPinRow): string {
+  if (!row.warningsLoaded) return "no data";
   if (row.directWarnings.length === 0) {
     if (row.nearbyWarnings.length > 0) {
       const w = row.nearbyWarnings[0]!;
@@ -90,6 +91,11 @@ function renderInternetCell(row: StormPinRow): string {
   if (trough === null || trough.maxDrop === null || trough.minRatio === null) return "no data";
   if (trough.maxDrop === 0) return `0% below baseline (${trough.minRatio.toFixed(3)})`;
   return `${percentText(trough.maxDrop)} below baseline (${trough.minRatio.toFixed(3)})`;
+}
+
+/** The dates that a total leaves out, so a missing file never reads as a zero. */
+function noDataText(dates: number): string {
+  return dates === 0 ? "" : ` (no data for ${dates} ${dates === 1 ? "date" : "dates"})`;
 }
 
 function renderCellError(label: string, err: DataError, onRetry: () => void) {
@@ -312,10 +318,12 @@ export function PointCheck({ index }: { index: StormsIndex }) {
                   SPC reports {"\u2264"} <span class="mono">{radiusKm} km</span>:{" "}
                   <span class="mono">{summary.totalReportsWithinRadius}</span> across{" "}
                   <span class="mono">{summary.stormsWithReportsWithinRadius}</span> storms
+                  {noDataText(summary.stormsWithoutReports)}
                 </span>
                 <span class="stamp-fact">
                   Direct NWS warnings: <span class="mono">{summary.totalDirectWarnings}</span> across{" "}
                   <span class="mono">{summary.stormsWithDirectWarnings}</span> storms
+                  {noDataText(summary.stormsWithoutWarnings)}
                 </span>
                 <span class="stamp-fact">
                   Worst county peak:{" "}

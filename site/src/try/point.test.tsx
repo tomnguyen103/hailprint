@@ -7,6 +7,7 @@ vi.mock("../state/theme", () => ({
 }));
 
 const flyToCalls: Array<[[number, number], number]> = [];
+const fitCalls: unknown[] = [];
 
 vi.mock("../storms/map/create-map", () => ({
   createMap: async () => ({
@@ -19,7 +20,9 @@ vi.mock("../storms/map/create-map", () => ({
     flyTo(center: [number, number], zoom: number) {
       flyToCalls.push([center, zoom]);
     },
-    fit() {},
+    fit(box: unknown) {
+      fitCalls.push(box);
+    },
     setTheme() {},
     setClassVisible() {},
     setLayerVisible() {},
@@ -45,6 +48,7 @@ import type {
 import { clearFileCache } from "../state/pairs-all";
 import { getPinState, resetPinStore, setPinRadiusKm, setPresetPin } from "../state/pin";
 import { MapPane } from "../storms/map-pane";
+import { LiveMap } from "../storms/map/live-map";
 import { Inspector, InspectorView } from "../storms/map/inspector";
 import { PointCheck } from "./point";
 import * as pointAnalysis from "./point-analysis";
@@ -355,6 +359,7 @@ describe("PointCheck workbench (US-04.1, US-04.2, US-04.4)", () => {
     vi.useFakeTimers();
     storageWrites.length = 0;
     flyToCalls.length = 0;
+    fitCalls.length = 0;
     resetPinStore();
     clearFileCache();
     resetCounties();
@@ -600,6 +605,62 @@ describe("PointCheck workbench (US-04.1, US-04.2, US-04.4)", () => {
     );
 
     expect(domText(host)).toContain("Open in Point check");
+  });
+
+  it("keeps the MapPane camera when a new publish reloads the same storm date", async () => {
+    setFetch(async (input) => {
+      const url = String(input);
+      const body = url.endsWith("/counties.geojson") ? countiesFixture : url.endsWith("warnings.geojson") ? warningsFixture : swathFixture;
+      return new Response(JSON.stringify(body), { status: 200 });
+    });
+    const host = makeFakeElement("div");
+    const show = async (runTime: string, date = stormRow.storm_date) => {
+      for (let i = 0; i < 2; i++) {
+        await act(() =>
+          render(
+            h(MapPane, {
+              storm: { ...stormRow, storm_date: date },
+              runTime,
+              reports: { status: "ready", data: reportsFixture, retry: () => {} },
+              power: { status: "ready", data: powerFixture },
+              internet: { status: "ready", data: internetFixture },
+              step: 46,
+              onStep: () => {},
+              fips: "48201",
+              onCounty: () => {},
+            }),
+            host as unknown as HTMLElement,
+          ),
+        );
+        await act(async () => void (await vi.advanceTimersByTimeAsync(50)));
+      }
+    };
+    await show("2026-12-21T14:00:00Z");
+    expect(fitCalls.length).toBeGreaterThan(0);
+    fitCalls.length = 0; // a pane that an earlier test left mounted can fit once too
+    await show("2026-12-22T14:00:00Z");
+    expect(fitCalls).toHaveLength(0);
+    await show("2026-12-22T14:00:00Z", "2024-05-16");
+    expect(fitCalls).toHaveLength(1);
+  });
+
+  it("fits the live map when a swath appears and not on each refresh", async () => {
+    const host = makeFakeElement("div");
+    const show = async (swath: SwathFile) => {
+      await act(() => render(h(LiveMap, { swath, reports: null, warnings: null }), host as unknown as HTMLElement));
+      await act(async () => void (await vi.advanceTimersByTimeAsync(50)));
+    };
+    const at = (run_time: string, features = swathFixture.features): SwathFile => ({
+      ...swathFixture,
+      features,
+      receipt: { ...swathFixture.receipt, run_time },
+    });
+    await show(at("2026-12-22T10:00:00Z", []));
+    expect(fitCalls).toHaveLength(1);
+    await show(at("2026-12-22T10:10:00Z"));
+    expect(fitCalls).toHaveLength(2);
+    await show(at("2026-12-22T10:20:00Z"));
+    expect(fitCalls).toHaveLength(2);
   });
 
   it("does not recompute computeStormPointDistances when only radiusKm changes in PointCheck (US-12.2)", async () => {
