@@ -67,7 +67,7 @@ export function Scorecard({ index, view }: { index: StormsIndex; view: Scorecard
     [data, activeRadius],
   );
   const scored = table !== null && !("error" in table) ? table.scored : null;
-  const matrix = useMemo(() => (data === null || data.length === 0 ? [] : sensitivityMatrix(data)), [data]);
+  const matrix = useMemo(() => (view !== "curve" || data === null || data.length === 0 ? [] : sensitivityMatrix(data)), [data, view]);
   const receipt = useMemo(() => (data === null ? null : pooledReceipt(data, index)), [data, index]);
   const summary = `pooled over ${activeStormCount} storm ${activeStormCount === 1 ? "date" : "dates"}`;
 

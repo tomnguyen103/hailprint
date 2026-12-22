@@ -458,7 +458,7 @@
 .map-frame .maplibregl-ctrl-group {
   background: var(--surface);
   border: 0;
-  box-shadow: var(--shadow);
+  box-shadow: 0 0 0 1px var(--border);
 }
 
 .map-frame .maplibregl-ctrl-group button + button {

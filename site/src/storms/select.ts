@@ -41,7 +41,7 @@ export interface CaseStudy {
 export const CASE_STUDIES: readonly CaseStudy[] = [
   {
     storm_date: "2024-05-28",
-    title: "2024-05-28 Derecho",
+    title: "2024-05-28 Hail",
     summary: "Northwest Harris & Cypress corridor",
     defaultTab: "map",
   },
@@ -54,7 +54,7 @@ export const CASE_STUDIES: readonly CaseStudy[] = [
   {
     storm_date: "2023-06-23",
     title: "2023-06-23 Hail",
-    summary: "Montgomery County & The Woodlands",
+    summary: "Central Houston & Jersey Village",
     defaultTab: "map",
   },
   {

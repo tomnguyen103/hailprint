@@ -20,22 +20,22 @@
   font-weight: 600;
 }
 
-.reading p,
-.reading li {
+.reading > p,
+.reading > ul > li {
   max-width: 68ch;
   line-height: 1.6;
 }
 
-.reading p {
+.reading > p {
   margin: 0 0 16px;
 }
 
-.reading ul {
+.reading > ul {
   margin: 0 0 16px;
   padding-left: 20px;
 }
 
-.reading li + li {
+.reading > ul > li + li {
   margin-top: 6px;
 }
 
@@ -134,7 +134,8 @@
 
 .guess-row dd {
   margin: 2px 0 0;
-  font-size: 20px;
+  font-size: 24px;
+  font-variant-numeric: tabular-nums;
 }
 
 /* Page tree: flat list, no year groups */

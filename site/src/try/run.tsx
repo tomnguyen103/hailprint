@@ -110,6 +110,7 @@ export function Run({ index }: { index: StormsIndex }) {
       <div class="pane-grid">
         <section>
           <h2>Commands</h2>
+          {powerLoad.status === "error" ? <ErrorState error={powerLoad.error} onRetry={powerLoad.retry} /> : null}
           <ol class="command-list">
             {commandsFor(date, activeRadius, storm, powerSource).map((text, i) => (
               <li key={text} class="command-row">

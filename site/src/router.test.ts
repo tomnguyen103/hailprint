@@ -1,5 +1,5 @@
-import { expect, it } from "vitest";
-import { AREA_LABELS, AREAS, SCORECARD_VIEWS, TOOL_LABELS, TRY_TOOLS, VIEW_LABELS, href, match } from "./router";
+import { afterEach, expect, it, vi } from "vitest";
+import { AREA_LABELS, AREAS, SCORECARD_VIEWS, TOOL_LABELS, TRY_TOOLS, VIEW_LABELS, href, match, navigate } from "./router";
 
 it("sends the root to the live view and bare /storms to the newest storm date", () => {
   expect(match("/")).toEqual({ kind: "redirect-live" });
@@ -113,4 +113,24 @@ it("builds paths without query strings", () => {
   expect(href({ area: "scorecard", view: "grid" })).toBe("/scorecard/grid");
   expect(href({ area: "try", tool: "point" })).toBe("/try/point");
   expect(href({ area: "storms", date: "2024-05-28", tab: "map", step: 37 })).not.toContain("?");
+});
+
+afterEach(() => vi.unstubAllGlobals());
+
+it("starts a new page at its top and keeps the scroll position inside one storm date", () => {
+  const scrolls: number[] = [];
+  const location = { pathname: "/method/data" };
+  vi.stubGlobal("PopStateEvent", class {});
+  vi.stubGlobal("window", {
+    location,
+    history: { pushState: (_s: null, _t: string, path: string) => (location.pathname = path) },
+    dispatchEvent: () => true,
+    scrollTo: ({ top }: { top: number }) => scrolls.push(top),
+  });
+  navigate("/storms/2024-05-28/map");
+  expect(scrolls).toEqual([0]);
+  navigate("/storms/2024-05-28/score");
+  expect(scrolls).toEqual([0]);
+  navigate("/storms/2024-03-15/score");
+  expect(scrolls).toEqual([0, 0]);
 });

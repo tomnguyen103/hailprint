@@ -86,6 +86,12 @@ function runTime(file: string, value: unknown, path: string): void {
   }
 }
 
+const COMMIT = /^[0-9a-f]{7,40}(-dirty)?$/;
+
+function commit(file: string, value: unknown, path: string): void {
+  if (value !== undefined && !COMMIT.test(str(file, value, path))) throw new DataError(file, `${path} is not a commit`);
+}
+
 /** A whole number of files or days, never negative. */
 function count(file: string, value: unknown, path: string): number {
   const n = num(file, value, path);
@@ -159,9 +165,8 @@ export function guardIndex(value: unknown): StormsIndex {
         throw new DataError(file, `${at}.report_source is not wcm or spc-daily`);
       }
     }
-    if ("parcel_total" in storm) {
-      outValue(file, storm["parcel_total"], `${at}.parcel_total`);
-    }
+    // A missing key is undefined, and outValue throws on it, as the schema requires the key.
+    outValue(file, storm["parcel_total"], `${at}.parcel_total`);
     list(file, storm["table"], `${at}.table`).forEach((rowItem, r) => {
       const rowAt = `${at}.table[${r}]`;
       const row = rec(file, rowItem, rowAt);
@@ -211,6 +216,7 @@ export function guardPipeline(value: unknown): PipelineFile {
     runTime(file, run["run_time"], `${at}.run_time`);
     dates(file, run["storm_dates"], `${at}.storm_dates`);
     count(file, run["file_count"], `${at}.file_count`);
+    commit(file, run["commit"], `${at}.commit`);
     if (run["skipped_layers"] !== undefined) {
       const skipped = rec(file, run["skipped_layers"], `${at}.skipped_layers`);
       for (const key of Object.keys(skipped)) {
@@ -325,8 +331,7 @@ export function guardReports(value: unknown): ReportsFile {
   const features = list(file, root["features"], "features");
   propsList.forEach((props, i) => {
     const at = `features[${i}]`;
-    for (const key of ["time", "location", "county"]) str(file, props[key], `${at}.properties.${key}`);
-    if (props["state"] !== undefined) str(file, props["state"], `${at}.properties.state`);
+    for (const key of ["time", "location", "county", "state"]) str(file, props[key], `${at}.properties.${key}`);
     for (const key of ["id", "size_in"]) num(file, props[key], `${at}.properties.${key}`);
     const geom = rec(file, rec(file, features[i], at)["geometry"], `${at}.geometry`);
     if (geom["type"] !== "Point") {
@@ -346,6 +351,8 @@ export function guardSwath(value: unknown): SwathFile {
   guardCollection(file, value).forEach((props, i) => {
     num(file, props["threshold_mm"], `features[${i}].properties.threshold_mm`);
     num(file, props["threshold_in"], `features[${i}].properties.threshold_in`);
+    str(file, props["label"], `features[${i}].properties.label`);
+    num(file, props["area_km2"], `features[${i}].properties.area_km2`);
   });
   guardMultiPolygons(file, value);
   return value as SwathFile;
@@ -532,6 +539,7 @@ export function guardLive(value: unknown): LiveFile {
   const root = rec(file, value, "now");
   if (root["kind"] !== "live") throw new DataError(file, "kind is not live");
   runTime(file, root["run_time"], "run_time");
+  commit(file, root["commit"], "commit");
   const window = rec(file, root["window"], "window");
   for (const key of ["start", "end"]) runTime(file, window[key], `window.${key}`);
   const mesh = rec(file, root["mesh"], "mesh");

@@ -320,11 +320,17 @@ describe("GlobalSearch Ctrl+K and / dialog (US-01.1, US-01.2, US-01.3, US-01.5)"
     await act(() => {
       (input2["on_input"] as (e: { type: string; currentTarget: { value: string } }) => void)({
         type: "input",
-        currentTarget: { value: "Derecho" },
+        currentTarget: { value: "05-28 Hail" },
       });
     });
     expect(domText(dialog2)).toContain("2024-05-28");
     expect(domText(dialog2)).toContain("10 reports");
+    // The combobox owns the focus, so the options stay out of the Tab order.
+    const options = findDomNodes(dialog2, (n) => n["role"] === "option");
+    expect(options.length).toBeGreaterThan(0);
+    expect(options.every((o) => o["tabIndex"] === -1)).toBe(true);
+    const status = findDomNodes(dialog2, (n) => n["role"] === "status")[0]!;
+    expect(domText(status)).toBe("");
 
     // Query unmatched -> "No matches"
     await act(() => {
@@ -334,6 +340,7 @@ describe("GlobalSearch Ctrl+K and / dialog (US-01.1, US-01.2, US-01.3, US-01.5)"
       });
     });
     expect(domText(dialog2)).toContain("No matches");
+    expect(domText(status)).toBe("No matches");
 
     // Query Run tool via "Batch" keyword -> shows "Run" title and navigates to /try/run
     await act(() => {

@@ -12,7 +12,7 @@ import {
   type WarningProps,
   type WarningsFile,
 } from "../../data/types";
-import { containsPoint, distanceM, pointInMultiPolygon, pointToMultiPolygonDistanceM } from "../../geometry";
+import { containsPoint, distanceM, pointToMultiPolygonDistanceM } from "../../geometry";
 import { countyAt } from "../../state/county";
 import { LAST_STEP, STEP_MS, stepTime } from "../../time/step";
 
@@ -30,16 +30,6 @@ export function nearestReport<P>(
   for (const feature of features) {
     const km = distanceKm(point, feature.geometry.coordinates);
     if (best === null || km < best.km) best = { feature, km };
-  }
-  return best;
-}
-
-/** The properties of the largest size class whose feature holds the point, or null outside the swath. */
-export function coveringAt(swath: SwathFile, point: [number, number]): SwathProps | null {
-  let best: SwathProps | null = null;
-  for (const feature of swath.features) {
-    if (best !== null && feature.properties.threshold_mm <= best.threshold_mm) continue;
-    if (containsPoint(feature.geometry, point)) best = feature.properties;
   }
   return best;
 }
@@ -282,7 +272,7 @@ export function warningsAtPoint(
     const p = feature.properties;
     const step = warningFirstStep(date, p.polygon_begin, p.polygon_end);
     const key = `${p.phenomena}-${p.eventid}`;
-    if (pointInMultiPolygon(point, feature.geometry)) {
+    if (containsPoint(feature.geometry, point)) {
       if (step !== null && (firstWarningStep === null || step < firstWarningStep)) {
         firstWarningStep = step;
       }

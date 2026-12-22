@@ -194,9 +194,12 @@ export function GlobalSearch({ storms = EMPTY_STORMS }: { storms?: readonly Stor
                 Close
               </button>
             </div>
+            <p class="visually-hidden" role="status">
+              {groups.length === 0 ? "No matches" : ""}
+            </p>
             <div id={listboxId} class="search-results" role="listbox" aria-label="Search results">
               {groups.length === 0 ? (
-                <div class="search-empty">No matches</div>
+                <div class="search-empty" aria-hidden="true">No matches</div>
               ) : (
                 groups.map((group) => {
                   const groupHeadingId = `${listboxId}-group-${group.key}`;
@@ -214,17 +217,19 @@ export function GlobalSearch({ storms = EMPTY_STORMS }: { storms?: readonly Stor
                             id={`${listboxId}-${item.id}`}
                             href={item.route}
                             role="option"
+                            tabIndex={-1}
                             class="search-option"
                             aria-selected={selected}
                             onMouseEnter={() => setActiveIdx(idx)}
                             onClick={(event) => {
+                              if (event.metaKey || event.ctrlKey || event.shiftKey) return;
                               event.preventDefault();
                               selectItem(item);
                             }}
                           >
                             <span class="search-option-group">{item.group}</span>
                             <span class="search-option-title">{item.title}</span>
-                            <span class="search-option-sub mono">{item.subtitle}</span>
+                            <span class="search-option-sub">{item.subtitle}</span>
                           </a>
                         );
                       })}

@@ -197,6 +197,8 @@ export interface PipelineRun {
   storm_dates: string[];
   file_count: number;
   skipped_layers?: SkippedLayers;
+  /** The git commit of the pipeline code; absent on a run before the stamp existed. */
+  commit?: string;
 }
 
 export interface ArchiveYear {
@@ -251,6 +253,7 @@ export interface LiveCounty {
 export interface LiveFile {
   kind: "live";
   run_time: string;
+  commit?: string;
   window: { start: string; end: string };
   mesh: { key: string; valid_time: string; max_mesh_mm: number | null; class_count: number };
   last_hour: { key: string; valid_time: string; max_mesh_mm: number | null } | null;

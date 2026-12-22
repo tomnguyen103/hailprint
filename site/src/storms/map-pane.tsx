@@ -126,8 +126,13 @@ export function MapPane({ storm, runTime, reports, power, internet, step, onStep
   useEffect(() => {
     if (ready) handle.current?.setFill(fill, fill === "internet" ? internetData : powerData, step);
   }, [ready, fill, powerData, internetData, step]);
+  const camera = useRef<{ map: MapHandle; key: string } | null>(null);
   useEffect(() => {
     if (!ready || !handle.current || !swathData) return;
+    // a new publish reloads the swath of the same date; the camera and the pick of the reader stay
+    const key = `${storm.storm_date}:${pin?.lngLat.join() ?? ""}`;
+    if (camera.current?.map === handle.current && camera.current.key === key) return;
+    camera.current = { map: handle.current, key };
     if (pin !== null) {
       handle.current.setPoint(pin.lngLat);
       handle.current.flyTo(pin.lngLat, PIN_ZOOM);
@@ -136,7 +141,7 @@ export function MapPane({ storm, runTime, reports, power, internet, step, onStep
       handle.current.fit(boundsOf(swathData));
       setPick(null);
     }
-  }, [ready, swathData, pin?.lngLat[0], pin?.lngLat[1], pickCoordinate]);
+  }, [ready, swathData, storm.storm_date, pin?.lngLat[0], pin?.lngLat[1], pickCoordinate]);
 
   useEffect(() => {
     setPick((prev) => {
@@ -237,7 +242,7 @@ export function MapPane({ storm, runTime, reports, power, internet, step, onStep
     [activePick, outlines],
   );
   return (
-    <div class="map-pane" data-inspector={activePick !== null}>
+    <div class="map-pane" data-inspector={resolvedPick !== null && receipt !== null}>
       <div class="map-main">
         <div class="map-stage">
           <div ref={container} class="map-frame" role="region" aria-label="Map of the hail swath" tabIndex={-1} />

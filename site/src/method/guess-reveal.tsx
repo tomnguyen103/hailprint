@@ -34,17 +34,17 @@ function GuessResult({ index, guess, classMm }: { index: StormsIndex; guess: num
       <dl class="guess-row">
         <div>
           <dt>Your guess</dt>
-          <dd class="mono">{guess.toFixed(2)}</dd>
+          <dd>{guess.toFixed(2)}</dd>
         </div>
         <div>
           <dt>Actual HSS</dt>
-          <dd class="mono">
+          <dd>
             <MetricText value={actual} />
           </dd>
         </div>
         <div>
           <dt>Difference</dt>
-          <dd class="mono">{difference(guess, actual)}</dd>
+          <dd>{difference(guess, actual)}</dd>
         </div>
       </dl>
       {receipt ? (

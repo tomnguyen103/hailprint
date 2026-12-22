@@ -43,6 +43,13 @@ function crumbs(routePath: string, storms?: readonly Pick<Storm, "storm_date">[]
   }
 }
 
+/** The browser tab title of a route path, the most specific name first. */
+export function pageTitle(routePath: string): string {
+  const labels = crumbs(routePath).map((c) => c.label).reverse();
+  if (match(routePath).kind === "not-found") labels.push("Page not found");
+  return [...labels, "Hailprint"].join(" \u00b7 ");
+}
+
 // shortcut: breadcrumb holds at most three items, upgrade when an area gains a deeper level
 /** Area, storm date, and current page for a route path; nothing for a redirect or unknown route. */
 export function Breadcrumb({

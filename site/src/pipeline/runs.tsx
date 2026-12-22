@@ -79,12 +79,13 @@ export function Runs({ runs }: { runs: PipelineRun[] }) {
           </table>
         </div>
       </section>
-      <section aria-live="polite">
-        <h2>
+      <section>
+        <h2 aria-live="polite">
           Run <span class="mono">{run.run_time}</span>
         </h2>
         <div class="pane-note">
           <span class="mono">{run.file_count}</span> files, version <span class="mono">{run.package_version}</span>
+          {run.commit !== undefined ? <>, commit <span class="mono">{run.commit.replace(/^([0-9a-f]{7})[0-9a-f]*/, "$1")}</span></> : null}
         </div>
         {skippedDetails.length > 0 ? (
           <div class="pane-note">

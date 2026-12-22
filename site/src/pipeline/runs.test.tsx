@@ -9,6 +9,7 @@ const mockPipelineState = {
   status: "ready" as "ready" | "loading" | "error",
   data: null as PipelineFile | null,
   error: undefined,
+  now: new Date("2026-10-27T12:00:00Z"),
   showLoading: false,
   retry: () => {},
 };
@@ -134,6 +135,7 @@ describe("Runs skipped_layers and Pipeline service freshness dots", () => {
         storm_dates: ["2024-05-28"],
         file_count: 5,
         skipped_layers: { warnings: 1, power: 2, internet: 0 },
+        commit: "0123456789ab-dirty",
       },
       {
         run_time: "2026-10-26T10:00:00Z",
@@ -170,6 +172,7 @@ describe("Runs skipped_layers and Pipeline service freshness dots", () => {
     expect(domText(host)).toContain("Skipped layers");
     expect(domText(host)).toContain("warnings 1");
     expect(domText(host)).toContain("power 2");
+    expect(domText(host)).toContain("commit 0123456-dirty");
 
     // Selecting row 1 (all zeros) hides skipped breakdown noise.
     const rowBtns = findDomNodes(host, (n) => n.tagName === "BUTTON" && classOf(n).includes("row-pick"));
@@ -179,7 +182,7 @@ describe("Runs skipped_layers and Pipeline service freshness dots", () => {
     expect(domText(host)).not.toContain("Skipped layers");
   });
 
-  it("renders Pipeline service dots with fresh/aging/stale/missing data-state and aria-label", async () => {
+  it("names each service present or missing in text, and gives the age state to the publish line only", async () => {
     mockPipelineState.status = "ready";
     mockPipelineState.data = {
       confidence: "radar-estimated hail size",
@@ -194,12 +197,10 @@ describe("Runs skipped_layers and Pipeline service freshness dots", () => {
     await act(() => render(h(Pipeline, { view: "runs" }), host as unknown as HTMLElement));
 
     const dots = findDomNodes(host, (n) => classOf(n).includes("dot"));
-    expect(dots).toHaveLength(6);
-    const iemDot = dots.find((d) => domText(d.parentNode!).includes("IEM warnings"))!;
-    expect(iemDot["data-state"]).toBe("aging");
-    expect(iemDot["aria-label"]).toBe("aging");
-    const iodaDot = dots.find((d) => domText(d.parentNode!).includes("IODA"))!;
-    expect(iodaDot["data-state"]).toBe("missing");
-    expect(iodaDot["aria-label"]).toBe("missing");
+    expect(dots.map((d) => d["data-state"])).toEqual(["aging", "missing", "missing", "missing", "ok", "missing", "missing"]);
+    const lines = findDomNodes(host, (n) => n.tagName === "LI" && classOf(n) === "service").map(domText);
+    expect(lines).toContain("IEM warningspresent");
+    expect(lines).toContain("IODAmissing");
+    expect(domText(host)).toContain("Last publish 1 d ago, aging");
   });
 });

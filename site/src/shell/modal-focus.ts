@@ -3,7 +3,7 @@ import type { RefObject } from "preact";
 import { useEffect, useRef } from "preact/hooks";
 
 const FOCUSABLE_SELECTOR =
-  'a[href], button:not([disabled]), summary, input:not([disabled]), [tabindex]:not([tabindex="-1"])';
+  'a[href]:not([tabindex="-1"]), button:not([disabled]):not([tabindex="-1"]), summary, input:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 function isElementVisible(el: HTMLElement): boolean {
   if (el.hidden || el.getAttribute?.("aria-hidden") === "true") return false;

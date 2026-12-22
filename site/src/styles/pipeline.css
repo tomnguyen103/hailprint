@@ -10,15 +10,24 @@
 
 .service {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-columns: auto minmax(0, 1fr) auto;
   column-gap: 10px;
   align-items: center;
   padding: 6px 8px;
 }
 
+.service-state {
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
 .service-publish {
   margin: 0 0 8px;
   padding: 0 8px;
+}
+
+.service-publish .dot {
+  display: inline-block;
 }
 
 .dot {
@@ -111,7 +120,7 @@
   background: transparent;
   color: var(--text);
   font-size: 13px;
-  font-weight: 600;
+  font-weight: 500;
 }
 
 .pipeline .table th[scope="row"] {

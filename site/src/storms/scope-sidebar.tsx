@@ -103,7 +103,7 @@ export function ScopeSidebar({ storms, current, open, onClose }: Props) {
                       <span class="scope-row-top">
                         <span class="mono">{storm.storm_date}</span>
                         <span class="badge">
-                          {storm.report_count ?? 0}
+                          {storm.report_count ?? "\u2013"}
                           <span class="visually-hidden"> reports</span>
                         </span>
                       </span>

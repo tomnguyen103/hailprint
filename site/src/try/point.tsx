@@ -2,7 +2,7 @@ import type { FeatureCollection, MultiPolygon } from "geojson";
 import { useEffect, useId, useMemo, useState } from "preact/hooks";
 import { METRO_BBOX, contains, fetchCounties, harrisFeature } from "../county";
 import { DataError, PHENOMENA, type StormsIndex } from "../data/types";
-import { BELOW_FIRST_CLASS, formatCount, formatInches } from "../format";
+import { BELOW_FIRST_CLASS, OUTSIDE_CROP, formatCount, formatInches } from "../format";
 import { ODIN_LABEL, percentText } from "../impact/power";
 import { href } from "../router";
 import { objectName } from "../ruler";
@@ -29,6 +29,8 @@ import { POINT_HINT, parsePoint } from "./point-form";
 
 const SWATH_FILE = "swath.geojson";
 const POINT_ZOOM = 11;
+/** The example a first visit shows. It stays local, so it never becomes the pin of the storm map. */
+const EXAMPLE = METRO_PRESETS.find((p) => p.id === "cypress")!;
 
 function cropBadgeText(cropStatus: StormPinRow["cropStatus"], radiusKm: number): string {
   if (cropStatus === "outside-crop") {
@@ -42,7 +44,7 @@ function cropBadgeText(cropStatus: StormPinRow["cropStatus"], radiusKm: number):
 
 function renderSwathCell(row: StormPinRow): string {
   if (row.cropStatus === "outside-crop") {
-    return "outside Harris MESH crop";
+    return OUTSIDE_CROP;
   }
   if (row.covering !== null) {
     return `${objectName(row.covering.threshold_mm)}, \u2265 ${formatInches(row.covering.threshold_in)} (at pin)`;
@@ -58,6 +60,7 @@ function renderSwathCell(row: StormPinRow): string {
 
 function renderReportsCell(row: StormPinRow): string {
   const { count, maxSizeIn, nearest } = row.reportsWithinRadius;
+  if (!row.reportsLoaded) return "no data";
   if (count === 0) {
     return nearest === null ? "0" : `0 (nearest ${nearest.km.toFixed(1)} km)`;
   }
@@ -65,6 +68,7 @@ function renderReportsCell(row: StormPinRow): string {
 }
 
 function renderWarningsCell(row: StormPinRow): string {
+  if (!row.warningsLoaded) return "no data";
   if (row.directWarnings.length === 0) {
     if (row.nearbyWarnings.length > 0) {
       const w = row.nearbyWarnings[0]!;
@@ -92,6 +96,11 @@ function renderInternetCell(row: StormPinRow): string {
   return `${percentText(trough.maxDrop)} below baseline (${trough.minRatio.toFixed(3)})`;
 }
 
+/** The dates that a total leaves out, so a missing file never reads as a zero. */
+function noDataText(dates: number): string {
+  return dates === 0 ? "" : ` (no data for ${dates} ${dates === 1 ? "date" : "dates"})`;
+}
+
 function renderCellError(label: string, err: DataError, onRetry: () => void) {
   return (
     <span>
@@ -116,7 +125,9 @@ export function PointCheck({ index }: { index: StormsIndex }) {
     setPresetPin,
     locateUser,
   } = usePin();
-  const activePoint = pin?.lngLat ?? null;
+  const [example, setExample] = useState(pin === null);
+  const activePoint = pin?.lngLat ?? (example ? EXAMPLE.lngLat : null);
+  const activeLabel = pin !== null ? pin.label : `${EXAMPLE.label}, example`;
   const hasPin = activePoint !== null;
 
   const swaths = useSwathsAll(index);
@@ -127,8 +138,8 @@ export function PointCheck({ index }: { index: StormsIndex }) {
   const metro = useLoad("counties", fetchCounties);
   const { resolved: theme } = useTheme();
 
-  const [latText, setLatText] = useState(() => (pin ? pin.lngLat[1].toFixed(4) : ""));
-  const [lonText, setLonText] = useState(() => (pin ? pin.lngLat[0].toFixed(4) : ""));
+  const [latText, setLatText] = useState(() => (activePoint ? activePoint[1].toFixed(4) : ""));
+  const [lonText, setLonText] = useState(() => (activePoint ? activePoint[0].toFixed(4) : ""));
   const [invalid, setInvalid] = useState(false);
   const [previewDate, setPreviewDate] = useState<string>(() => index.storms[0]?.storm_date ?? "");
   const [filterMode, setFilterMode] = useState<"all" | "active">("all");
@@ -147,11 +158,8 @@ export function PointCheck({ index }: { index: StormsIndex }) {
   const lonId = useId();
 
   useEffect(() => {
-    if (pin === null) setPresetPin("cypress");
-  }, []);
-
-  useEffect(() => {
     if (pin !== null) {
+      setExample(false);
       setLatText(pin.lngLat[1].toFixed(4));
       setLonText(pin.lngLat[0].toFixed(4));
       setInvalid(false);
@@ -171,7 +179,7 @@ export function PointCheck({ index }: { index: StormsIndex }) {
     return idx >= 0 ? idx : 0;
   }, [index.storms, previewDate]);
 
-  const previewSwath = swathData?.[previewIdx] ?? swathData?.[0] ?? null;
+  const previewSwath = swathData?.[previewIdx] ?? null;
   const previewReports = reportsData?.[previewIdx] ?? null;
 
   useEffect(() => {
@@ -194,6 +202,11 @@ export function PointCheck({ index }: { index: StormsIndex }) {
     [activePoint, outlines],
   );
 
+  const reportsEdge = useMemo(
+    () => (activePoint !== null && countyData !== null ? pointAnalysis.reportsEdgeKm(activePoint, countyData) : null),
+    [activePoint, countyData],
+  );
+
   const pinnedCountyName = useMemo(() => {
     if (pinnedFips === null || outlines === null) return null;
     const feat = outlines.features.find(
@@ -212,6 +225,7 @@ export function PointCheck({ index }: { index: StormsIndex }) {
 
   const onClearPin = () => {
     clearPin();
+    setExample(false);
     setLatText("");
     setLonText("");
     setInvalid(false);
@@ -234,8 +248,8 @@ export function PointCheck({ index }: { index: StormsIndex }) {
   }, [activePoint, swathData, index.storms, pinnedFips, reportsData, warningsData, powerData, internetData]);
 
   const rows = useMemo(
-    (): StormPinRow[] => distances.map((d) => pointAnalysis.applyRadiusToStormDistances(d, radiusKm)),
-    [distances, radiusKm],
+    (): StormPinRow[] => distances.map((d) => pointAnalysis.applyRadiusToStormDistances(d, radiusKm, reportsEdge)),
+    [distances, radiusKm, reportsEdge],
   );
 
   const stormIdxByDate = useMemo(
@@ -251,7 +265,8 @@ export function PointCheck({ index }: { index: StormsIndex }) {
             const hasErr =
               idx >= 0 &&
               Boolean(
-                reportsAll.itemErrors[idx] ||
+                swaths.itemErrors[idx] ||
+                  reportsAll.itemErrors[idx] ||
                   warningsAll.itemErrors[idx] ||
                   powerAll.itemErrors[idx] ||
                   internetAll.itemErrors[idx],
@@ -259,8 +274,9 @@ export function PointCheck({ index }: { index: StormsIndex }) {
             return r.hasActivityNearPin || hasErr;
           })
         : rows,
-    [rows, filterMode, stormIdxByDate, reportsAll.itemErrors, warningsAll.itemErrors, powerAll.itemErrors, internetAll.itemErrors],
+    [rows, filterMode, stormIdxByDate, swaths.itemErrors, reportsAll.itemErrors, warningsAll.itemErrors, powerAll.itemErrors, internetAll.itemErrors],
   );
+  const swathGaps = swaths.itemErrors.filter((e) => e !== null).length;
   const activeCount = useMemo(() => rows.filter((r) => r.hasActivityNearPin).length, [rows]);
 
   const countyError = metro.status === "error" ? metro : null;
@@ -292,7 +308,7 @@ export function PointCheck({ index }: { index: StormsIndex }) {
                 <span class="stamp-date mono">
                   {activePoint[1].toFixed(4)}, {activePoint[0].toFixed(4)}
                 </span>
-                {pin?.label ? <span class="stamp-fact">{pin.label}</span> : null}
+                {activeLabel ? <span class="stamp-fact">{activeLabel}</span> : null}
                 <span class="stamp-fact">
                   {pinnedCountyName !== null && pinnedFips !== null
                     ? `${pinnedCountyName} (${pinnedFips})`
@@ -307,15 +323,21 @@ export function PointCheck({ index }: { index: StormsIndex }) {
                   {summary.maxSwathWithinRadius
                     ? ` (max ${objectName(summary.maxSwathWithinRadius.threshold_mm)}, \u2265 ${formatInches(summary.maxSwathWithinRadius.threshold_in)})`
                     : ""}
+                  {noDataText(swathGaps)}
                 </span>
                 <span class="stamp-fact">
                   SPC reports {"\u2264"} <span class="mono">{radiusKm} km</span>:{" "}
                   <span class="mono">{summary.totalReportsWithinRadius}</span> across{" "}
                   <span class="mono">{summary.stormsWithReportsWithinRadius}</span> storms
+                  {noDataText(summary.stormsWithoutReports)}
                 </span>
+                {reportsEdge !== null && radiusKm > reportsEdge ? (
+                  <span class="stamp-fact">SPC report area ends 50 km from Harris County, inside this radius</span>
+                ) : null}
                 <span class="stamp-fact">
                   Direct NWS warnings: <span class="mono">{summary.totalDirectWarnings}</span> across{" "}
                   <span class="mono">{summary.stormsWithDirectWarnings}</span> storms
+                  {noDataText(summary.stormsWithoutWarnings)}
                 </span>
                 <span class="stamp-fact">
                   Worst county peak:{" "}
@@ -398,6 +420,7 @@ export function PointCheck({ index }: { index: StormsIndex }) {
                     {visibleRows.map((row) => {
                       const jumpStep = row.firstWarningStep ?? row.powerPeak?.peakStep ?? undefined;
                       const rowIdx = stormIdxByDate.get(row.stormDate) ?? -1;
+                      const swathErr = rowIdx >= 0 ? (swaths.itemErrors[rowIdx] ?? null) : null;
                       const reportsErr = rowIdx >= 0 ? (reportsAll.itemErrors[rowIdx] ?? null) : null;
                       const warningsErr = rowIdx >= 0 ? (warningsAll.itemErrors[rowIdx] ?? null) : null;
                       const powerErr = rowIdx >= 0 ? (powerAll.itemErrors[rowIdx] ?? null) : null;
@@ -420,7 +443,9 @@ export function PointCheck({ index }: { index: StormsIndex }) {
                               Preview
                             </button>
                           </td>
-                          <td>{renderSwathCell(row)}</td>
+                          <td>
+                            {swathErr ? renderCellError("Swath", swathErr, swaths.retry) : renderSwathCell(row)}
+                          </td>
                           <td class="mono">
                             {reportsErr
                               ? renderCellError("Reports", reportsErr, reportsAll.retry)

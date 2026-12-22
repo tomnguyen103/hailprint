@@ -175,7 +175,7 @@ function ParcelsTable({
                         Parcels
                       </th>
                       <th scope="col" class="num">
-                        % of storm parcels
+                        % of class parcels
                       </th>
                     </tr>
                   </thead>
@@ -213,7 +213,7 @@ function ParcelsTable({
                             )}
                           </td>
                           <td class="num">{formatCount(row.parcel_count)}</td>
-                          <td class="num mono">{(row.share * 100).toFixed(1)}%</td>
+                          <td class="num">{(row.share * 100).toFixed(1)}%</td>
                         </tr>
                       ))
                     )}
@@ -263,7 +263,7 @@ function ParcelsTable({
                         Storm class total
                       </th>
                       <th scope="col" class="num">
-                        % of storm parcels
+                        % of class parcels
                       </th>
                       <th scope="col" class="num">
                         Peak MESH (mm)
@@ -285,8 +285,8 @@ function ParcelsTable({
                         </td>
                         <td class="num">{formatCount(entry.parcel_count)}</td>
                         <td class="num">{formatCount(entry.storm_total)}</td>
-                        <td class="num mono">{(entry.share * 100).toFixed(1)}%</td>
-                        <td class="num mono">
+                        <td class="num">{(entry.share * 100).toFixed(1)}%</td>
+                        <td class="num">
                           {entry.max_mesh_mm !== null ? entry.max_mesh_mm.toFixed(1) : "–"}
                         </td>
                       </tr>

@@ -592,6 +592,16 @@ describe("the MultiPolygon rings", () => {
 });
 
 describe("guardPipeline", () => {
+  it("accepts a run with a commit and rejects a value that is not one", () => {
+    const withCommit = (commit: unknown) => ({ ...pipeline, runs: [{ ...run, commit }] });
+    for (const commit of ["0123abc", `${"a".repeat(40)}-dirty`]) {
+      expect(() => guardPipeline(withCommit(commit))).not.toThrow();
+    }
+    for (const commit of ["main", "0123AB", "", 7, null]) {
+      expect(() => guardPipeline(withCommit(commit))).toThrow(/^pipeline\.json: runs\[0\]\.commit is not/);
+    }
+  });
+
   it("rejects more than 50 runs", () => {
     const runs = Array.from({ length: 51 }, () => run);
     expect(() => guardPipeline({ ...pipeline, runs })).toThrow(/^pipeline\.json: runs has 51 entries/);

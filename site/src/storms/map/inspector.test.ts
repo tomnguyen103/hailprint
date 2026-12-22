@@ -210,6 +210,12 @@ describe("InspectorView out-of-metro guard", () => {
     expect(note).toContain("radar-estimated hail size quarter (1.00 in)");
     expect(note).toContain("Radar-estimated hail size.");
 
+    const uncovered = (lngLat: [number, number]) =>
+      formatPointFieldNote({ lngLat, coveringMm: null, nearest: null }, receipt);
+    expect(uncovered([-95.3698, 29.7604])).toContain("radar-estimated hail size below 0.75 in");
+    // Galveston Island lies in the metro and outside the raster, so no size is known there
+    expect(uncovered([-94.7977, 29.3013])).toContain("radar-estimated hail size outside Harris MESH crop");
+
     const noteWithReport = formatPointFieldNote(
       {
         lngLat: [-95.3698, 29.7604],
