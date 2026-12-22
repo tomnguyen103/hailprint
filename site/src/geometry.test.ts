@@ -9,8 +9,6 @@ import {
   cropEdgeDistanceM,
   cropStatusAt,
   distanceM,
-  pointInMultiPolygon,
-  pointInRing,
   pointToMultiPolygonDistanceM,
   pointToRingDistanceM,
   pointToSegmentDistanceM,
@@ -80,7 +78,7 @@ function utmSegmentDistM(p: [number, number], a: [number, number], b: [number, n
 }
 
 function utmMultiPolygonDistM(lonLat: [number, number], geom: MultiPolygon): number {
-  if (pointInMultiPolygon(lonLat, geom)) return 0;
+  if (containsPoint(geom, lonLat)) return 0;
   const p = toUtm15N(lonLat[0], lonLat[1]);
   let minD = Number.POSITIVE_INFINITY;
   for (const poly of geom.coordinates) {
@@ -96,22 +94,19 @@ function utmMultiPolygonDistM(lonLat: [number, number], geom: MultiPolygon): num
   return minD;
 }
 
-describe("containsPoint and pointInMultiPolygon", () => {
+describe("containsPoint", () => {
   const holed: Polygon = { type: "Polygon", coordinates: [square(0, 0, 10, 10), square(4, 4, 6, 6)] };
 
   it("is outside inside the hole, inside the ring, outside the ring", () => {
     expect(containsPoint(holed, [5, 5])).toBe(false);
     expect(containsPoint(holed, [2, 2])).toBe(true);
     expect(containsPoint(holed, [12, 5])).toBe(false);
-    expect(pointInRing([2, 2], square(0, 0, 10, 10))).toBe(true);
   });
 
   it("is inside a MultiPolygon when any polygon holds the point", () => {
     const two: MultiPolygon = { type: "MultiPolygon", coordinates: [[square(0, 0, 1, 1)], [square(5, 5, 6, 6)]] };
     expect(containsPoint(two, [5.5, 5.5])).toBe(true);
     expect(containsPoint(two, [3, 3])).toBe(false);
-    expect(pointInMultiPolygon([5.5, 5.5], two)).toBe(true);
-    expect(pointInMultiPolygon([3, 3], two)).toBe(false);
   });
 
   it("gives a fixed answer on a vertex (half-open edge test)", () => {
@@ -135,14 +130,14 @@ describe("WGS84 ellipsoidal tangent-plane distances", () => {
       coordinates: [[square(-95.6, 29.7, -95.4, 29.9), square(-95.52, 29.78, -95.48, 29.82)]],
     };
     const inHole: [number, number] = [-95.5, 29.8];
-    expect(pointInMultiPolygon(inHole, holedMulti)).toBe(false);
+    expect(containsPoint(holedMulti, inHole)).toBe(false);
     const dist = pointToMultiPolygonDistanceM(inHole, holedMulti);
     expect(dist).not.toBeNull();
     expect(dist!).toBeGreaterThan(1800);
     expect(dist!).toBeLessThan(2300);
 
     const inSolid: [number, number] = [-95.56, 29.75];
-    expect(pointInMultiPolygon(inSolid, holedMulti)).toBe(true);
+    expect(containsPoint(holedMulti, inSolid)).toBe(true);
     expect(pointToMultiPolygonDistanceM(inSolid, holedMulti)).toBe(0);
   });
 

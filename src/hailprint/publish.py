@@ -482,7 +482,7 @@ def merge_entries(
     An entry stays only while its swath, reports, and pairs files exist under `data_dir`. An
     entry whose ZIP count file is gone loses `zip_counts` and `parcel_total`. An entry whose
     impact file is gone loses that path, so `index_receipts` never reads a missing file. An entry
-    that lacks an impact key gains it as null: this is the one migration site for an older index.
+    that lacks an impact key gains it as null.
     A path in `absent` counts as gone. The caller removes that file after it writes the index.
     """
     # shortcut: an entry stays until its directory vanishes, upgrade when a prune command is needed

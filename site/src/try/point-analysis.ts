@@ -62,10 +62,6 @@ export interface StormPointDistances {
   warningsLoaded: boolean;
 }
 
-export interface AnalyzeStormInput extends StormPointDistancesInput {
-  radiusKm: number;
-}
-
 export interface StormPinRow {
   storm: Storm;
   stormDate: string;
@@ -203,11 +199,6 @@ export function applyRadiusToStormDistances(
       distances.reportsLoaded && (within.length > 0 || reportsEdge === null || radiusKm <= reportsEdge),
     warningsLoaded: distances.warningsLoaded,
   };
-}
-
-/** Pure per-storm proximity & outage analysis for a pinned coordinate and Metro county FIPS. */
-export function analyzeStormAtPin(input: AnalyzeStormInput): StormPinRow {
-  return applyRadiusToStormDistances(computeStormPointDistances(input), input.radiusKm);
 }
 
 export interface ArchivePinSummary {

@@ -20,7 +20,7 @@ import { reportsWithinRadius, swathExposureAt, warningsAtPoint } from "../storms
 import { pointCsvOf } from "./csv";
 import * as pointAnalysis from "./point-analysis";
 import {
-  analyzeStormAtPin,
+  type StormPointDistancesInput,
   applyRadiusToStormDistances,
   computeStormPointDistances,
   internetSeriesTrough,
@@ -28,6 +28,9 @@ import {
   reportsEdgeKm,
   summarizeArchiveAtPin,
 } from "./point-analysis";
+
+const analyzeStormAtPin = ({ radiusKm, ...input }: StormPointDistancesInput & { radiusKm: number }) =>
+  applyRadiusToStormDistances(computeStormPointDistances(input), radiusKm);
 
 const receipt: Receipt = {
   storm_date: "2024-05-28",

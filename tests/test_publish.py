@@ -971,21 +971,13 @@ def test_merge_entries_clears_the_zip_fields_of_an_entry_whose_zip_file_is_gone(
     assert entry["parcel_total"] == 4
 
 
-def test_an_old_index_without_the_impact_keys_reads_and_merge_entries_fills_null(tmp_path):
-    entry = _published_day(tmp_path, "2024-05-28", zips=True)
-    old = _old_entry("2024-05-28") | {"parcel_total": 4}
-    old["files"]["zip_counts"] = entry["files"]["zip_counts"]
+def test_an_index_without_the_impact_keys_is_refused_as_the_browser_guard_refuses_it(tmp_path):
+    old = _old_entry("2024-05-28")
     index = tmp_path / "storms.json"
     index.write_text(json.dumps(publish.storms_doc([old], RUN_TIME)), encoding="utf-8")
 
-    loaded = publish.read_published(index, "storms")["storms"]
-    assert not set(IMPACT_KEYS) & set(loaded[0]["files"])
-    [merged] = publish.merge_entries(loaded, [], tmp_path)
-
-    assert {k: merged["files"][k] for k in IMPACT_KEYS} == dict.fromkeys(IMPACT_KEYS)
-    assert merged["files"]["zip_counts"] == entry["files"]["zip_counts"]
-    assert merged["parcel_total"] == 4
-    publish.validate(publish.storms_doc([merged], RUN_TIME), "storms")
+    with pytest.raises(ValueError, match="power"):
+        publish.read_published(index, "storms")
 
 
 def test_merge_entries_fills_the_impact_keys_of_a_new_entry_and_keeps_a_set_key(tmp_path):

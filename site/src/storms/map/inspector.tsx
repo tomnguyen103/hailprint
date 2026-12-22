@@ -11,7 +11,7 @@ import type {
   WarningsFile,
 } from "../../data/types";
 import { BELOW_FIRST_CLASS, OUTSIDE_CROP, formatCount, formatInches } from "../../format";
-import { cropStatusAt, pointInMultiPolygon } from "../../geometry";
+import { containsPoint, cropStatusAt } from "../../geometry";
 import { dropOf } from "../../impact/internet";
 import { ODIN_LABEL, percentText, shareOut } from "../../impact/power";
 import { internetSeriesTrough, powerSeriesPeak } from "../../impact/series";
@@ -180,7 +180,7 @@ interface WarningsSectionProps {
 
 export function WarningsSection({ point, file, step, onStep }: WarningsSectionProps) {
   const stormDate = file.receipt.storm_date;
-  const activeAtStep = activeWarnings(file, stormDate, step).filter((f) => pointInMultiPolygon(point, f.geometry));
+  const activeAtStep = activeWarnings(file, stormDate, step).filter((f) => containsPoint(f.geometry, point));
   const stormWide = warningsAtPoint(point, file, stormDate, 5);
   return (
     <section class="inspector-county" aria-labelledby="inspector-warnings-title">
