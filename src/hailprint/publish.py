@@ -146,16 +146,13 @@ def utc_text(run_time: datetime) -> str:
     return run_time.astimezone(UTC).strftime(RUN_TIME_FORMAT)
 
 
-_utc_text = utc_text
-
-
 def receipt(storm_date: date, sources: list[dict[str, str]], run_time: datetime) -> Doc:
     """The provenance block of one published file; `run_time` needs a time zone."""
     return {
         "storm_date": storm_date.isoformat(),
         "sources": [dict(source) for source in sources],
         "confidence": swath.CONFIDENCE,
-        "run_time": _utc_text(run_time),
+        "run_time": utc_text(run_time),
         "package_version": version("hailprint"),
     }
 
@@ -223,8 +220,8 @@ def warnings_doc(frame: gpd.GeoDataFrame, rcpt: Doc) -> Doc:
                 "significance": str(row["significance"]),
                 "event_label": str(row["event_label"]),
                 "eventid": int(row["eventid"]),
-                "polygon_begin": _utc_text(row["polygon_begin"]),
-                "polygon_end": _utc_text(row["polygon_end"]),
+                "polygon_begin": utc_text(row["polygon_begin"]),
+                "polygon_end": utc_text(row["polygon_end"]),
                 "product_id": str(row["product_id"]),
             },
             "geometry": _multipolygon(row["geometry"], WARNINGS_COORD_DECIMALS),
@@ -249,7 +246,7 @@ def _county_rows(
 def _window_block(start: datetime) -> Doc:
     """The `window` block of the power and internet documents."""
     return {
-        "start": _utc_text(start),
+        "start": utc_text(start),
         "step_minutes": int(impact.STEP.total_seconds() // 60),
         "steps": impact.STEPS,
     }
@@ -469,7 +466,7 @@ def storms_doc(entries: list[Doc], run_time: datetime) -> Doc:
     """The storms index: the entries newest first, the confidence band, and the run time."""
     return {
         "confidence": swath.CONFIDENCE,
-        "run_time": _utc_text(run_time),
+        "run_time": utc_text(run_time),
         "package_version": version("hailprint"),
         "radius_km_default": score.DEFAULT_RADIUS_KM,
         "radius_km_max": score.MAX_RADIUS_KM,
@@ -485,7 +482,7 @@ def merge_entries(
     An entry stays only while its swath, reports, and pairs files exist under `data_dir`. An
     entry whose ZIP count file is gone loses `zip_counts` and `parcel_total`. An entry whose
     impact file is gone loses that path, so `index_receipts` never reads a missing file. An entry
-    that lacks an impact key gains it as null: this is the one migration site for an older index.
+    that lacks an impact key gains it as null.
     A path in `absent` counts as gone. The caller removes that file after it writes the index.
     """
     # shortcut: an entry stays until its directory vanishes, upgrade when a prune command is needed
@@ -574,6 +571,17 @@ def merge_runs(old: list[Doc], new: Doc) -> list[Doc]:
     return sorted([new, *kept], key=lambda run: run["run_time"], reverse=True)[:MAX_RUNS]
 
 
+COMMIT_FILE = Path(__file__).with_name("COMMIT")
+
+
+def code_commit() -> str | None:
+    """The commit of a deployed build, from the file that trigger.config.ts writes; else None."""
+    try:
+        return COMMIT_FILE.read_text(encoding="ascii").strip() or None
+    except FileNotFoundError:
+        return None
+
+
 def run_entry(
     storm_dates: list[str],
     file_count: int,
@@ -582,11 +590,14 @@ def run_entry(
 ) -> Doc:
     """One run log row: the run time, the package version, the storm dates, the file count."""
     entry: Doc = {
-        "run_time": _utc_text(run_time),
+        "run_time": utc_text(run_time),
         "package_version": version("hailprint"),
         "storm_dates": storm_dates,
         "file_count": file_count,
     }
+    commit = code_commit()
+    if commit is not None:
+        entry["commit"] = commit
     if skipped_layers is not None:
         entry["skipped_layers"] = {kind: int(skipped_layers[kind]) for kind in IMPACT_KEYS}
     return entry
@@ -598,7 +609,7 @@ def pipeline_doc(
     """The pipeline file: the run log, the archive coverage or null, and the sources."""
     return {
         "confidence": swath.CONFIDENCE,
-        "run_time": _utc_text(run_time),
+        "run_time": utc_text(run_time),
         "package_version": version("hailprint"),
         "runs": runs,
         "archive": archive,

@@ -189,10 +189,12 @@ def run(
     """
     if not candidates.CANDIDATES_PATH.exists():
         raise FileNotFoundError(f"run hailprint candidates first: {candidates.CANDIDATES_PATH}")
-    facts = candidates.read_facts(candidates.CANDIDATES_PATH)
+    candidate_facts = candidates.read_facts(candidates.CANDIDATES_PATH)
     index_path = dirs.site / "storms.json"
     pipeline_path = dirs.site / publish.PIPELINE_FILE
     old = publish.read_published(index_path, "storms")["storms"] if index_path.exists() else []
+    # `candidates` leaves out a day whose CSV fails, so a published date keeps its known facts
+    facts = {e["storm_date"]: e for e in old} | candidate_facts
     old_runs = (
         publish.read_published(pipeline_path, "pipeline")["runs"] if pipeline_path.exists() else []
     )

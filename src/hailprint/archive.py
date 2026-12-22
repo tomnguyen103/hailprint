@@ -1,23 +1,15 @@
 """Archive index: one row per MESH archive day from one bucket listing."""
 
-from collections.abc import Iterator
 from datetime import date, datetime, timedelta
 
 import pandas as pd
 
-from hailprint.mesh import BUCKET, PRODUCT, s3_client
+from hailprint.mesh import BUCKET, PRODUCT, list_objects, s3_client
 from hailprint.paths import DERIVED_DIR
 
 INDEX_PATH = DERIVED_DIR / "index" / "mesh-archive.parquet"
 COLUMNS = ["storm_date", "file_count", "bytes", "has_12z"]
 PREFIX = f"CONUS/{PRODUCT}/"
-
-
-def list_objects(client) -> Iterator[tuple[str, int]]:
-    """Yield (key, size) for every object under the product prefix."""
-    for page in client.get_paginator("list_objects_v2").paginate(Bucket=BUCKET, Prefix=PREFIX):
-        for obj in page.get("Contents", []):
-            yield obj["Key"], obj["Size"]
 
 
 def _parse_folder_date(folder: object) -> date | None:
@@ -31,7 +23,10 @@ def _parse_folder_date(folder: object) -> date | None:
 
 def build_index(client=None) -> pd.DataFrame:
     """Group the listing by folder date; storm_date is the folder date minus one day."""
-    objects = pd.DataFrame(list(list_objects(client or s3_client())), columns=["key", "size"])
+    objects = pd.DataFrame(
+        [(key, size) for key, _, size in list_objects(client or s3_client(), BUCKET, PREFIX)],
+        columns=["key", "size"],
+    )
     if objects.empty:
         raise RuntimeError(f"no objects under s3://{BUCKET}/{PREFIX}")
     objects["folder"] = objects["key"].str.split("/").str[2]

@@ -202,13 +202,16 @@ version = "0.1.0"
 source = { editable = "." }
 dependencies = [
     { name = "boto3" },
+    { name = "botocore" },
     { name = "eccodes" },
     { name = "geopandas" },
     { name = "jsonschema" },
     { name = "matplotlib" },
     { name = "numpy" },
+    { name = "pandas" },
     { name = "pyarrow" },
     { name = "pyogrio" },
+    { name = "pyproj" },
     { name = "rasterio" },
     { name = "referencing" },
     { name = "shapely" },
@@ -225,13 +228,16 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "boto3" },
+    { name = "botocore" },
     { name = "eccodes" },
     { name = "geopandas" },
     { name = "jsonschema", specifier = ">=4.26.0" },
     { name = "matplotlib" },
     { name = "numpy" },
+    { name = "pandas" },
     { name = "pyarrow" },
     { name = "pyogrio" },
+    { name = "pyproj" },
     { name = "rasterio" },
     { name = "referencing", specifier = ">=0.37.0" },
     { name = "shapely" },

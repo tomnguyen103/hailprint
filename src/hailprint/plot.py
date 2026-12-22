@@ -12,7 +12,7 @@ from matplotlib.patches import Patch  # noqa: E402
 
 from hailprint.swath import SIZE_CLASSES_MM  # noqa: E402
 
-# design hail ramp, light to dark, parallel to SIZE_CLASSES_MM; the site map uses the same hex
+# light to dark, parallel to SIZE_CLASSES_MM; close to the oklch ramp in design.md, not equal to it
 CLASS_COLORS = ("#DCEBF2", "#A9D2E3", "#6FB0CF", "#3F86B8", "#2E5E9E", "#33397A", "#2A1748")
 # the lightest class needs an edge to stay visible on a white page
 EDGE_COLOR = "#5B6B73"

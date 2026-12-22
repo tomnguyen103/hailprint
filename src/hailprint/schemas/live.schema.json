@@ -20,6 +20,7 @@
   ],
   "properties": {
     "kind": { "const": "live" },
+    "commit": { "type": "string", "pattern": "^[0-9a-f]{7,40}(-dirty)?$" },
     "run_time": { "$ref": "#/$defs/utc" },
     "window": {
       "type": "object",

@@ -971,21 +971,13 @@ def test_merge_entries_clears_the_zip_fields_of_an_entry_whose_zip_file_is_gone(
     assert entry["parcel_total"] == 4
 
 
-def test_an_old_index_without_the_impact_keys_reads_and_merge_entries_fills_null(tmp_path):
-    entry = _published_day(tmp_path, "2024-05-28", zips=True)
-    old = _old_entry("2024-05-28") | {"parcel_total": 4}
-    old["files"]["zip_counts"] = entry["files"]["zip_counts"]
+def test_an_index_without_the_impact_keys_is_refused_as_the_browser_guard_refuses_it(tmp_path):
+    old = _old_entry("2024-05-28")
     index = tmp_path / "storms.json"
     index.write_text(json.dumps(publish.storms_doc([old], RUN_TIME)), encoding="utf-8")
 
-    loaded = publish.read_published(index, "storms")["storms"]
-    assert not set(IMPACT_KEYS) & set(loaded[0]["files"])
-    [merged] = publish.merge_entries(loaded, [], tmp_path)
-
-    assert {k: merged["files"][k] for k in IMPACT_KEYS} == dict.fromkeys(IMPACT_KEYS)
-    assert merged["files"]["zip_counts"] == entry["files"]["zip_counts"]
-    assert merged["parcel_total"] == 4
-    publish.validate(publish.storms_doc([merged], RUN_TIME), "storms")
+    with pytest.raises(ValueError, match="power"):
+        publish.read_published(index, "storms")
 
 
 def test_merge_entries_fills_the_impact_keys_of_a_new_entry_and_keeps_a_set_key(tmp_path):
@@ -2082,6 +2074,22 @@ def test_a_rerun_with_the_same_inputs_keeps_every_per_date_file_byte_for_byte(tw
     assert {r["run_time"] for r in receipts} == {"2024-06-01T12:00:00Z"}
 
 
+def test_a_published_date_that_the_candidate_file_leaves_out_keeps_its_report_facts(two_days):
+    _publish_later(two_days, FIRST_RUN)
+    (before,) = two_days.index()["storms"]
+    assert before["report_count"] is not None
+    path = publish_run.candidates.CANDIDATES_PATH
+    rows = path.read_text(encoding="utf-8").splitlines(keepends=True)
+    kept = [row for row in rows if not row.startswith(LATER.isoformat())]
+    path.write_text("".join(kept), encoding="utf-8")
+
+    _publish_later(two_days, NEXT_RUN)
+
+    (after,) = two_days.index()["storms"]
+    for key in ("report_count", "max_size_in", "report_source"):
+        assert after[key] == before[key]
+
+
 def test_one_more_report_rewrites_only_the_files_that_hold_it(two_days):
     _publish_later(two_days, FIRST_RUN)
     before = _digests(two_days.storm_dir(LATER))
@@ -2152,3 +2160,18 @@ def test_publish_run_reuses_validated_untouched_receipts_without_second_disk_rea
     earlier_pairs.write_text(saved_earlier, encoding="utf-8")
     expected = publish.sources_of(publish.index_receipts(two_days.index()["storms"], two_days.site))
     assert two_days.pipeline()["sources"] == expected
+
+
+def test_run_entry_names_the_commit_of_a_deployed_build(tmp_path, monkeypatch):
+    """US-02.1"""
+    monkeypatch.setattr(publish, "COMMIT_FILE", tmp_path / "COMMIT")
+    assert "commit" not in publish.run_entry(["2024-05-28"], 4, RUN_TIME)
+
+    (tmp_path / "COMMIT").write_text("7ef0040abcde\n", encoding="ascii")
+    entry = publish.run_entry(["2024-05-28"], 4, RUN_TIME)
+    assert entry["commit"] == "7ef0040abcde"
+    publish.validate(publish.pipeline_doc([entry], None, [], RUN_TIME), "pipeline")
+
+    entry["commit"] = "main; rm"
+    with pytest.raises(ValueError):
+        publish.validate(publish.pipeline_doc([entry], None, [], RUN_TIME), "pipeline")

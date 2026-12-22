@@ -6,13 +6,13 @@
     "check": "tsc --noEmit"
   },
   "dependencies": {
-    "@trigger.dev/python": "^4.0.0",
-    "@trigger.dev/sdk": "^4.0.0"
+    "@trigger.dev/python": "4.8.2",
+    "@trigger.dev/sdk": "4.8.2"
   },
   "devDependencies": {
-    "@trigger.dev/build": "^4.0.0",
+    "@trigger.dev/build": "4.8.2",
     "@types/node": "^22.0.0",
-    "trigger.dev": "^4.0.0",
+    "trigger.dev": "4.8.2",
     "typescript": "^5.9.0"
   }
 }

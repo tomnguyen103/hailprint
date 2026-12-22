@@ -86,7 +86,7 @@
           "files": {
             "type": "object",
             "additionalProperties": false,
-            "required": ["swath", "reports", "pairs", "zip_counts"],
+            "required": ["swath", "reports", "pairs", "zip_counts", "power", "internet", "warnings"],
             "properties": {
               "swath": { "$ref": "#/$defs/geojson_file" },
               "reports": { "$ref": "#/$defs/geojson_file" },

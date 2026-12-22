@@ -27,6 +27,7 @@
           "package_version": { "type": "string", "minLength": 1 },
           "storm_dates": { "type": "array", "items": { "$ref": "#/$defs/date" } },
           "file_count": { "type": "integer", "minimum": 0 },
+          "commit": { "type": "string", "pattern": "^[0-9a-f]{7,40}(-dirty)?$" },
           "skipped_layers": {
             "type": "object",
             "additionalProperties": false,

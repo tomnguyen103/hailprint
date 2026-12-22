@@ -178,8 +178,14 @@ def build_parser() -> argparse.ArgumentParser:
     )
     cloud_cmd.add_argument(
         "task",
-        choices=("nightly", "odin", "backfill", "live"),
-        help="cloud task to run",
+        choices=("nightly", "odin", "backfill", "live", "parcels"),
+        help="cloud task to run; parcels uploads the local parcel files of the storm dates",
+    )
+    cloud_cmd.add_argument(
+        "storm_dates",
+        nargs="*",
+        type=_storm_date,
+        help="SPC convective day, YYYY-MM-DD; for the parcels task only",
     )
     commands.add_parser(
         "live", help="write the live files: the rolling 24 h radar-estimated hail size and sources"
@@ -192,6 +198,8 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if args.command in ("warnings", "power", "internet") and bool(args.storm_dates) == args.missing:
         parser.error(f"{args.command} takes storm dates or --missing, not both and not neither")
+    if args.command == "cloud" and bool(args.storm_dates) != (args.task == "parcels"):
+        parser.error("cloud parcels takes storm dates, and no other cloud task does")
     try:
         if args.command == "ingest":
             ingest(args.storm_dates, plot=args.plot)
@@ -216,10 +224,10 @@ def main(argv: list[str] | None = None) -> int:
         elif args.command == "publish":
             publish_days(args.storm_dates, args.with_internet)
         elif args.command == "cloud":
-            return cloud.run_cloud(args.task)
+            return cloud.run_cloud(args.task, args.storm_dates)
         elif args.command == "live":
             live_now()
-    except publish_run.PartialPublish as exc:
+    except (publish_run.PartialPublish, candidates.SkippedDays) as exc:
         print(exc, file=sys.stderr)
         return publish_run.PARTIAL_EXIT
     except (RuntimeError, OSError, ValueError, *runs.UNREADABLE) as exc:
@@ -283,20 +291,28 @@ def rank_candidates(top: int, missing: bool = False) -> Path:
     """Rank WCM days and the daily-CSV fill against the archive index.
 
     Writes the full CSV and prints the top rows. With `missing`, prints instead the top
-    missing candidate days, one storm date per line, for the nightly run.
+    missing candidate days, one storm date per line, for the nightly run. A day whose SPC
+    daily CSV failed is left out; the command then exits 3 after it writes the file.
     """
     if top < 1:
         raise ValueError(f"--top must be at least 1, got {top}")
     if not archive.INDEX_PATH.exists():
         raise FileNotFoundError(f"run hailprint index first: {archive.INDEX_PATH}")
     index_df = pd.read_parquet(archive.INDEX_PATH)
-    ranked = candidates.rank(candidates.all_days(candidates.fetch_database(), index_df), index_df)
+    days = candidates.all_days(candidates.fetch_database(), index_df)
+    ranked = candidates.rank(days, index_df)
     path = files.write_atomic(ranked, candidates.CANDIDATES_PATH)
     if missing:
-        for storm_date in candidates.missing_days(ranked, DERIVED_DIR)[:top]:
+        failures = candidates.read_failures(path.with_name(candidates.FAILURES_FILE))
+        for storm_date in candidates.missing_days(ranked, DERIVED_DIR, failures)[:top]:
             print(storm_date)
     else:
         print(ranked.head(top).to_string(index=False))
+    skipped = days.attrs.get("skipped_days", [])
+    if skipped:
+        raise candidates.SkippedDays(
+            f"ranking written without {len(skipped)} days: {', '.join(map(str, skipped))}"
+        )
     return path
 
 
@@ -568,8 +584,8 @@ def live_now() -> list[Path]:
 
     A missing or broken MESH file writes nothing and exits 1, so the old live files stay.
     """
-    result = live.build(_utc_now(), mesh.s3_client(), live.Fetchers())
-    with files.lock(DERIVED_DIR / "live.lock"):
+    with files.lock(paths.DERIVED_DIR / "live.lock"):
+        result = live.build(_utc_now(), mesh.s3_client(), live.Fetchers())
         written = live.write(result, SITE_DATA_DIR / live.DIR)
     now = result.docs[live.NOW_FILE]
     max_mm = now["mesh"]["max_mesh_mm"]

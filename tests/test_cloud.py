@@ -1,9 +1,11 @@
 import hashlib
+import json
 import os
+import re
 import shutil
 import subprocess
 import threading
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from io import BytesIO
 from pathlib import Path
 
@@ -429,7 +431,7 @@ def test_run_cloud_odin_syncs_only_todays_odin_file_and_skips_upload_on_failure(
 def test_cli_cloud_subcommand_routes_to_run_cloud(monkeypatch):
     recorded: list[str] = []
 
-    def fake_run_cloud(task: str) -> int:
+    def fake_run_cloud(task: str, storm_dates: list[date]) -> int:
         recorded.append(task)
         return 0
 
@@ -1020,7 +1022,7 @@ def test_trigger_live_task_runs_every_10_minutes_on_its_own_queue():
 
 def test_cli_cloud_live_routes_to_run_cloud(monkeypatch):
     recorded: list[str] = []
-    monkeypatch.setattr(cloud, "run_cloud", lambda task: recorded.append(task) or 0)
+    monkeypatch.setattr(cloud, "run_cloud", lambda task, dates: recorded.append(task) or 0)
 
     assert cli.main(["cloud", "live"]) == 0
     assert recorded == ["live"]
@@ -1575,7 +1577,7 @@ def test_list_objects_and_sync_down_reject_cyclic_continuation_token(tmp_path: P
     s3 = CyclicS3({("hailprint-state", "derived/a.parquet"): b"a"})
 
     with pytest.raises(RuntimeError, match="cyclic S3 continuation token"):
-        list(cloud._list_objects(s3, "hailprint-state", "derived/"))
+        list(cloud.mesh.list_objects(s3, "hailprint-state", "derived/"))
 
     with pytest.raises(RuntimeError, match="cyclic S3 continuation token"):
         cloud.sync_down(s3, "hailprint-state", ("derived/",), tmp_path / "data")
@@ -1639,3 +1641,131 @@ def test_a_failed_publish_code_wins_over_a_failed_step(tmp_path: Path, task: str
     cli = _candidate_cli(tmp_path, {"score", "warnings"}, publish_rc=1)
 
     assert run(cli, tmp_path, env={}) == 1
+
+
+def _write_candidates(root: Path, *dates: str) -> None:
+    cand_dir = root / "data" / "derived" / "index"
+    cand_dir.mkdir(parents=True, exist_ok=True)
+    rows = "".join(f"{d},9,2.0,True,wcm\n" for d in dates)
+    (cand_dir / "candidate-days.csv").write_text(
+        f"storm_date,report_count,max_size_in,has_12z,report_source\n{rows}", encoding="utf-8"
+    )
+
+
+def test_nightly_publishes_and_exits_3_when_candidates_left_out_a_bad_day(tmp_path: Path):
+    """US-01.1"""
+    _write_candidates(tmp_path, "2025-05-01")
+    calls: list[str] = []
+
+    def fake_cli(argv: list[str]) -> int:
+        calls.append(argv[0])
+        return publish_run.PARTIAL_EXIT if argv[0] == "candidates" else 0
+
+    assert cloud.nightly(fake_cli, tmp_path, env={}) == publish_run.PARTIAL_EXIT
+    assert calls[-1] == "publish"
+
+
+def test_nightly_stops_when_candidates_fails(tmp_path: Path):
+    calls: list[str] = []
+
+    def fake_cli(argv: list[str]) -> int:
+        calls.append(argv[0])
+        return 1 if argv[0] == "candidates" else 0
+
+    assert cloud.nightly(fake_cli, tmp_path, env={}) == 1
+    assert calls == ["index", "candidates"]
+
+
+def test_nightly_tries_another_date_after_a_date_that_failed(tmp_path: Path):
+    """US-03.1: dates that always fail do not use every ingest slot."""
+    _write_candidates(tmp_path, "2025-05-03", "2025-05-02", "2025-05-01")
+    ingested: list[str] = []
+
+    def fake_cli(argv: list[str]) -> int:
+        if argv[0] == "ingest":
+            ingested.append(argv[1])
+            return 0 if argv[1] == "2025-05-01" else 1
+        return 0
+
+    env = {"MAX_INGEST": "2"}
+    assert cloud.nightly(fake_cli, tmp_path, env=env) == 3
+    assert cloud.nightly(fake_cli, tmp_path, env=env) == 3
+    assert ingested == ["2025-05-03", "2025-05-02", "2025-05-01", "2025-05-03"]
+    failures = json.loads(
+        (tmp_path / "data" / "derived" / "index" / "ingest-failures.json").read_text("utf-8")
+    )
+    assert failures == {"2025-05-02": 1, "2025-05-03": 2}
+
+
+def test_cloud_parcels_uploads_only_the_parcel_files_of_the_dates(tmp_path: Path, capsys):
+    """US-05.1"""
+    folder = tmp_path / "data" / "derived" / "parcels"
+    folder.mkdir(parents=True)
+    for name in ("parcel-counts-2026-12-13", "zip-counts-2026-12-13", "zip-counts-2024-05-28"):
+        (folder / f"{name}.parquet").write_bytes(b"x")
+    s3 = FakeS3({("hailprint-state", "derived/parcels/zip-counts-2024-05-28.parquet"): b"old"})
+
+    rc = cloud.run_cloud("parcels", [date(2026, 12, 13)], client=s3, root=tmp_path, env=VALID_ENV)
+
+    assert rc == 0
+    assert {(b, k) for b, k, _ in s3.puts} == {
+        ("hailprint-state", "derived/parcels/parcel-counts-2026-12-13.parquet"),
+        ("hailprint-state", "derived/parcels/zip-counts-2026-12-13.parquet"),
+    }
+    assert s3.deletes == []
+
+
+def test_cloud_parcels_uploads_nothing_when_one_file_is_absent(tmp_path: Path):
+    folder = tmp_path / "data" / "derived" / "parcels"
+    folder.mkdir(parents=True)
+    (folder / "zip-counts-2026-12-13.parquet").write_bytes(b"x")
+    s3 = FakeS3()
+
+    with pytest.raises(FileNotFoundError, match="parcel-counts-2026-12-13"):
+        cloud.run_cloud("parcels", [date(2026, 12, 13)], client=s3, root=tmp_path, env=VALID_ENV)
+
+    assert s3.puts == []
+
+
+@pytest.mark.parametrize("argv", [["cloud", "parcels"], ["cloud", "nightly", "2026-12-13"]])
+def test_only_cloud_parcels_takes_storm_dates(argv: list[str], monkeypatch):
+    monkeypatch.setattr(cloud, "run_cloud", lambda task, dates: pytest.fail("must not run"))
+
+    with pytest.raises(SystemExit) as exc_info:
+        cli.main(argv)
+
+    assert exc_info.value.code == 2
+
+
+def test_run_cloud_prints_the_seconds_of_each_step(tmp_path: Path, capsys):
+    """US-06.1"""
+    _write_candidates(tmp_path, "2025-05-01")
+    cloud.run_cloud(
+        "nightly", client=FakeS3(), root=tmp_path, env=VALID_ENV, run_cli=lambda argv: 0
+    )
+
+    err = capsys.readouterr().err
+    for step in (
+        "sync-down",
+        "index",
+        "candidates",
+        "ingest",
+        "score",
+        "publish",
+        "sync-up",
+        "sync-up-public",
+    ):
+        assert re.search(rf"^step {step}: \d+\.\d s", err, re.MULTILINE), step
+
+
+def test_trigger_config_copies_no_local_variable_and_stamps_the_commit():
+    """US-09.2, US-02.1"""
+    cfg = (paths.ROOT / "trigger.config.ts").read_text(encoding="utf-8")
+    assert "syncEnvVars" not in cfg
+    assert "process.env" not in cfg
+    assert '"COMMIT"' in cfg
+    for name in ("nightly", "backfill", "live", "odin", "hello"):
+        task = (paths.ROOT / "trigger" / f"{name}.ts").read_text(encoding="utf-8")
+        assert "maxDuration:" in task
+        assert "retry:" in task
+        assert "@trigger.dev/sdk/v3" not in task

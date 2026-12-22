@@ -20,3 +20,7 @@ Each line reads `<scenario> — <route or command> — <expected result>`.
 - US-02.1 — `/storms/2024-05-28/score` — the breadcrumb reads Storms / 2024-05-28 / Score.
 - US-04.1 — `/storms/2024-05-28/score` with the data files held — skeleton blocks fill the content width.
 - US-04.3 — `/no/such/page` — one `h1` "Page not found" above the empty state.
+- Remediation US-07.2 — `/try/point` with no pin — Cypress (77433) is pressed as an example, and `/storms/<date>/map` shows no pin.
+- Remediation US-07.3 — `/pipeline/runs` — each service reads present or missing, and one line shows the last publish age.
+- Remediation US-08.2 — `/storms/2024-05-28/score` at 375 px, open a report — the drawer dims the page, Tab stays inside, and Escape returns the focus.
+- Remediation US-02.1 — `live/now.json` in the public bucket — `commit` names the deployed commit.

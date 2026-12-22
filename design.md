@@ -26,7 +26,7 @@ Hailprint follows Corporate Standard v1 (`app-ui-shell/references/default-theme.
 - Weights: `400` body, `500` labels and controls, `600` headings and `strong`. No `700` or above. No serif faces.
 - Scale: `12px` section labels and metadata, `13px` dense table cells, `14px` app body and controls (`16px` body on `/method/*` reading pages), `16px` pane and section titles, `20px` page headings, `24px` stat values.
 - Numbers in tables and stats use `tabular-nums`. Numeric columns align right.
-- Mono scope: `IBM Plex Mono` stays on dates, IDs, coordinates, and numeric table cells only. Stat values, scope badges, map tags, and outcome badges use `IBM Plex Sans` with `tabular-nums`.
+- Mono scope: `IBM Plex Mono` stays on dates, IDs, coordinates, and numeric table cells only. Axis labels, search subtitles, stat values, scope badges, map tags, and outcome badges use `IBM Plex Sans` with `tabular-nums`.
 
 ## Corporate Standard v1 palette
 
@@ -56,17 +56,28 @@ Hailprint follows Corporate Standard v1 (`app-ui-shell/references/default-theme.
 
 ## Hail ramp (data only)
 
-Each size class carries its object name; color never works alone.
+Each size class carries its object name; color never works alone. The light ramp darkens with size, and the dark ramp lightens with size. Every dark fill holds 3:1 or more against `--bg` at the map opacity.
 
-| Class | Object | Light fill |
-|---|---|---|
-| >= 0.75 in | penny | `oklch(0.92 0.032 224)` |
-| >= 1.00 in | quarter | `oklch(0.84 0.058 222)` |
-| >= 1.25 in | half dollar | `oklch(0.73 0.088 226)` |
-| >= 1.50 in | walnut | `oklch(0.6 0.115 236)` |
-| >= 1.75 in | golf ball | `oklch(0.48 0.125 252)` |
-| >= 2.00 in | hen egg | `oklch(0.37 0.125 272)` |
-| >= 2.50 in | tennis ball | `oklch(0.26 0.11 296)` |
+| Class | Object | Light fill | Dark fill |
+|---|---|---|---|
+| >= 0.75 in | penny | `oklch(0.92 0.032 224)` | `oklch(0.57 0.09 232)` |
+| >= 1.00 in | quarter | `oklch(0.84 0.058 222)` | `oklch(0.63 0.105 242)` |
+| >= 1.25 in | half dollar | `oklch(0.73 0.088 226)` | `oklch(0.69 0.115 254)` |
+| >= 1.50 in | walnut | `oklch(0.6 0.115 236)` | `oklch(0.75 0.112 268)` |
+| >= 1.75 in | golf ball | `oklch(0.48 0.125 252)` | `oklch(0.81 0.095 282)` |
+| >= 2.00 in | hen egg | `oklch(0.37 0.125 272)` | `oklch(0.88 0.065 296)` |
+| >= 2.50 in | tennis ball | `oklch(0.26 0.11 296)` | `oklch(0.95 0.035 310)` |
+
+## Map and note tokens
+
+| Token | Light | Dark | Use |
+|---|---|---|---|
+| `--report` | `#B42318` | `#F97066` | SPC report point, invalid input edge |
+| `--note-bg` | `#FEF3C7` | `#451A03` | notice background |
+| `--note-ink` | `#78350F` | `#FDE68A` | notice text |
+| `--water` | `#E5EFF8` | `#13233A` | basemap water |
+| `--road-major` | `#CFD5DF` | `#3B4252` | basemap major roads |
+| `--backdrop` | `rgb(16 24 40 / 0.35)` | same | page dim behind a modal surface |
 
 ## Impact tokens
 
@@ -110,7 +121,7 @@ Cool hues stay distinct from the hail ramp: green for power (`--out-1`..`--out-5
 - Do separate surfaces with a `1px` `--border` edge.
 - Do apply the overlay shadow to menus, popovers, dialogs, and mobile drawers only.
 - Do keep the comfortable density: `4px` base, `8px` grid, `24px` page padding.
-- Do take every color from a token in this file.
+- Do take every color from a token in this file. Every modal surface dims the page with `--backdrop`.
 - Don't add a resting shadow to a card or a docked pane.
 - Don't write `swath.FORBIDDEN_WORD` in any output.
 - Do write `radar-estimated hail size` in every caption and caveat.
@@ -120,7 +131,7 @@ Cool hues stay distinct from the hail ramp: green for power (`--out-1`..`--out-5
 
 - Left route sidebar (`256px` expanded / `56px` icon rail on `>=768px`, `Ctrl/Cmd+B` persisted in `localStorage["hailprint-sidebar"]`; `288px` off-canvas modal drawer below `768px`): spans the full shell height. Its `56px` header (`--bar-height`, `1px` bottom border) holds the single hamburger (`>=40px`) first, then the Hailprint brand link (glyph + text). In the rail the brand hides and the hamburger stays the top icon. Labels: "Collapse sidebar" / "Expand sidebar". Below the header the sidebar lists Live, Storms, Scorecard, Try it, Method, and Pipeline.
 - Top bar (`56px`, `--bar-height`, column 2 only on `>=768px`, so its bottom line aligns with the sidebar header line): left breadcrumb (area link, storm date link in mono on storm routes, current page as text with `aria-current="page"`; at most three items; truncates with an ellipsis, never wraps); center `360–480px` (`200–360px` at `768–1023px`) `Ctrl+K` / `/` global search trigger opening a `560–640px` modal search dialog (full-screen `<768px`) with focus trap, grouped results, and recent searches; right 3-state Light / Dark / System theme icon menu (`menuitemradio`, hover+focus `"Theme"` tooltip, 1-frame no-transition swap). The header holds no link outside the breadcrumb.
-- Below `768px` the same single hamburger (`>=44px`) moves to the top-bar left zone with the labels "Open navigation" / "Close navigation". The drawer opens below the top bar and its header shows the brand link. Exactly one hamburger exists in the DOM at a time; never a second collapse button.
+- Below `768px` the same single hamburger (`>=44px`) moves to the top-bar left zone with the labels "Open navigation" / "Close navigation". The drawer opens below the top bar and its header shows the brand link. Exactly one hamburger exists in the DOM at a time; never a second hamburger. The open drawer holds one close button, because the focus trap needs a close control inside it.
 - Sub-tabs: underline style only (`2px` `--primary` active bottom edge on a `1px` `--border` line).
 - Footer: renders inside `<main>` with the caveat line and the "Source code" link (`rel="noopener"`).
 
@@ -128,7 +139,7 @@ Cool hues stay distinct from the hail ramp: green for power (`--out-1`..`--out-5
 
 1. **Size ruler.** Seven hail diameter circles (`0.75` to `2.50 in`) with compact labels.
 2. **Storm stamp.** Storm date in mono, 24-cell `12Z`-to-`12Z` bar, report count, and max report size.
-3. **Contingency grid.** 2 x 2 grid (`hit, miss, false alarm, correct negatives`, covering hit, miss, false alarm, and correct negatives) scaled by count.
+3. **Contingency grid.** 2 x 2 grid (`hit, miss, false alarm, correct negatives`) scaled by count.
 4. **Receipt chip.** Compact file button opening provenance metadata (`source`, `product`, `file`, `run_time`, confidence band).
 5. **Caveat line.** `"Radar-estimated hail size. Literature skill: HSS about 0.38 at 30 mm."`
 

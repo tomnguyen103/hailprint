@@ -459,6 +459,30 @@ def test_all_days_raises_when_every_fill_day_is_a_404(tmp_path, monkeypatch):
         _all_days(tmp_path, _index(*days))
 
 
+def test_all_days_leaves_out_a_mix_of_404_and_failed_days(tmp_path, monkeypatch):
+    absent, broken = date(2026, 1, 5), date(2026, 1, 6)
+    not_found = urllib.error.HTTPError("u", 404, "Not Found", EmailMessage(), None)
+    _serve(monkeypatch, {absent: not_found, broken: RuntimeError("body over the limit")})
+
+    days = _all_days(tmp_path, _index(absent, broken))
+
+    assert days.attrs["skipped_days"] == [broken]
+
+
+@pytest.mark.parametrize(("newest_has_a_file", "marked"), [(True, True), (False, False)])
+def test_a_404_day_gets_its_marker_only_when_a_later_day_has_a_file(
+    tmp_path, monkeypatch, newest_has_a_file, marked
+):
+    first, absent, newest = date(2026, 1, 5), date(2026, 1, 6), date(2026, 1, 7)
+    not_found = urllib.error.HTTPError("u", 404, "Not Found", EmailMessage(), None)
+    last = THREE_HARRIS if newest_has_a_file else not_found
+    _serve(monkeypatch, {first: THREE_HARRIS, absent: not_found, newest: last})
+
+    _all_days(tmp_path, _index(first, absent, newest), today=date(2026, 10, 26))
+
+    assert (tmp_path / "daily" / "260106.404").exists() is marked
+
+
 def test_all_days_names_the_date_when_the_cache_write_fails(tmp_path, monkeypatch):
     day = date(2026, 1, 5)
     _serve(monkeypatch, {day: THREE_HARRIS})
@@ -623,3 +647,93 @@ def test_wcm_chunk_selection_handles_unsorted_dates_midnight_rollovers_nulls_and
         )
         with pytest.raises(ValueError):
             candidates.wcm_last_day(corrupt_zip)
+
+
+def test_all_days_leaves_out_a_malformed_day_and_ranks_the_others(tmp_path, monkeypatch, capsys):
+    """US-01.1: one bad SPC file does not stop the ranking."""
+    bad, good = date(2026, 1, 5), date(2026, 1, 6)
+    _serve(monkeypatch, {bad: "not,a,hail,csv\n1,2,3,4\n", good: THREE_HARRIS})
+
+    days = _all_days(tmp_path, _index(bad, good))
+
+    assert good in days["storm_date"].tolist()
+    assert bad not in days["storm_date"].tolist()
+    assert days.attrs["skipped_days"] == [bad]
+    assert "2026-01-05" in capsys.readouterr().err
+    assert not (tmp_path / "daily" / "260105.404").exists()
+
+
+def test_all_days_raises_when_every_day_is_malformed(tmp_path, monkeypatch):
+    """US-01.2"""
+    days = [date(2026, 1, 5), date(2026, 1, 6)]
+    _serve(monkeypatch, {d: "not,a,hail,csv\n1,2,3,4\n" for d in days})
+
+    with pytest.raises(RuntimeError, match="2026-01-05"):
+        _all_days(tmp_path, _index(*days))
+
+
+def test_candidates_command_exits_3_and_writes_the_file_when_a_day_is_left_out(
+    tmp_path, monkeypatch, capsys
+):
+    """US-01.1"""
+    out_path, _ = _missing_env(tmp_path, monkeypatch)
+    days = candidates.all_days(None, None)
+    days.attrs["skipped_days"] = [date(2026, 1, 9)]
+    monkeypatch.setattr(candidates, "all_days", lambda wcm_path, index_df: days)
+
+    assert main(["candidates", "--missing"]) == 3
+
+    captured = capsys.readouterr()
+    assert captured.out == "2026-01-05\n"
+    assert "2026-01-09" in captured.err
+    assert out_path.is_file()
+
+
+def test_all_days_asks_again_for_an_absent_day_only_after_recheck_days(tmp_path, monkeypatch):
+    """US-04.1"""
+    gone, there = date(2026, 1, 5), date(2026, 1, 6)
+    asked: list[date] = []
+
+    def fetch(day: date) -> str:
+        asked.append(day)
+        if day == gone:
+            raise urllib.error.HTTPError("u", 404, "Not Found", EmailMessage(), None)
+        return THREE_HARRIS
+
+    monkeypatch.setattr(candidates.reports, "fetch_hail_csv", fetch)
+    first = date(2026, 2, 1)
+
+    for age in (0, 1, candidates.RECHECK_DAYS - 1):
+        _all_days(tmp_path, _index(gone, there), first + timedelta(days=age))
+    assert asked.count(gone) == 1
+
+    _all_days(tmp_path, _index(gone, there), first + timedelta(days=candidates.RECHECK_DAYS))
+    assert asked.count(gone) == 2
+
+
+def test_all_days_never_marks_a_fresh_day_as_absent(tmp_path, monkeypatch):
+    gone, there = date(2026, 1, 5), date(2026, 1, 6)
+    not_found = urllib.error.HTTPError("u", 404, "Not Found", EmailMessage(), None)
+    _serve(monkeypatch, {gone: not_found, there: THREE_HARRIS})
+
+    _all_days(tmp_path, _index(gone, there), gone + timedelta(days=candidates.FRESH_DAYS))
+
+    assert list((tmp_path / "daily").glob("*.404")) == []
+
+
+def test_missing_days_puts_a_failed_date_after_the_untried_dates(tmp_path):
+    """US-03.1"""
+    old, new = date(2024, 5, 28), date(2026, 1, 5)
+    ranked = pd.DataFrame({"storm_date": [old, new], "has_12z": [True, True]})
+
+    assert candidates.missing_days(ranked, tmp_path) == [new, old]
+    assert candidates.missing_days(ranked, tmp_path, {new.isoformat(): 1}) == [old, new]
+
+
+@pytest.mark.parametrize("text", ["", "[]", '{"2026-01-05": null}', "\x00"])
+def test_read_failures_is_empty_for_an_unreadable_file(tmp_path, text):
+    path = tmp_path / candidates.FAILURES_FILE
+    path.write_text(text, encoding="utf-8")
+
+    assert candidates.read_failures(path) == {}
+    assert candidates.read_failures(tmp_path / "absent.json") == {}

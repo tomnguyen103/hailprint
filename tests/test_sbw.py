@@ -91,6 +91,24 @@ def test_parse_raises_value_error_naming_the_eventid_for_a_kept_type_with_no_geo
         sbw.parse(json.dumps(document), STORM_DATE)
 
 
+def test_parse_ignores_a_bad_row_outside_the_window_and_keeps_the_strict_check_inside_it():
+    document = feed()
+    good = sbw.parse(json.dumps(document), STORM_DATE)
+    old = json.loads(json.dumps(document["features"][0]))
+    old["geometry"] = None
+    for key in ("polygon_begin", "polygon_end"):
+        old["properties"][sbw.FEED_KEY.get(key, key)] = "2019-01-01T00:00:00Z"
+    old["properties"].update(phenomena="SV", significance="W")
+    document["features"].append(old)
+
+    assert len(sbw.parse(json.dumps(document), STORM_DATE)) == len(good)
+
+    old["properties"][sbw.FEED_KEY.get("polygon_end", "polygon_end")] = ""
+    old["properties"][sbw.FEED_KEY.get("polygon_begin", "polygon_begin")] = ""
+    with pytest.raises(ValueError, match="no geometry"):
+        sbw.parse(json.dumps(document), STORM_DATE)
+
+
 def test_parse_raises_value_error_naming_the_eventid_when_an_allow_listed_property_is_missing():
     document = feed()
     del next(f for f in document["features"] if f["properties"]["eventid"] == 102)["properties"][
