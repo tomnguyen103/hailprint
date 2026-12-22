@@ -37,15 +37,36 @@ A merge to `main` deploys the site on Vercel. It does not deploy the pipeline. T
 npx trigger.dev deploy
 ```
 
-The `package_version` in the receipts stays `0.1.0`, so it does not identify the deployed code.
+Each run entry of `pipeline.json` and each `live/now.json` holds `commit`, the git commit that the deploy built. A `-dirty` suffix means that the deploy had uncommitted changes. Compare `commit` with `main` to find an old deploy. The live task runs every 10 minutes, so `live/now.json` shows a new deploy first.
+
+Merge the site before the deploy, because an older browser guard ignores `commit` but an older pipeline rejects a `pipeline.json` that holds it. To roll back past the commit stamp, remove the `commit` keys from the public `pipeline.json` first, then run `npx trigger.dev promote <version>`.
+
+## Parcel counts for a new date
+
+The nightly run cannot count parcels, because the HCAD file stays off the cloud. Run these commands on a machine that holds the HCAD geodatabase and the storage variables:
+
+```bash
+uv run hailprint ingest <storm-date>
+uv run hailprint parcels <storm-date>
+uv run hailprint cloud parcels <storm-date>
+```
+
+The last command uploads the two parcel files of each date to the state bucket. The next nightly run publishes the counts.
+
+## Failed steps
+
+- A malformed SPC daily file leaves its day out of the ranking. `candidates` prints the date and exits 3, and `nightly` still publishes.
+- `nightly` records each date whose ingest failed in `derived/index/ingest-failures.json`. A recorded date ranks after the dates without a failure.
+- Each cloud step prints its name, seconds, and exit code to the task log. Read these lines before a change to the run time.
+- The repository sends no alert. Turn on failure alerts for the project in the Trigger.dev dashboard. The site shows a notice when `storms.json` is older than 36 hours.
 
 ## Limits
 
-- The cloud holds no HCAD geodatabase, so a storm date that `nightly` ingests gets no ZIP counts and no parcel total.
+- The cloud holds no HCAD geodatabase, so a storm date that `nightly` ingests gets no ZIP counts and no parcel total until the upload above.
 
 ## Environment variables
 
-Configure these variables in the Trigger.dev environment. Never commit a value to the repository. `trigger.config.ts` syncs every variable in this list except `HAILPRINT_ROOT` from the deploy environment; set `HAILPRINT_ROOT` in the Trigger.dev dashboard when a task needs it.
+Configure these variables in the Trigger.dev environment. Never commit a value to the repository. The deploy copies no variable from the local machine, so the Trigger.dev dashboard is the one place that holds the values.
 
 - `SUPABASE_S3_ENDPOINT`: Supabase Storage S3 endpoint URL.
 - `SUPABASE_S3_REGION`: Supabase region string.

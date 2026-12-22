@@ -1,6 +1,7 @@
 import gzip
 import tracemalloc
 from datetime import date
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -415,3 +416,15 @@ def test_decode_crops_conus_grid_within_memory_budget(tmp_path, monkeypatch):
     assert float(da.max()) == 31.75
     assert float(da.min()) == 31.75
     assert da.attrs["units"] == "mm"
+
+
+@pytest.mark.parametrize(
+    ("name", "product"),
+    [
+        ("MRMS_MESH_Max_60min_00.50_20261222-230200.grib2.gz", "MESH_Max_60min_00.50"),
+        ("MRMS_MESH_Max_1440min_00.50_20240529-120000.grib2.gz", "MESH_Max_1440min_00.50"),
+        ("sample.grib2", "MESH_Max_1440min_00.50"),
+    ],
+)
+def test_product_of_reads_the_product_from_the_file_name(name, product):
+    assert mesh.product_of(Path(name)) == product

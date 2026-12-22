@@ -187,8 +187,14 @@ def decode(path: Path, max_bytes: int = MAX_DECODE_BYTES) -> xr.DataArray:
         coords={"latitude": lat[lat_keep], "longitude": lon_cropped[lon_order]},
     )
     da = mask_sentinels(da)
-    da.attrs.update(units="mm", units_source=UNITS_SOURCE, product=PRODUCT)
+    da.attrs.update(units="mm", units_source=UNITS_SOURCE, product=product_of(path))
     return da
+
+
+def product_of(path: Path) -> str:
+    """The product in an MRMS file name; the daily product for a name without one."""
+    found = re.match(r"MRMS_(MESH_Max_\d+min_[\d.]+)_\d{8}-", path.name)
+    return found[1] if found else PRODUCT
 
 
 def daily_max(storm_date: date, raw_dir: Path) -> xr.DataArray:

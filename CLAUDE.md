@@ -20,7 +20,7 @@ uv run pytest tests/test_swath.py -q        # one file
 uv run pytest tests/test_swath.py::test_name -q   # one test
 uv run hailprint ingest 2024-05-28          # swath file for one or more storm dates; add --plot for the PNG
 uv run hailprint index                      # archive index from one S3 bucket listing
-uv run hailprint candidates --top 20        # needs `index` first
+uv run hailprint candidates --top 20        # needs `index` first; exits 3 when an SPC daily CSV fails and its day is left out
 uv run hailprint parcels 2024-05-28         # needs `ingest` for that date and the HCAD gdb
 uv run hailprint score --radius-km 5        # needs `ingest`; scores every swath file against SPC daily CSVs
 uv run hailprint warnings --missing         # IEM storm-based warnings for each swath date with a closed impact window
@@ -33,6 +33,7 @@ uv run hailprint publish --with-internet    # also writes internet.json where `i
 uv run hailprint cloud nightly              # syncs Supabase S3 state/public down, runs nightly pipeline, syncs state up on every exit and public up on publish exit 0 or 3; exits 3 when a step failed before a clean publish
 uv run hailprint cloud odin                 # syncs today's ODIN day file down, runs `odin`, syncs that file up
 uv run hailprint cloud backfill             # syncs state/public down, runs warnings/eaglei/power/internet/publish, syncs state up on every exit and public up on publish exit 0 or 3
+uv run hailprint cloud parcels 2024-05-28    # uploads the parcel files of the dates to the state bucket; needs `parcels` for each date
 uv run hailprint live                       # live files under site/data/live/ (rolling 24 h MESH, SPC, HGX warnings, ODIN), now.json last
 uv run hailprint cloud live                 # syncs public live/ down, runs `live`, syncs changed live/ keys up with now.json last
 make site                                   # cd site && npm ci && npx playwright install chromium && npm run check && npm run test:e2e

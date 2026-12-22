@@ -165,9 +165,8 @@ export function guardIndex(value: unknown): StormsIndex {
         throw new DataError(file, `${at}.report_source is not wcm or spc-daily`);
       }
     }
-    if ("parcel_total" in storm) {
-      outValue(file, storm["parcel_total"], `${at}.parcel_total`);
-    }
+    // A missing key is undefined, and outValue throws on it, as the schema requires the key.
+    outValue(file, storm["parcel_total"], `${at}.parcel_total`);
     list(file, storm["table"], `${at}.table`).forEach((rowItem, r) => {
       const rowAt = `${at}.table[${r}]`;
       const row = rec(file, rowItem, rowAt);
@@ -332,8 +331,7 @@ export function guardReports(value: unknown): ReportsFile {
   const features = list(file, root["features"], "features");
   propsList.forEach((props, i) => {
     const at = `features[${i}]`;
-    for (const key of ["time", "location", "county"]) str(file, props[key], `${at}.properties.${key}`);
-    if (props["state"] !== undefined) str(file, props["state"], `${at}.properties.state`);
+    for (const key of ["time", "location", "county", "state"]) str(file, props[key], `${at}.properties.${key}`);
     for (const key of ["id", "size_in"]) num(file, props[key], `${at}.properties.${key}`);
     const geom = rec(file, rec(file, features[i], at)["geometry"], `${at}.geometry`);
     if (geom["type"] !== "Point") {
@@ -353,6 +351,8 @@ export function guardSwath(value: unknown): SwathFile {
   guardCollection(file, value).forEach((props, i) => {
     num(file, props["threshold_mm"], `features[${i}].properties.threshold_mm`);
     num(file, props["threshold_in"], `features[${i}].properties.threshold_in`);
+    str(file, props["label"], `features[${i}].properties.label`);
+    num(file, props["area_km2"], `features[${i}].properties.area_km2`);
   });
   guardMultiPolygons(file, value);
   return value as SwathFile;

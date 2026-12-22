@@ -49,7 +49,7 @@ Screenshots and other evidence live under [reports/evidence/](reports/evidence/)
 | [reports/week-05.md](reports/week-05.md) | Week 5: the site shell and the Storms workspace (PR E) |
 | [reports/week-06.md](reports/week-06.md) | Week 6: Scorecard and Try it (PR F) |
 | [reports/week-07.md](reports/week-07.md) | Week 7: Method and Pipeline (PR G) |
-| [reports/week-08.md](reports/week-08.md) | Week 8: ship preparation (PR H), the dry run, and the owner runbook |
+| [reports/week-08.md](reports/week-08.md) | Week 8: ship preparation (PR H), the dry run, and the first owner steps (superseded by [operations.md](operations.md)) |
 
 ## Solutions
 

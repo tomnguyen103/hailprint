@@ -37,7 +37,7 @@ def _swath_facecolors(thresholds, tmp_path, monkeypatch):
     return [to_hex(c.get_facecolor()[0]) for c in ax.collections[: len(thresholds)]]
 
 
-def test_class_colors_follow_the_design_ramp_in_class_order():
+def test_each_size_class_has_one_colour_from_light_to_dark():
     assert list(plot.CLASS_COLORS) == RAMP
     assert len(plot.CLASS_COLORS) == len(SIZE_CLASSES_MM)
 

@@ -68,6 +68,17 @@ Each size class carries its object name; color never works alone. The light ramp
 | >= 2.00 in | hen egg | `oklch(0.37 0.125 272)` | `oklch(0.88 0.065 296)` |
 | >= 2.50 in | tennis ball | `oklch(0.26 0.11 296)` | `oklch(0.95 0.035 310)` |
 
+## Map and note tokens
+
+| Token | Light | Dark | Use |
+|---|---|---|---|
+| `--report` | `#B42318` | `#F97066` | SPC report point, invalid input edge |
+| `--note-bg` | `#FEF3C7` | `#451A03` | notice background |
+| `--note-ink` | `#78350F` | `#FDE68A` | notice text |
+| `--water` | `#E5EFF8` | `#13233A` | basemap water |
+| `--road-major` | `#CFD5DF` | `#3B4252` | basemap major roads |
+| `--backdrop` | `rgb(16 24 40 / 0.35)` | same | page dim behind a modal surface |
+
 ## Impact tokens
 
 Cool hues stay distinct from the hail ramp: green for power (`--out-1`..`--out-5`), violet for internet (`--net-1`..`--net-5`), and `2px` distinct line patterns for warnings (`--warn-sv`, `--warn-to`, `--warn-ff`).
@@ -128,7 +139,7 @@ Cool hues stay distinct from the hail ramp: green for power (`--out-1`..`--out-5
 
 1. **Size ruler.** Seven hail diameter circles (`0.75` to `2.50 in`) with compact labels.
 2. **Storm stamp.** Storm date in mono, 24-cell `12Z`-to-`12Z` bar, report count, and max report size.
-3. **Contingency grid.** 2 x 2 grid (`hit, miss, false alarm, correct negatives`, covering hit, miss, false alarm, and correct negatives) scaled by count.
+3. **Contingency grid.** 2 x 2 grid (`hit, miss, false alarm, correct negatives`) scaled by count.
 4. **Receipt chip.** Compact file button opening provenance metadata (`source`, `product`, `file`, `run_time`, confidence band).
 5. **Caveat line.** `"Radar-estimated hail size. Literature skill: HSS about 0.38 at 30 mm."`
 
