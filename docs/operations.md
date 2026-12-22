@@ -41,10 +41,10 @@ Each run entry of `pipeline.json` and each `live/now.json` holds `commit`, the g
 
 Merge the site before the deploy, because an older browser guard ignores `commit` but an older pipeline rejects a `pipeline.json` that holds it. To roll back past the commit stamp:
 
-1. Turn off the `nightly` schedule in the Trigger.dev dashboard, start no `backfill`, and wait until no run of the two is active. A run that ends later writes the stamp again.
+1. Pause the `pipeline` queue in the Trigger.dev dashboard, and wait until no `nightly` or `backfill` run is active. A run that ends later writes the stamp again.
 2. Remove the `commit` keys from the public `pipeline.json`.
 3. Run `npx trigger.dev promote <version>`.
-4. Turn the schedule on again.
+4. Resume the queue.
 
 ## Parcel counts for a new date
 
@@ -58,7 +58,7 @@ uv run hailprint cloud parcels <storm-date>
 
 The last command uploads the two parcel files of each date to the state bucket. The next nightly run publishes the counts when the cloud already has the swath of that date. If it has none, the counts wait until a nightly run ingests the date.
 
-Use the same package version as the cloud, because the counts come from the local swath. The command fails when a symlink in the path keeps a file out of the upload.
+Use the commit that the cloud runs (`commit` in `live/now.json`), because the counts come from the local swath. The command fails when a symlink in the path keeps a file out of the upload.
 
 ## Failed steps
 
