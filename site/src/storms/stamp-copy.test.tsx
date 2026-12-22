@@ -132,6 +132,23 @@ describe("Stamp copy feedback & UI polish contracts (US-16.1, US-16.2, US-16.3)"
     vi.useRealTimers();
   });
 
+  it.each([
+    [{ status: "loading" } as const, "report hours loading"],
+    [{ status: "error", error: new Error("HTTP 500") } as never, "report hours not available"],
+  ])("states no hour count before the reports file is ready", async (reports, text) => {
+    const host = makeFakeElement("div");
+    await act(() =>
+      render(
+        h(Stamp, { storm, reports, step: null, indexReceipt: receipt, datesOpen: false, onOpenDates: () => {} }),
+        host as unknown as HTMLElement,
+      ),
+    );
+    const bar = findDomNodes(host, (n) => n["class"] === "stamp-bar")[0]!;
+    expect(domText(host)).toContain(text);
+    expect(bar["aria-label"]).toContain(text);
+    expect(domText(host)).not.toContain("of 24 hours");
+  });
+
   it("shows 'Copied' for ~2 s and announces via aria-live when 'Copy field note' is clicked on Stamp (US-16.3)", async () => {
     const host = makeFakeElement("div");
     await act(() =>

@@ -80,88 +80,85 @@ describe("zipCsvOf", () => {
 describe("pointCsvOf", () => {
   it("formats point history rows with coordinate, swath, reports, warnings, power, and internet columns", async () => {
     const { pointCsvOf } = await import("./csv");
-    const csv = pointCsvOf(
-      [
+    const row: Parameters<typeof pointCsvOf>[0][number] = {
+      storm: {} as never,
+      stormDate: "2024-05-28",
+      point: [-95.3698, 29.7604],
+      radiusKm: 5,
+      fips: "48201",
+      cropStatus: "inside",
+      covering: {
+        props: { threshold_mm: 25.4, threshold_in: 1.0, label: ">= 1.00 in", area_km2: 10 },
+        threshold_mm: 25.4,
+        threshold_in: 1.0,
+        label: ">= 1.00 in",
+        distanceKm: 0,
+        distanceM: 0,
+      },
+      withinRadius: {
+        props: { threshold_mm: 25.4, threshold_in: 1.0, label: ">= 1.00 in", area_km2: 10 },
+        threshold_mm: 25.4,
+        threshold_in: 1.0,
+        label: ">= 1.00 in",
+        distanceKm: 0,
+        distanceM: 0,
+      },
+      nearest: {
+        props: { threshold_mm: 25.4, threshold_in: 1.0, label: ">= 1.00 in", area_km2: 10 },
+        threshold_mm: 25.4,
+        threshold_in: 1.0,
+        label: ">= 1.00 in",
+        distanceKm: 0,
+        distanceM: 0,
+      },
+      reportsWithinRadius: { count: 3, maxSizeIn: 1.75, nearest: null, within: [] },
+      directWarnings: [
         {
-          storm: {} as never,
-          stormDate: "2024-05-28",
-          point: [-95.3698, 29.7604],
-          radiusKm: 5,
-          fips: "48201",
-          cropStatus: "inside",
-          covering: {
-            props: { threshold_mm: 25.4, threshold_in: 1.0, label: ">= 1.00 in", area_km2: 10 },
-            threshold_mm: 25.4,
-            threshold_in: 1.0,
-            label: ">= 1.00 in",
-            distanceKm: 0,
-            distanceM: 0,
-          },
-          withinRadius: {
-            props: { threshold_mm: 25.4, threshold_in: 1.0, label: ">= 1.00 in", area_km2: 10 },
-            threshold_mm: 25.4,
-            threshold_in: 1.0,
-            label: ">= 1.00 in",
-            distanceKm: 0,
-            distanceM: 0,
-          },
-          nearest: {
-            props: { threshold_mm: 25.4, threshold_in: 1.0, label: ">= 1.00 in", area_km2: 10 },
-            threshold_mm: 25.4,
-            threshold_in: 1.0,
-            label: ">= 1.00 in",
-            distanceKm: 0,
-            distanceM: 0,
-          },
-          reportsWithinRadius: { count: 3, maxSizeIn: 1.75, nearest: null, within: [] },
-          directWarnings: [
-            {
-              phenomena: "SV",
-              event_label: "SV",
-              eventid: 1,
-              polygon_begin: "",
-              polygon_end: "",
-              product_id: "1",
-              firstStep: 10,
-            },
-          ],
-          nearbyWarnings: [],
-          warningCounts: { SV: 1, TO: 0, FF: 0 },
-          firstWarningStep: 10,
-          powerPeak: {
-            fips: "48201",
-            countyName: "Harris",
-            peakShare: 0.125,
-            peakOut: 12000,
-            peakStep: 20,
-            peakTimeUtc: "",
-            customers: 96000,
-            source: "eaglei",
-            utilities: [],
-          },
-          internetTrough: {
-            fips: "48201",
-            countyName: "Harris",
-            minRatio: 0.85,
-            maxDrop: 0.15,
-            troughStep: 22,
-            troughTimeUtc: "",
-            baseline: 100,
-          },
-          hasActivityNearPin: true,
-          swathReceipt: null,
-          reportsLoaded: true,
-          warningsLoaded: true,
+          phenomena: "SV",
+          event_label: "SV",
+          eventid: 1,
+          polygon_begin: "",
+          polygon_end: "",
+          product_id: "1",
+          firstStep: 10,
         },
       ],
-      [-95.3698, 29.7604],
-      5,
-    );
+      nearbyWarnings: [],
+      warningCounts: { SV: 1, TO: 0, FF: 0 },
+      firstWarningStep: 10,
+      powerPeak: {
+        fips: "48201",
+        countyName: "Harris",
+        peakShare: 0.125,
+        peakOut: 12000,
+        peakStep: 20,
+        peakTimeUtc: "",
+        customers: 96000,
+        source: "eaglei",
+        utilities: [],
+      },
+      internetTrough: {
+        fips: "48201",
+        countyName: "Harris",
+        minRatio: 0.85,
+        maxDrop: 0.15,
+        troughStep: 22,
+        troughTimeUtc: "",
+        baseline: 100,
+      },
+      hasActivityNearPin: true,
+      swathReceipt: {} as never,
+      reportsLoaded: true,
+      warningsLoaded: true,
+    };
+    const csv = pointCsvOf([row], [-95.3698, 29.7604], 5);
     const lines = csv.trim().split("\n");
     expect(lines[0]).toBe(
       "storm_date,lat,lon,radius_km,crop_status,covering_mm,within_radius_mm,nearest_swath_km,reports_within_radius,direct_warnings,power_peak_share,power_peak_out,internet_max_drop",
     );
     expect(lines[1]).toBe("2024-05-28,29.7604,-95.3698,5,inside,25.4,25.4,0,3,1,0.125,12000,0.15");
+    const failed = pointCsvOf([{ ...row, swathReceipt: null, covering: null, withinRadius: null, nearest: null }], [-95.3698, 29.7604], 5);
+    expect(failed).toContain("2024-05-28,29.7604,-95.3698,5,no data,,,,3,1");
   });
 });
 

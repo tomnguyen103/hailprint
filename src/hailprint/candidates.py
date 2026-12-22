@@ -210,7 +210,7 @@ def daily_csv(storm_date: date, cache_dir: Path, today: date) -> str | None:
             raise BadDay(f"SPC daily CSV for {storm_date} failed: {exc}") from exc
         print(f"SPC daily CSV for {storm_date} not found (HTTP 404), skipped", file=sys.stderr)
         return None
-    except (OSError, http.client.HTTPException, ValueError) as exc:
+    except (OSError, http.client.HTTPException, ValueError, RuntimeError) as exc:
         raise BadDay(f"SPC daily CSV for {storm_date} failed: {exc}") from exc
     if (today - storm_date).days > FRESH_DAYS:
         try:
@@ -274,16 +274,17 @@ def all_days(
     for failure in failures:
         print(f"{failure}; the day is left out", file=sys.stderr)
     # one 404 day is a normal skip; a run of them means the URL scheme changed
-    after = [t for d, t in zip(later, texts, strict=True) if d > wcm_end]
-    if len(after) > 1 and all(text is None for text in after):
+    after = [r for d, r in zip(later, fetched, strict=True) if d > wcm_end]
+    if len(after) > 1 and all(result is None for result in after):
         raise RuntimeError(
             f"SPC daily CSV not found for any of the {len(after)} days after the WCM"
         )
-    # only after the check above: a changed URL scheme must not mark every day as absent
+    # a later day with a file proves that the URL scheme still works, so the 404 is a real gap
+    newest = max((d for d, t in zip(later, texts, strict=True) if t is not None), default=None)
     for day, text in zip(later, texts, strict=True):
         marker = resolved_cache_dir / f"{day:%y%m%d}.404"
-        old = (today - day).days > FRESH_DAYS
-        if text is None and day not in skipped and old and not _known_absent(marker, today):
+        proven = newest is not None and day < newest and (today - day).days > FRESH_DAYS
+        if text is None and day not in skipped and proven and not _known_absent(marker, today):
             files.write_text_atomic(today.isoformat(), marker)
     rows = []
     for day, text in zip(later, texts, strict=True):

@@ -76,7 +76,7 @@ export function pointCsvOf(
         cell(latCell),
         cell(lonCell),
         cell(radiusKm),
-        cell(r.cropStatus),
+        cell(r.swathReceipt === null ? "no data" : r.cropStatus),
         cell(r.covering?.threshold_mm ?? null),
         cell(r.withinRadius?.threshold_mm ?? null),
         cell(r.nearest !== null ? Number(r.nearest.distanceKm.toFixed(2)) : null),

@@ -207,6 +207,11 @@ for (const [width, height] of [
       await expect(searchDialog).toBeVisible();
       await searchDialog.locator('input[role="combobox"]').fill("2026-08-28");
       await expect(searchDialog.locator('[role="option"]').first()).toContainText("2026-08-28");
+      // The options stay out of the Tab order, so Tab wraps between the input and Close.
+      await page.keyboard.press("Shift+Tab");
+      await expect(searchDialog.getByRole("button", { name: "Close" })).toBeFocused();
+      await page.keyboard.press("Tab");
+      await expect(searchDialog.locator('input[role="combobox"]')).toBeFocused();
       await page.keyboard.press("Escape");
       await expect(searchDialog).toBeHidden();
 

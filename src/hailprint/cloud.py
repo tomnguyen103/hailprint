@@ -728,6 +728,7 @@ def run_cloud(
     # public files upload only on a clean or partial publish
     if rc not in (0, publish_run.PARTIAL_EXIT):
         return rc
+    started = time.monotonic()
     sync_up(
         s3,
         config.public_bucket,
@@ -738,4 +739,5 @@ def run_cloud(
         mirror=True,
         exclude_prefixes=(LIVE_PREFIX,),
     )
+    _log(f"step sync-up-public: {time.monotonic() - started:.1f} s")
     return rc

@@ -238,10 +238,23 @@ describe("PeekDrawer and shared radius store (US-01.1, US-01.2, US-01.4)", () =>
     [true, "true"],
     [false, "false"],
   ])("is modal only where it covers the page (below 768 px: %s)", async (narrow, modal) => {
-    vi.stubGlobal("window", { matchMedia: () => ({ matches: narrow }) });
+    let onChange = (_event: { matches: boolean }) => {};
+    vi.stubGlobal("window", {
+      matchMedia: () => ({
+        matches: narrow,
+        addEventListener: (_type: string, fn: typeof onChange) => (onChange = fn),
+        removeEventListener: () => {},
+      }),
+    });
     const host = makeFakeElement("div");
     await act(() => render(h(PeekDrawer, { open: true, title: "Detail", onClose: () => {} }), host as unknown as HTMLElement));
-    expect(findDomNodes(host, (n) => n.tagName === "ASIDE")[0]!["aria-modal"]).toBe(modal);
+    const isModal = () => findDomNodes(host, (n) => n.tagName === "ASIDE")[0]!["aria-modal"];
+    const backdrops = () => findDomNodes(host, (n) => n["class"] === "peek-backdrop").length;
+    expect(isModal()).toBe(modal);
+    expect(backdrops()).toBe(narrow ? 1 : 0);
+    await act(() => onChange({ matches: !narrow }));
+    expect(isModal()).toBe(String(!narrow));
+    expect(backdrops()).toBe(narrow ? 0 : 1);
     await act(() => render(null, host as unknown as HTMLElement));
   });
 });

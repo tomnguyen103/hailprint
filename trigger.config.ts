@@ -8,12 +8,14 @@ import { defineConfig } from "@trigger.dev/sdk";
 
 const git = (...args: string[]) => execFileSync("git", args, { encoding: "utf8" }).trim();
 
+const DEPLOYED = ["src", "trigger", "trigger.config.ts", "package.json", "package-lock.json", "pyproject.toml", "requirements.txt"];
+
 // the published run entries name the deployed commit: a merge to main does not deploy these tasks
 const commitFile: BuildExtension = {
   name: "commitFile",
   onBuildComplete(context, manifest) {
     if (context.target === "dev") return;
-    const dirty = git("status", "--porcelain", "--untracked-files=no") ? "-dirty" : "";
+    const dirty = git("status", "--porcelain", "--", ...DEPLOYED) ? "-dirty" : "";
     const dir = join(manifest.outputPath, "src", "hailprint");
     mkdirSync(dir, { recursive: true });
     writeFileSync(join(dir, "COMMIT"), `${git("rev-parse", "--short=12", "HEAD")}${dirty}`);

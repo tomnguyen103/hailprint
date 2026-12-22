@@ -459,6 +459,30 @@ def test_all_days_raises_when_every_fill_day_is_a_404(tmp_path, monkeypatch):
         _all_days(tmp_path, _index(*days))
 
 
+def test_all_days_leaves_out_a_mix_of_404_and_failed_days(tmp_path, monkeypatch):
+    absent, broken = date(2026, 1, 5), date(2026, 1, 6)
+    not_found = urllib.error.HTTPError("u", 404, "Not Found", EmailMessage(), None)
+    _serve(monkeypatch, {absent: not_found, broken: RuntimeError("body over the limit")})
+
+    days = _all_days(tmp_path, _index(absent, broken))
+
+    assert days.attrs["skipped_days"] == [broken]
+
+
+@pytest.mark.parametrize(("newest_has_a_file", "marked"), [(True, True), (False, False)])
+def test_a_404_day_gets_its_marker_only_when_a_later_day_has_a_file(
+    tmp_path, monkeypatch, newest_has_a_file, marked
+):
+    first, absent, newest = date(2026, 1, 5), date(2026, 1, 6), date(2026, 1, 7)
+    not_found = urllib.error.HTTPError("u", 404, "Not Found", EmailMessage(), None)
+    last = THREE_HARRIS if newest_has_a_file else not_found
+    _serve(monkeypatch, {first: THREE_HARRIS, absent: not_found, newest: last})
+
+    _all_days(tmp_path, _index(first, absent, newest), today=date(2026, 10, 26))
+
+    assert (tmp_path / "daily" / "260106.404").exists() is marked
+
+
 def test_all_days_names_the_date_when_the_cache_write_fails(tmp_path, monkeypatch):
     day = date(2026, 1, 5)
     _serve(monkeypatch, {day: THREE_HARRIS})

@@ -70,7 +70,13 @@ export function Stamp({ storm, reports, step, indexReceipt, datesOpen = false, o
   const filled = cells(times);
   const hours = HOUR_LABELS.filter((_, i) => filled[i]);
   const marked = step === null ? null : sliderCell(step);
-  const label = `Storm window 12Z to 12Z, reports within 50 km of Harris County in ${hours.length} of ${CELLS} hours${marked === null ? "" : `, map time in the ${HOUR_LABELS[marked]} hour`}`;
+  const coverage =
+    reports.status === "ready"
+      ? `reports within 50 km of Harris County in ${hours.length} of ${CELLS} hours`
+      : reports.status === "error"
+        ? "report hours not available"
+        : "report hours loading";
+  const label = `Storm window 12Z to 12Z, ${coverage}${marked === null ? "" : `, map time in the ${HOUR_LABELS[marked]} hour`}`;
   return (
     <div class="stamp">
       <button
@@ -95,7 +101,15 @@ export function Stamp({ storm, reports, step, indexReceipt, datesOpen = false, o
         ))}
       </ul>
       <span class="stamp-fact">
-        <span class="mono">{hours.length}</span> of {CELLS} hours with a report within 50 km
+        {reports.status === "ready" ? (
+          <>
+            <span class="mono">{hours.length}</span> of {CELLS} hours with a report within 50 km
+          </>
+        ) : reports.status === "error" ? (
+          "report hours not available"
+        ) : (
+          "report hours loading"
+        )}
       </span>
       <span class="stamp-fact">
         Harris County: {reportCountText(storm.report_count)}
@@ -111,7 +125,9 @@ export function Stamp({ storm, reports, step, indexReceipt, datesOpen = false, o
       </span>
       <ReceiptChip receipt={indexReceipt} file="storms.json" />
       <StampCopyButton key={storm.storm_date} storm={storm} receipt={indexReceipt} />
-      <span class="visually-hidden">{times.map(cellFor).filter((c) => c !== null).length} reports placed</span>
+      {reports.status === "ready" ? (
+        <span class="visually-hidden">{times.map(cellFor).filter((c) => c !== null).length} reports placed</span>
+      ) : null}
     </div>
   );
 }

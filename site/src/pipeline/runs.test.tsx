@@ -135,7 +135,7 @@ describe("Runs skipped_layers and Pipeline service freshness dots", () => {
         storm_dates: ["2024-05-28"],
         file_count: 5,
         skipped_layers: { warnings: 1, power: 2, internet: 0 },
-        commit: "0123456789abcdef0123456789abcdef01234567",
+        commit: "0123456789ab-dirty",
       },
       {
         run_time: "2026-10-26T10:00:00Z",
@@ -172,7 +172,7 @@ describe("Runs skipped_layers and Pipeline service freshness dots", () => {
     expect(domText(host)).toContain("Skipped layers");
     expect(domText(host)).toContain("warnings 1");
     expect(domText(host)).toContain("power 2");
-    expect(domText(host)).toContain("commit 0123456");
+    expect(domText(host)).toContain("commit 0123456-dirty");
 
     // Selecting row 1 (all zeros) hides skipped breakdown noise.
     const rowBtns = findDomNodes(host, (n) => n.tagName === "BUTTON" && classOf(n).includes("row-pick"));

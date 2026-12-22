@@ -12,7 +12,7 @@ Finding IDs: `P` pipeline and cloud, `S` site logic, `U` site UI, `D` documents 
 
 ## Part 1: fixed in the working tree
 
-Nothing is committed. Six files that already had uncommitted changes are untouched: `site/README.md`, `tests/conftest.py`, `tests/test_parity_fixture.py`, `tests/test_props_geo_io.py`, `tests/test_props_regressions.py`, and `tests/test_props_score.py`.
+These fixes are commit `7ef0040` of the branch. Six files that already had uncommitted changes are untouched: `site/README.md`, `tests/conftest.py`, `tests/test_parity_fixture.py`, `tests/test_props_geo_io.py`, `tests/test_props_regressions.py`, and `tests/test_props_score.py`.
 
 ### Wrong or misleading results
 
@@ -146,6 +146,21 @@ Each row waits for one answer. The recommendation is the default that the plan a
 - D-38: two SPC fixtures hold the same bytes.
 
 ## Part 3: the plan
+
+### Status
+
+The owner approved each recommendation on 2026-12-22. One pull request from `fix/remediation-2026-12-22` holds the work.
+
+| PR | State | What stays open |
+|---|---|---|
+| 1 | Done | The deploy follows the merge. |
+| 2 | Done | An upload of the parcel files (ticket 5) needs the storage variables, which only the owner has. |
+| 3 | Part | Ticket 1 prints the seconds of each step. Ticket 2 waits for one nightly run with these numbers. The failure alert is a setting in the Trigger.dev dashboard. |
+| 4 | Done | The schema keeps the three impact keys optional, because the pipeline reads an index from before them. |
+| 5 | Done | U-22 to U-25, U-27 to U-29, U-32, and U-33 stay on the list. |
+| 6 | Part | Ticket 3 (P-19) waits for new secret variables, which only the owner can set. |
+| 7 | Part | Done: the raster attributes, the warnings filter, and the matrix on the Curve view. Open: S-33 to S-35, S-37, the one S3 listing, and P-16. |
+| 8 | Done | The rest of the captures stay in git (R-10). |
 
 One ticket is one reviewable change with one check. Each pull request can merge alone, except where "After" names another.
 

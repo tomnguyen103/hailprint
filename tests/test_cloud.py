@@ -1745,7 +1745,16 @@ def test_run_cloud_prints_the_seconds_of_each_step(tmp_path: Path, capsys):
     )
 
     err = capsys.readouterr().err
-    for step in ("sync-down", "index", "candidates", "ingest", "score", "publish", "sync-up"):
+    for step in (
+        "sync-down",
+        "index",
+        "candidates",
+        "ingest",
+        "score",
+        "publish",
+        "sync-up",
+        "sync-up-public",
+    ):
         assert re.search(rf"^step {step}: \d+\.\d s", err, re.MULTILINE), step
 
 

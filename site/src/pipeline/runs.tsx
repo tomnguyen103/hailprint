@@ -85,7 +85,7 @@ export function Runs({ runs }: { runs: PipelineRun[] }) {
         </h2>
         <div class="pane-note">
           <span class="mono">{run.file_count}</span> files, version <span class="mono">{run.package_version}</span>
-          {run.commit !== undefined ? <>, commit <span class="mono">{run.commit.slice(0, 7)}</span></> : null}
+          {run.commit !== undefined ? <>, commit <span class="mono">{run.commit.replace(/^([0-9a-f]{7})[0-9a-f]*/, "$1")}</span></> : null}
         </div>
         {skippedDetails.length > 0 ? (
           <div class="pane-note">

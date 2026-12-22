@@ -179,7 +179,7 @@ export function PointCheck({ index }: { index: StormsIndex }) {
     return idx >= 0 ? idx : 0;
   }, [index.storms, previewDate]);
 
-  const previewSwath = swathData?.[previewIdx] ?? swathData?.[0] ?? null;
+  const previewSwath = swathData?.[previewIdx] ?? null;
   const previewReports = reportsData?.[previewIdx] ?? null;
 
   useEffect(() => {

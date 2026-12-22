@@ -57,6 +57,7 @@ The last command uploads the two parcel files of each date to the state bucket. 
 
 - A malformed SPC daily file leaves its day out of the ranking. `candidates` prints the date and exits 3, and `nightly` still publishes.
 - `nightly` records each date whose ingest failed in `derived/index/ingest-failures.json`. A recorded date ranks after the dates without a failure.
+- A 404 day older than 3 days gets a marker (`raw/spc/daily/<yymmdd>.404`) once a later day has a file. The marker stops the request for 7 days.
 - Each cloud step prints its name, seconds, and exit code to the task log. Read these lines before a change to the run time.
 - The repository sends no alert. Turn on failure alerts for the project in the Trigger.dev dashboard. The site shows a notice when `storms.json` is older than 36 hours.
 

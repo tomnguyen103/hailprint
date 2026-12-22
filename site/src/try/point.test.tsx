@@ -730,6 +730,10 @@ describe("PointCheck workbench (US-04.1, US-04.2, US-04.4)", () => {
     expect(rows[0]).toContain("(at pin)");
     expect(rows[1]).toContain("Swath off (");
     expect(domText(host)).toContain("(no data for 1 date)");
+
+    const preview = findDomNodes(host, (n) => n.tagName === "BUTTON" && domText(n) === "Preview").at(-1)!;
+    await act(async () => void (preview["on_click"] as (e: { type: string }) => void)({ type: "click" }));
+    expect(domText(host)).toContain("Map preview: 2024-05-16");
   });
 
   it("exports only visibleRows to CSV when filtered to Near pin", async () => {
