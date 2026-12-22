@@ -233,7 +233,15 @@ describe("PeekDrawer and shared radius store (US-01.1, US-01.2, US-01.4)", () =>
 
     await act(() => render(null, host as unknown as HTMLElement));
   });
+
+  it.each([
+    [true, "true"],
+    [false, "false"],
+  ])("is modal only where it covers the page (below 768 px: %s)", async (narrow, modal) => {
+    vi.stubGlobal("window", { matchMedia: () => ({ matches: narrow }) });
+    const host = makeFakeElement("div");
+    await act(() => render(h(PeekDrawer, { open: true, title: "Detail", onClose: () => {} }), host as unknown as HTMLElement));
+    expect(findDomNodes(host, (n) => n.tagName === "ASIDE")[0]!["aria-modal"]).toBe(modal);
+    await act(() => render(null, host as unknown as HTMLElement));
+  });
 });
-
-
-

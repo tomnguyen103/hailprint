@@ -22,6 +22,7 @@ vi.mock("../state/pipeline", () => ({
       archive: null,
       sources: [],
     },
+    now: new Date("2026-04-01T01:00:00Z"),
     showLoading: false,
     retry: () => {},
   }),

@@ -83,7 +83,20 @@ export function LiveMap({ swath, reports, warnings }: Props) {
       <div class="map-legends">
         <RulerLegend hidden={hidden} onToggle={toggleClass} />
       </div>
-      {ready && !basemap ? <p class="map-note">{NO_BASEMAP}</p> : null}
+      {ready && (!basemap || metro.status === "error") ? (
+        <p class="map-note">
+          {!basemap ? NO_BASEMAP : null}
+          {metro.status === "error" ? (
+            <>
+              {" "}
+              County lines off.{" "}
+              <button type="button" class="button button-small" onClick={metro.retry}>
+                Retry
+              </button>
+            </>
+          ) : null}
+        </p>
+      ) : null}
     </div>
   );
 }

@@ -14,8 +14,8 @@ export interface ComparePreset {
 export const COMPARE_PRESETS: readonly ComparePreset[] = [
   {
     id: "derecho-vs-hen-egg",
-    label: "May 28 Derecho",
-    title: "2024-05-28 vs 2023-06-23 (Derecho vs 2.00 in Hen Egg)",
+    label: "May 28 Hail",
+    title: "2024-05-28 vs 2023-06-23 (May 2024 Hail vs 2.00 in Hen Egg)",
     dateA: "2024-05-28",
     dateB: "2023-06-23",
   },

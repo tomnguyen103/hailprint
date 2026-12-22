@@ -155,6 +155,18 @@ describe("LiveViewContent", () => {
     expect(findAll(withoutNewest, (v) => v.type === "a" && typeof v.props["href"] === "string")).toHaveLength(0);
   });
 
+  it("prints no size for a raster that holds no value", () => {
+    const data = loadFixture("quiet");
+    const now = {
+      ...data.now,
+      mesh: { ...data.now.mesh, max_mesh_mm: null, class_count: 0 },
+      last_hour: { key: "k", valid_time: data.now.run_time, max_mesh_mm: null },
+    };
+    const text = textOf(LiveViewContent({ data: { ...data, now }, now: new Date(data.now.run_time) }));
+    expect(text).not.toContain("0.00 in");
+    expect(text.match(/no radar value in the raster/g)).toHaveLength(2);
+  });
+
   it("shows layer notes and source failure messages without hiding the page (US-03.3)", () => {
     const base = loadFixture("quiet");
     const data: LiveData = {

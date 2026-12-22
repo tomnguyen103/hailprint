@@ -190,6 +190,25 @@ describe("Stamp copy feedback & UI polish contracts (US-16.1, US-16.2, US-16.3)"
     expect(domText(nextCopyBtn)).toBe("Copy field note");
   });
 
+  it("says so when the browser refuses the clipboard", async () => {
+    vi.stubGlobal("navigator", { clipboard: { writeText: () => Promise.reject(new Error("denied")) } });
+    const host = makeFakeElement("div");
+    await act(() =>
+      render(
+        h(Stamp, { storm, reports: { status: "loading" }, step: null, indexReceipt: receipt, onOpenDates: () => {} }),
+        host as unknown as HTMLElement,
+      ),
+    );
+    const button = findDomNodes(host, (n) => n.tagName === "BUTTON" && n["class"] === "button button-small stamp-copy")[0]!;
+    await act(async () => {
+      (button["on_click"] as (e: { type: string }) => void)({ type: "click" });
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(domText(button)).toBe("Copy failed");
+    expect(domText(findDomNodes(host, (n) => n["aria-live"] === "polite")[0]!)).toBe("Copy failed");
+  });
+
   it("enforces navigation indicators, sub-tab height, forced-colors, live stat borders, and token rules across CSS (US-16.1, US-16.2, US-16.3)", () => {
     const read = (rel: string) => readFileSync(fileURLToPath(new URL(rel, import.meta.url)), "utf8");
     const shellCss = read("../styles/shell.css");

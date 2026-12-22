@@ -682,15 +682,54 @@ describe("PointCheck workbench (US-04.1, US-04.2, US-04.4)", () => {
     spy.mockRestore();
   });
 
-  it("auto-pins Cypress (77433) on initial mount when pin is null so visitors immediately see archive results (AUD-23)", async () => {
+  it("shows Cypress (77433) as a local example on a first visit and never writes it to the shared pin (AUD-23)", async () => {
     expect(getPinState().pin).toBeNull();
     const host = makeFakeElement("div");
     await act(() => render(h(PointCheck, { index: indexFixture }), host as unknown as HTMLElement));
     await act(async () => void (await vi.advanceTimersByTimeAsync(50)));
     await act(() => render(h(PointCheck, { index: indexFixture }), host as unknown as HTMLElement));
 
-    expect(getPinState().pin?.label).toBe("Cypress (77433)");
-    expect(domText(host)).toContain("Cypress (77433)");
+    expect(getPinState().pin).toBeNull();
+    expect(domText(host)).toContain("Cypress (77433), example");
+
+    const clear = findDomNodes(host, (n) => n.tagName === "BUTTON" && domText(n) === "Clear pin")[0]!;
+    await act(() => (clear["on_click"] as (e: { type: string }) => void)({ type: "click" }));
+    expect(domText(host)).not.toContain("Cypress (77433), example");
+  });
+
+  it("keeps the other storm dates when one swath file fails", async () => {
+    setPresetPin("memorial");
+    const second = "storms/2024-05-16/swath.geojson";
+    const index: StormsIndex = {
+      ...indexFixture,
+      storms: [stormRow, { ...stormRow, storm_date: "2024-05-16", files: { ...stormRow.files, swath: second } }],
+    };
+    setFetch(async (input) => {
+      const url = String(input);
+      if (url.endsWith(second)) return new Response("no", { status: 404 });
+      const body = url.endsWith("/counties.geojson")
+        ? countiesFixture
+        : url.endsWith("reports.geojson")
+          ? reportsFixture
+          : url.endsWith("warnings.geojson")
+            ? warningsFixture
+            : url.endsWith("power.json")
+              ? powerFixture
+              : url.endsWith("internet.json")
+                ? internetFixture
+                : swathFixture;
+      return new Response(JSON.stringify(body), { status: 200 });
+    });
+    const host = makeFakeElement("div");
+    for (let i = 0; i < 2; i++) {
+      await act(() => render(h(PointCheck, { index }), host as unknown as HTMLElement));
+      await act(async () => void (await vi.advanceTimersByTimeAsync(50)));
+    }
+    const rows = findDomNodes(host, (n) => n.tagName === "TR").slice(1).map(domText);
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toContain("(at pin)");
+    expect(rows[1]).toContain("Swath off (");
+    expect(domText(host)).toContain("(no data for 1 date)");
   });
 
   it("exports only visibleRows to CSV when filtered to Near pin", async () => {

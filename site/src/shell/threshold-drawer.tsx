@@ -38,7 +38,7 @@ export function ThresholdDrawer({
     <PeekDrawer open={row !== null} title={title} subtitle={subtitle} receipt={receipt} file={file} onClose={onClose}>
       {row ? (
         <>
-          <ContingencyGrid row={row} />
+          <ContingencyGrid row={row} heading="h3" />
           <dl class="receipt-list">
             <dt>Scored reports</dt>
             <dd class="mono">{scoredCount}</dd>

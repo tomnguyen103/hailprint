@@ -2,7 +2,7 @@ import type { TableRow } from "../data/types";
 import { formatCount, formatInches } from "../format";
 
 /** A 2 by 2 grid for one class; each cell's square scales with its count. */
-export function ContingencyGrid({ row }: { row: TableRow }) {
+export function ContingencyGrid({ row, heading: Heading = "h2" }: { row: TableRow; heading?: "h2" | "h3" }) {
   const cells = [
     { label: "Hits", count: row.hits },
     { label: "False alarms", count: row.false_alarms },
@@ -12,9 +12,9 @@ export function ContingencyGrid({ row }: { row: TableRow }) {
   const max = Math.max(1, ...cells.map((c) => c.count));
   return (
     <section>
-      <h2>
+      <Heading>
         Contingency grid, &ge; {formatInches(row.threshold_in)}
-      </h2>
+      </Heading>
       <div class="cgrid" role="group" aria-label={`Contingency grid at ${formatInches(row.threshold_in)}`}>
         {cells.map((cell) => (
           <div key={cell.label} class="cgrid-cell">

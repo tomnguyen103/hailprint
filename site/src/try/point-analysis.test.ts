@@ -19,7 +19,15 @@ import { cropStatusAt } from "../geometry";
 import { reportsWithinRadius, swathExposureAt, warningsAtPoint } from "../storms/map/geo";
 import { pointCsvOf } from "./csv";
 import * as pointAnalysis from "./point-analysis";
-import { analyzeStormAtPin, internetSeriesTrough, powerSeriesPeak, summarizeArchiveAtPin } from "./point-analysis";
+import {
+  analyzeStormAtPin,
+  applyRadiusToStormDistances,
+  computeStormPointDistances,
+  internetSeriesTrough,
+  powerSeriesPeak,
+  reportsEdgeKm,
+  summarizeArchiveAtPin,
+} from "./point-analysis";
 
 const receipt: Receipt = {
   storm_date: "2024-05-28",
@@ -244,6 +252,47 @@ describe("useSparseFiles and impact-all hooks (US-02.1, US-02.2)", () => {
     await act(() => render(h(AllProbe, {}), host));
     await act(async () => void (await vi.advanceTimersByTimeAsync(10)));
     expect(statusSummary).toBe("ready:ready:ready:ready");
+  });
+});
+
+describe("the 50 km report area", () => {
+  const harris = {
+    type: "FeatureCollection" as const,
+    features: [
+      {
+        type: "Feature" as const,
+        properties: {},
+        geometry: { type: "MultiPolygon" as const, coordinates: [[square(-95.9, 29.5, -95.0, 30.1)]] },
+      },
+    ],
+  };
+  const galveston: [number, number] = [-94.8, 29.1];
+
+  it("counts down from 50 km at the county line to 0 outside the area", () => {
+    expect(reportsEdgeKm([-95.4, 29.7], harris)).toBe(50);
+    const edge = reportsEdgeKm(galveston, harris)!;
+    expect(edge).toBeGreaterThan(0);
+    expect(edge).toBeLessThan(5);
+    expect(reportsEdgeKm([-94.4, 28.8], harris)).toBe(0);
+    expect(reportsEdgeKm(galveston, { ...harris, features: [] })).toBeNull();
+  });
+
+  it("reads a count of 0 past the edge as no data, and keeps a real 0 and a real count", () => {
+    const distances = computeStormPointDistances({
+      storm: stormFixture,
+      point: galveston,
+      fips: "48167",
+      swath: swathFixture,
+      reports: reportsFixture,
+      warnings: null,
+      power: null,
+      internet: null,
+    });
+    const edge = reportsEdgeKm(galveston, harris);
+    expect(applyRadiusToStormDistances(distances, 20, edge).reportsLoaded).toBe(false);
+    expect(applyRadiusToStormDistances(distances, 1, edge).reportsLoaded).toBe(true);
+    expect(applyRadiusToStormDistances(distances, 20).reportsLoaded).toBe(true);
+    expect(summarizeArchiveAtPin([applyRadiusToStormDistances(distances, 20, edge)]).stormsWithoutReports).toBe(1);
   });
 });
 

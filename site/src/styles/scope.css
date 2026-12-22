@@ -196,7 +196,7 @@
     inset: 0;
     z-index: 25;
     border: 0;
-    background: rgb(0 0 0 / 0.3);
+    background: var(--backdrop);
     cursor: default;
   }
 }

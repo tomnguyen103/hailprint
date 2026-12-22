@@ -27,40 +27,38 @@ export function sliderCell(step: number): number | null {
 }
 
 function StampCopyButton({ storm, receipt }: { storm: Storm; receipt: Receipt }) {
-  const [copiedDate, setCopiedDate] = useState<string | null>(null);
+  const [result, setResult] = useState<{ date: string; text: "Copied" | "Copy failed" } | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const stormDateRef = useRef(storm.storm_date);
   stormDateRef.current = storm.storm_date;
   useEffect(() => {
     clearTimeout(timer.current);
-    setCopiedDate(null);
+    setResult(null);
     return () => clearTimeout(timer.current);
   }, [storm.storm_date]);
 
-  const copied = copiedDate === storm.storm_date;
-  const copyFieldNote = () => {
-    const targetDate = storm.storm_date;
-    const text = formatStormFieldNote(storm, receipt);
-    if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
-      void navigator.clipboard
-        .writeText(text)
-        .then(() => {
-          if (stormDateRef.current !== targetDate) return;
-          clearTimeout(timer.current);
-          setCopiedDate(targetDate);
-          timer.current = setTimeout(() => setCopiedDate(null), COPIED_MS);
-        })
-        .catch(() => {});
+  const shown = result !== null && result.date === storm.storm_date ? result.text : null;
+  const copyFieldNote = async () => {
+    const date = storm.storm_date;
+    let text: "Copied" | "Copy failed" = "Copied";
+    try {
+      await navigator.clipboard.writeText(formatStormFieldNote(storm, receipt));
+    } catch {
+      text = "Copy failed";
     }
+    if (stormDateRef.current !== date) return;
+    clearTimeout(timer.current);
+    setResult({ date, text });
+    timer.current = setTimeout(() => setResult(null), COPIED_MS);
   };
 
   return (
     <>
-      <button type="button" class="button button-small stamp-copy" onClick={copyFieldNote}>
-        {copied ? "Copied" : "Copy field note"}
+      <button type="button" class="button button-small stamp-copy" onClick={() => void copyFieldNote()}>
+        {shown ?? "Copy field note"}
       </button>
       <span class="visually-hidden" aria-live="polite">
-        {copied ? "Copied" : ""}
+        {shown ?? ""}
       </span>
     </>
   );
@@ -72,7 +70,7 @@ export function Stamp({ storm, reports, step, indexReceipt, datesOpen = false, o
   const filled = cells(times);
   const hours = HOUR_LABELS.filter((_, i) => filled[i]);
   const marked = step === null ? null : sliderCell(step);
-  const label = `Storm window 12Z to 12Z, reports in ${hours.length} of ${CELLS} hours${marked === null ? "" : `, map time in the ${HOUR_LABELS[marked]} hour`}`;
+  const label = `Storm window 12Z to 12Z, reports within 50 km of Harris County in ${hours.length} of ${CELLS} hours${marked === null ? "" : `, map time in the ${HOUR_LABELS[marked]} hour`}`;
   return (
     <div class="stamp">
       <button
@@ -97,7 +95,10 @@ export function Stamp({ storm, reports, step, indexReceipt, datesOpen = false, o
         ))}
       </ul>
       <span class="stamp-fact">
-        {reportCountText(storm.report_count)}
+        <span class="mono">{hours.length}</span> of {CELLS} hours with a report within 50 km
+      </span>
+      <span class="stamp-fact">
+        Harris County: {reportCountText(storm.report_count)}
       </span>
       <span class="stamp-fact">
         {storm.max_size_in === null ? (

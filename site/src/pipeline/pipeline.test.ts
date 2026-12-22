@@ -1,9 +1,8 @@
 import { expect, it } from "vitest";
 import type { PipelineFile } from "../data/types";
-import { services } from "./pipeline";
+import { publishFreshness, services } from "./pipeline";
 
 const RUN_TIME = "2026-10-26T12:00:00Z";
-const NOW_FRESH = new Date("2026-10-26T12:00:00Z");
 
 const empty: PipelineFile = {
   confidence: "radar-estimated hail size",
@@ -17,8 +16,8 @@ const empty: PipelineFile = {
 const row = (source: string, product: string) => ({ source, product, storm_dates: ["2024-05-28"] });
 
 /** The services of the file keyed by name. */
-const state = (file: PipelineFile, now: Date = NOW_FRESH) =>
-  Object.fromEntries(services(file, now).map((s) => [s.name, s.state]));
+const state = (file: PipelineFile) =>
+  Object.fromEntries(services(file).map((s) => [s.name, s.state]));
 
 it("marks every service missing on an empty file", () => {
   expect(state(empty)).toEqual({
@@ -32,14 +31,14 @@ it("marks every service missing on an empty file", () => {
 });
 
 it("reads SPC from the product and other services from source", () => {
-  expect(state({ ...empty, sources: [row("spc-daily", "preliminary hail reports")] })["SPC reports"]).toBe("fresh");
+  expect(state({ ...empty, sources: [row("spc-daily", "preliminary hail reports")] })["SPC reports"]).toBe("present");
   expect(state({ ...empty, sources: [row("noaa-mrms-pds", "MESH_Max_1440min_00.50")] })["HCAD parcels"]).toBe("missing");
-  expect(state({ ...empty, sources: [row("noaa-mrms-pds", "MESH_Max_1440min_00.50")] })["MESH archive"]).toBe("fresh");
-  expect(state({ ...empty, sources: [row("hcad", "Parcels.gdb")] })["HCAD parcels"]).toBe("fresh");
-  expect(state({ ...empty, sources: [row("iem", "sbw")] })["IEM warnings"]).toBe("fresh");
-  expect(state({ ...empty, sources: [row("eaglei", "customers-out")] })["EAGLE-I/ODIN"]).toBe("fresh");
-  expect(state({ ...empty, sources: [row("odin", "outages")] })["EAGLE-I/ODIN"]).toBe("fresh");
-  expect(state({ ...empty, sources: [row("ioda", "ping-slash24")] }).IODA).toBe("fresh");
+  expect(state({ ...empty, sources: [row("noaa-mrms-pds", "MESH_Max_1440min_00.50")] })["MESH archive"]).toBe("present");
+  expect(state({ ...empty, sources: [row("hcad", "Parcels.gdb")] })["HCAD parcels"]).toBe("present");
+  expect(state({ ...empty, sources: [row("iem", "sbw")] })["IEM warnings"]).toBe("present");
+  expect(state({ ...empty, sources: [row("eaglei", "customers-out")] })["EAGLE-I/ODIN"]).toBe("present");
+  expect(state({ ...empty, sources: [row("odin", "outages")] })["EAGLE-I/ODIN"]).toBe("present");
+  expect(state({ ...empty, sources: [row("ioda", "ping-slash24")] }).IODA).toBe("present");
 });
 
 it("does not match partial substrings inside unrelated source or product words", () => {
@@ -50,17 +49,18 @@ it("does not match partial substrings inside unrelated source or product words",
   expect(state({ ...empty, sources: [row("hcad2", "parcels")] })["HCAD parcels"]).toBe("missing");
 });
 
-it("classifies present services by publish run_time age (<=26h fresh, <=50h aging, >50h stale)", () => {
-  const withIem = { ...empty, sources: [row("iem", "sbw")] };
-  const baseMs = new Date(RUN_TIME).getTime();
+it("gives the publish age one state and never marks a source with it", () => {
   const h = 3_600_000;
-
-  expect(state(withIem, new Date(baseMs))["IEM warnings"]).toBe("fresh");
-  expect(state(withIem, new Date(baseMs - 60_000))["IEM warnings"]).toBe("fresh");
-  expect(state(withIem, new Date(baseMs + 26 * h))["IEM warnings"]).toBe("fresh");
-  expect(state(withIem, new Date(baseMs + 26 * h + 1_000))["IEM warnings"]).toBe("aging");
-  expect(state(withIem, new Date(baseMs + 50 * h))["IEM warnings"]).toBe("aging");
-  expect(state(withIem, new Date(baseMs + 50 * h + 1_000))["IEM warnings"]).toBe("stale");
-  expect(state({ ...withIem, run_time: "not-a-date" }, new Date(baseMs))["IEM warnings"]).toBe("stale");
-  expect(state(withIem, new Date(baseMs + 60 * h))["HCAD parcels"]).toBe("missing");
+  const at = (ms: number) => publishFreshness(RUN_TIME, new Date(Date.parse(RUN_TIME) + ms));
+  expect([-60_000, 0, 26 * h, 26 * h + 1_000, 50 * h, 50 * h + 1_000].map(at)).toEqual([
+    "fresh",
+    "fresh",
+    "fresh",
+    "aging",
+    "aging",
+    "stale",
+  ]);
+  expect(publishFreshness("not-a-date", new Date(RUN_TIME))).toBe("stale");
+  // A warnings file from one old storm date proves that the source is present, not that it is fresh.
+  expect(state({ ...empty, sources: [row("iem", "sbw")] })["IEM warnings"]).toBe("present");
 });

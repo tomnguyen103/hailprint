@@ -30,6 +30,7 @@
   --water: #e5eff8;
   --road-major: #cfd5df;
   --shadow: 0 4px 12px rgb(16 24 40 / 0.08);
+  --backdrop: rgb(16 24 40 / 0.35);
 
   /* Hail ramp, data only, never chrome */
   --hail-1: oklch(0.92 0.032 224);
@@ -90,6 +91,15 @@
   --sidebar-active-bg: #1f242f;
   --sidebar-active-text: #c7d7fe;
   --sidebar-active-edge: #a4bcfd;
+
+  /* Light grows with size here: the light ramp ends in ink, which the dark map hides. */
+  --hail-1: oklch(0.57 0.09 232);
+  --hail-2: oklch(0.63 0.105 242);
+  --hail-3: oklch(0.69 0.115 254);
+  --hail-4: oklch(0.75 0.112 268);
+  --hail-5: oklch(0.81 0.095 282);
+  --hail-6: oklch(0.88 0.065 296);
+  --hail-7: oklch(0.95 0.035 310);
 
   --report: #f97066;
   --note-bg: #451a03;

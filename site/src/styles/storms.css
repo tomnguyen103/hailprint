@@ -180,8 +180,7 @@
   background: var(--surface-muted);
 }
 
-.table tbody tr[data-active="true"],
-.table tbody tr[aria-selected="true"] {
+.table tbody tr[data-active="true"] {
   background: var(--primary-subtle);
 }
 
@@ -267,8 +266,8 @@
   position: absolute;
   inset: 8px;
   border-radius: var(--radius);
-  background: var(--hail-3);
-  opacity: 0.5;
+  background: var(--primary);
+  opacity: 0.18;
   transform: scale(var(--k, 0));
   transform-origin: bottom left;
   transition: transform 200ms ease-out;
@@ -285,7 +284,7 @@
 }
 
 .cgrid-label {
-  color: var(--text-muted);
+  color: var(--text);
   font-size: 13px;
 }
 
@@ -319,6 +318,14 @@
 .outcome-badge[data-outcome="hit"] {
   color: var(--primary);
   font-weight: 600;
+}
+
+.outcome-badge[data-outcome="miss"] {
+  color: var(--danger);
+}
+
+.outcome-badge[data-outcome="false_alarm"] {
+  color: var(--warning);
 }
 
 .outcome-badge[data-outcome="excluded"] {

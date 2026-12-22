@@ -89,7 +89,8 @@
 }
 
 .curve text {
-  font: 12px var(--font-mono);
+  font: 12px var(--font-sans);
+  font-variant-numeric: tabular-nums;
   fill: var(--text-muted);
 }
 

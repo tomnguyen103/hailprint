@@ -23,7 +23,7 @@
 }
 
 .scope-select select {
-  height: 44px;
+  height: 40px;
   padding: 0 12px;
   border: 1px solid var(--border-input);
   border-radius: var(--radius);
@@ -95,7 +95,7 @@
 .point-form input[type="text"],
 .point-form input:not([type="range"]) {
   width: 10ch;
-  height: 44px;
+  height: 40px;
   padding: 0 12px;
   border: 1px solid var(--border-input);
   border-radius: var(--radius);
@@ -362,6 +362,14 @@
   display: inline-flex;
   align-items: center;
   min-height: 24px;
+}
+
+@media (width < 768px) {
+  .scope-select select,
+  .point-form input[type="text"],
+  .point-form input:not([type="range"]) {
+    height: 44px;
+  }
 }
 
 /* The tune pane stacks below 1280 px, so the curve keeps room for distinct 44 px marker targets. */
