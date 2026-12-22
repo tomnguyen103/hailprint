@@ -2152,3 +2152,18 @@ def test_publish_run_reuses_validated_untouched_receipts_without_second_disk_rea
     earlier_pairs.write_text(saved_earlier, encoding="utf-8")
     expected = publish.sources_of(publish.index_receipts(two_days.index()["storms"], two_days.site))
     assert two_days.pipeline()["sources"] == expected
+
+
+def test_run_entry_names_the_commit_of_a_deployed_build(tmp_path, monkeypatch):
+    """US-02.1"""
+    monkeypatch.setattr(publish, "COMMIT_FILE", tmp_path / "COMMIT")
+    assert "commit" not in publish.run_entry(["2024-05-28"], 4, RUN_TIME)
+
+    (tmp_path / "COMMIT").write_text("7ef0040abcde\n", encoding="ascii")
+    entry = publish.run_entry(["2024-05-28"], 4, RUN_TIME)
+    assert entry["commit"] == "7ef0040abcde"
+    publish.validate(publish.pipeline_doc([entry], None, [], RUN_TIME), "pipeline")
+
+    entry["commit"] = "main; rm"
+    with pytest.raises(ValueError):
+        publish.validate(publish.pipeline_doc([entry], None, [], RUN_TIME), "pipeline")

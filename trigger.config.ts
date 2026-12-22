@@ -1,18 +1,24 @@
-import { additionalFiles, syncEnvVars } from "@trigger.dev/build/extensions/core";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { additionalFiles } from "@trigger.dev/build/extensions/core";
 import type { BuildExtension } from "@trigger.dev/core/v3/build";
 import { pythonExtension } from "@trigger.dev/python/extension";
-import { defineConfig } from "@trigger.dev/sdk/v3";
+import { defineConfig } from "@trigger.dev/sdk";
 
-const HAILPRINT_ENV_KEYS = [
-  "SUPABASE_S3_ENDPOINT",
-  "SUPABASE_S3_REGION",
-  "SUPABASE_S3_ACCESS_KEY_ID",
-  "SUPABASE_S3_SECRET_ACCESS_KEY",
-  "HAILPRINT_STATE_BUCKET",
-  "HAILPRINT_PUBLIC_BUCKET",
-  "MAX_INGEST",
-  "PUBLISH_INTERNET",
-] as const;
+const git = (...args: string[]) => execFileSync("git", args, { encoding: "utf8" }).trim();
+
+// the published run entries name the deployed commit: a merge to main does not deploy these tasks
+const commitFile: BuildExtension = {
+  name: "commitFile",
+  onBuildComplete(context, manifest) {
+    if (context.target === "dev") return;
+    const dirty = git("status", "--porcelain", "--untracked-files=no") ? "-dirty" : "";
+    const dir = join(manifest.outputPath, "src", "hailprint");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "COMMIT"), `${git("rev-parse", "--short=12", "HEAD")}${dirty}`);
+  },
+};
 
 const copyPythonPackageLayer: BuildExtension = {
   name: "copyPythonPackageLayer",
@@ -39,17 +45,10 @@ export default defineConfig({
   maxDuration: 3600,
   build: {
     extensions: [
-      syncEnvVars(({ env }) => {
-        const picked: Record<string, string> = {};
-        for (const key of HAILPRINT_ENV_KEYS) {
-          const val = env[key] ?? process.env[key];
-          if (val) picked[key] = val;
-        }
-        return picked;
-      }),
       additionalFiles({
         files: ["./pyproject.toml", "./src/**"],
       }),
+      commitFile,
       copyPythonPackageLayer,
       pythonExtension({
         requirementsFile: "./requirements.txt",

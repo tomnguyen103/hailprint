@@ -1,11 +1,14 @@
 import { python } from "@trigger.dev/python";
-import { schedules } from "@trigger.dev/sdk/v3";
+import { schedules } from "@trigger.dev/sdk";
 import { PARTIAL_EXIT, isPartialExit } from "./common";
 
 export const nightlyTask = schedules.task({
   id: "nightly",
   cron: "30 13 * * *",
   machine: "medium-1x",
+  // one more try after a failed run; a partial run (exit 3) returns and does not retry
+  retry: { maxAttempts: 2, minTimeoutInMs: 60_000 },
+  maxDuration: 3600,
   queue: {
     name: "pipeline",
     concurrencyLimit: 1,

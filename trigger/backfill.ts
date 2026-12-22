@@ -1,10 +1,12 @@
 import { python } from "@trigger.dev/python";
-import { task } from "@trigger.dev/sdk/v3";
+import { task } from "@trigger.dev/sdk";
 import { PARTIAL_EXIT, isPartialExit } from "./common";
 
 export const backfillTask = task({
   id: "backfill",
   machine: "medium-1x",
+  retry: { maxAttempts: 1 },
+  maxDuration: 3600,
   queue: {
     name: "pipeline",
     concurrencyLimit: 1,

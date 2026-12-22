@@ -2,9 +2,11 @@
 
 import http.client
 import io
+import json
 import sys
 import urllib.error
 import zipfile
+from collections.abc import Mapping
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, date, datetime, time, timedelta
 from pathlib import Path
@@ -24,12 +26,22 @@ CANDIDATES_PATH = DERIVED_DIR / "index" / "candidate-days.csv"
 DAILY_DIR = RAW_DIR / "spc" / "daily"
 COLUMNS = ["storm_date", "report_count", "max_size_in", "has_12z", "report_source"]
 FRESH_DAYS = 3  # SPC may still change a day this young, so it never lands in the cache
+RECHECK_DAYS = 7  # a day that SPC never published is asked for again after this many days
+FAILURES_FILE = "ingest-failures.json"  # beside the candidate file: failed ingests per storm date
 FETCH_THREADS = 8
 USECOLS = ["date", "time", "tz", "st", "mag", "f1", "f2", "f3", "f4"]
 CST_TZ = 3  # WCM tz code for CST
 # WCM times are CST (UTC-6); the SPC day starts at 12 UTC; the net shift from local clock is -6 h
 CST_TO_CONVECTIVE = timedelta(hours=6)
 MAX_WCM_UNCOMPRESSED_BYTES = 512 * 1024 * 1024
+
+
+class BadDay(RuntimeError):
+    """One SPC daily CSV that could not be fetched or parsed."""
+
+
+class SkippedDays(RuntimeError):
+    """The ranking is written, without the days whose SPC daily CSV failed."""
 
 
 def _utc_today() -> date:
@@ -166,6 +178,15 @@ def wcm_last_day(path: Path) -> date:
     return _wcm_last_day_from_df(_read_wcm(path, ["date", "time"]))
 
 
+def _known_absent(marker: Path, today: date) -> bool:
+    """True when SPC answered 404 for this day less than RECHECK_DAYS ago."""
+    try:
+        seen = date.fromisoformat(marker.read_text(encoding="utf-8").strip())
+    except (OSError, ValueError):
+        return False
+    return 0 <= (today - seen).days < RECHECK_DAYS
+
+
 def daily_csv(storm_date: date, cache_dir: Path, today: date) -> str | None:
     """SPC daily hail CSV text; None for an HTTP 404. A day older than FRESH_DAYS is cached.
 
@@ -179,16 +200,18 @@ def daily_csv(storm_date: date, cache_dir: Path, today: date) -> str | None:
             return cached
         except (OSError, ValueError):
             print(f"SPC daily CSV cache {cache.name} is invalid, fetched again", file=sys.stderr)
+    if _known_absent(cache.with_suffix(".404"), today):
+        return None
     try:
         text = reports.fetch_hail_csv(storm_date)
         reports.parse(text)
     except urllib.error.HTTPError as exc:
         if exc.code != 404:
-            raise RuntimeError(f"SPC daily CSV for {storm_date} failed: {exc}") from exc
+            raise BadDay(f"SPC daily CSV for {storm_date} failed: {exc}") from exc
         print(f"SPC daily CSV for {storm_date} not found (HTTP 404), skipped", file=sys.stderr)
         return None
     except (OSError, http.client.HTTPException, ValueError) as exc:
-        raise RuntimeError(f"SPC daily CSV for {storm_date} failed: {exc}") from exc
+        raise BadDay(f"SPC daily CSV for {storm_date} failed: {exc}") from exc
     if (today - storm_date).days > FRESH_DAYS:
         try:
             files.write_text_atomic(text, cache)
@@ -213,6 +236,13 @@ def read_facts(path: Path) -> dict[str, dict]:
     }
 
 
+def _daily_or_failure(storm_date: date, cache_dir: Path, today: date) -> str | BadDay | None:
+    try:
+        return daily_csv(storm_date, cache_dir, today)
+    except BadDay as exc:
+        return exc
+
+
 def all_days(
     wcm_path: Path,
     index: pd.DataFrame,
@@ -222,6 +252,8 @@ def all_days(
     """WCM Harris days plus the Harris, TX days of the index after the WCM end from SPC daily CSVs.
 
     Columns: storm_date, report_count, max_size_in, report_source ("wcm" or "spc-daily").
+    A day whose CSV fails is left out and named in `attrs["skipped_days"]`. When every day
+    fails, the first failure is raised.
     """
     # shortcut: the daily fill counts preliminary reports, upgrade when SPC publishes the 2026
     # WCM file; the WCM end is the day of the last row of any county, and d >= wcm_end is
@@ -233,13 +265,26 @@ def all_days(
     wcm_end = _wcm_last_day_from_df(raw_wcm)
     later = sorted({d for d in index["storm_date"] if d >= wcm_end})
     with ThreadPoolExecutor(FETCH_THREADS) as pool:
-        texts = list(pool.map(lambda d: daily_csv(d, resolved_cache_dir, today), later))
+        fetched = list(pool.map(lambda d: _daily_or_failure(d, resolved_cache_dir, today), later))
+    failures = [r for r in fetched if isinstance(r, BadDay)]
+    if failures and len(failures) == len(later):
+        raise failures[0]
+    skipped = [d for d, r in zip(later, fetched, strict=True) if isinstance(r, BadDay)]
+    texts = [None if isinstance(r, BadDay) else r for r in fetched]
+    for failure in failures:
+        print(f"{failure}; the day is left out", file=sys.stderr)
     # one 404 day is a normal skip; a run of them means the URL scheme changed
     after = [t for d, t in zip(later, texts, strict=True) if d > wcm_end]
     if len(after) > 1 and all(text is None for text in after):
         raise RuntimeError(
             f"SPC daily CSV not found for any of the {len(after)} days after the WCM"
         )
+    # only after the check above: a changed URL scheme must not mark every day as absent
+    for day, text in zip(later, texts, strict=True):
+        marker = resolved_cache_dir / f"{day:%y%m%d}.404"
+        old = (today - day).days > FRESH_DAYS
+        if text is None and day not in skipped and old and not _known_absent(marker, today):
+            files.write_text_atomic(today.isoformat(), marker)
     rows = []
     for day, text in zip(later, texts, strict=True):
         harris = reports.harris_reports(day, text=text) if text is not None else None
@@ -247,6 +292,7 @@ def all_days(
             rows.append((day, len(harris), harris["size_in"].max(), "spc-daily"))
     filled = pd.DataFrame(rows, columns=list(wcm.columns))
     if filled.empty:
+        wcm.attrs["skipped_days"] = skipped
         return wcm
     combined = pd.concat([wcm, filled], ignore_index=True)
     # Sort by report_count desc, max_size_in desc, and prefer "wcm" on ties so the winning row's
@@ -257,7 +303,7 @@ def all_days(
         ascending=[True, False, False, True],
         kind="mergesort",
     )
-    return (
+    days = (
         ordered.groupby("storm_date", as_index=False, sort=False)
         .agg(
             report_count=("report_count", "max"),
@@ -266,6 +312,8 @@ def all_days(
         )
         .loc[:, list(wcm.columns)]
     )
+    days.attrs["skipped_days"] = skipped
+    return days
 
 
 def rank(days: pd.DataFrame, index: pd.DataFrame) -> pd.DataFrame:
@@ -279,7 +327,23 @@ def rank(days: pd.DataFrame, index: pd.DataFrame) -> pd.DataFrame:
     return merged.reset_index(drop=True).loc[:, COLUMNS]
 
 
-def missing_days(ranked: pd.DataFrame, swath_dir: Path) -> list[date]:
-    """Storm dates with a 12Z file and no swath file under `swath_dir`, newest first."""
+def read_failures(path: Path) -> dict[str, int]:
+    """Failed ingest runs per storm date; empty when the file is absent or unreadable."""
+    try:
+        doc = json.loads(path.read_text(encoding="utf-8"))
+        return {str(day): int(count) for day, count in doc.items()}
+    except (OSError, ValueError, TypeError, AttributeError):
+        return {}
+
+
+def missing_days(
+    ranked: pd.DataFrame, swath_dir: Path, failures: Mapping[str, int] | None = None
+) -> list[date]:
+    """Storm dates with a 12Z file and no swath file under `swath_dir`, newest first.
+
+    A date with more failed ingests comes after a date with fewer, so no date blocks the others.
+    """
+    failed = failures or {}
     rows = ranked.loc[ranked["has_12z"].astype(bool), "storm_date"]
-    return sorted((d for d in rows if not (swath_dir / swath.file_name(d)).exists()), reverse=True)
+    missing = (d for d in rows if not (swath_dir / swath.file_name(d)).exists())
+    return sorted(missing, key=lambda d: (failed.get(d.isoformat(), 0), -d.toordinal()))

@@ -571,6 +571,17 @@ def merge_runs(old: list[Doc], new: Doc) -> list[Doc]:
     return sorted([new, *kept], key=lambda run: run["run_time"], reverse=True)[:MAX_RUNS]
 
 
+COMMIT_FILE = Path(__file__).with_name("COMMIT")
+
+
+def code_commit() -> str | None:
+    """The commit of a deployed build, from the file that trigger.config.ts writes; else None."""
+    try:
+        return COMMIT_FILE.read_text(encoding="ascii").strip() or None
+    except FileNotFoundError:
+        return None
+
+
 def run_entry(
     storm_dates: list[str],
     file_count: int,
@@ -584,6 +595,9 @@ def run_entry(
         "storm_dates": storm_dates,
         "file_count": file_count,
     }
+    commit = code_commit()
+    if commit is not None:
+        entry["commit"] = commit
     if skipped_layers is not None:
         entry["skipped_layers"] = {kind: int(skipped_layers[kind]) for kind in IMPACT_KEYS}
     return entry
