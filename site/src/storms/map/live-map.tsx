@@ -80,10 +80,10 @@ export function LiveMap({ swath, reports, warnings }: Props) {
           <ErrorState error={mapError} onRetry={retryMap} />
         </div>
       ) : null}
+      <MapNote basemap={!ready || basemap} parts={{ "County lines": metro }} />
       <div class="map-legends">
         <RulerLegend hidden={hidden} onToggle={toggleClass} />
       </div>
-      <MapNote basemap={!ready || basemap} parts={{ "County lines": metro }} />
     </div>
   );
 }

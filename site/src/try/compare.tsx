@@ -247,10 +247,6 @@ export function Compare({ index }: { index: StormsIndex }) {
           />
           {half(a, `right: ${100 - split}%`)}
           {half(b, `left: ${split}%`)}
-          <MapNote
-            basemap
-            parts={{ [offName]: offReports, "County lines": metro }}
-          />
           <span class="compare-label compare-label-a mono">{dateA}</span>
           <span class="compare-label compare-label-b mono">{dateB}</span>
           <div class="compare-line" style={`left: ${split}%`} aria-hidden="true" />
@@ -270,6 +266,7 @@ export function Compare({ index }: { index: StormsIndex }) {
           onInput={(event) => setSplit(Number(event.currentTarget.value))}
         />
       </div>
+      <MapNote basemap parts={{ [offName]: offReports, "County lines": metro }} />
       <div class="compare-legend">
         <RulerLegend hidden={hidden} onToggle={toggleClass} />
       </div>

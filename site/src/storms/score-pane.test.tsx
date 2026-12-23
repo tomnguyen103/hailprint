@@ -238,6 +238,16 @@ describe("ScorePane row PeekDrawer with ContingencyGrid (US-01.1, US-05.1)", () 
     expect(domText(drawers[0]!)).toContain("Report #2");
   });
 
+  it("names one scored report in the singular", async () => {
+    const host = makeFakeElement("div");
+    await act(() =>
+      render(h(ScorePane, { storm, reports: { status: "ready", data: reports } }), host as unknown as HTMLElement),
+    );
+    await act(async () => void (await vi.advanceTimersByTimeAsync(10)));
+
+    expect(domText(host)).toContain("1 scored report \u00b7");
+  });
+
   it("renders the score-pane tables with the table-fit class (G4)", async () => {
     const host = makeFakeElement("div");
     await act(() =>

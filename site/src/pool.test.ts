@@ -193,7 +193,11 @@ describe("pooledReceipt, filterCohort, and sensitivityMatrix", () => {
         package_version: "0.0.9",
       },
     } as unknown as Pairs;
-    const rcpt = pooledReceipt([p1, p2]);
+    const rcpt = pooledReceipt([p1, p2], {
+      confidence: "c",
+      run_time: "2026-10-30T00:00:00Z",
+      package_version: "0.2.0",
+    });
     expect(rcpt?.storm_date).toBe("2021-03-17 to 2024-05-28");
     expect(rcpt?.run_time).toBe("2026-10-25T00:00:00Z, 2026-10-26T00:00:00Z");
     expect(rcpt?.package_version).toBe("0.0.9, 0.1.0");

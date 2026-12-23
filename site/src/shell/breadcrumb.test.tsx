@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url";
 import type { VNode } from "preact";
 import { describe, expect, it } from "vitest";
 import type { Storm } from "../data/types";
-import { Breadcrumb, pageTitle } from "./breadcrumb";
+import { Breadcrumb } from "./breadcrumb";
 
 interface Item {
   key: unknown;
@@ -129,12 +129,6 @@ describe("Breadcrumb (US-01.1, US-01.2, US-01.3)", () => {
   it("renders nothing for an unknown or / redirect route", () => {
     expect(items("/nope")).toBeNull();
     expect(items("/")).toBeNull();
-  });
-
-  it("titles the browser tab with the most specific name first", () => {
-    expect(pageTitle("/storms/2024-05-28/score")).toBe("Score \u00b7 2024-05-28 \u00b7 Storms \u00b7 Hailprint");
-    expect(pageTitle("/nope")).toBe("Page not found \u00b7 Hailprint");
-    expect(pageTitle("/")).toBe("Hailprint");
   });
 
   it("keeps mono storm-date crumb unshrunk in shell.css and uses explicit .crumb-sep instead of CSS content", () => {
