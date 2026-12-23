@@ -1,9 +1,9 @@
 """The live view: the rolling 24 h radar-estimated hail size over the Harris bbox, now.
 
 `build` reads the newest `MESH_Max_1440min_00.50` key (the live window) and the newest
-`MESH_Max_60min_00.50` key (the last hour), and returns the live files as documents.
-`write` validates every document, then writes the layer files and `now.json` last.
-A MESH failure raises before any write, so the old live files stay.
+`MESH_Max_60min_00.50` key (the last hour), and returns the four parts of the live view.
+`bundle` validates every part and joins them into one JSON document.
+A MESH failure raises, so no document exists.
 """
 
 import http.client
@@ -17,11 +17,9 @@ from pathlib import Path
 import geopandas as gpd
 import pandas as pd
 
-from hailprint import county, files, mesh, net, odin, parcels, power, publish, reports, sbw, swath
+from hailprint import county, mesh, net, odin, parcels, power, publish, reports, sbw, swath
 from hailprint.score import REPORT_SOURCE
 
-DIR = "live"
-NOW_FILE = "now.json"
 HOUR_PRODUCT = "MESH_Max_60min_00.50"
 WINDOW = timedelta(hours=24)
 DAYS_BACK = 2  # the UTC day folders that newest_key lists: today and the previous day
@@ -31,13 +29,8 @@ SBW_FILE = "sbw_interval.geojson"
 SHARE_DECIMALS = 4
 # A failed optional source raises one of these; the source gets ok: false and the run goes on.
 SOURCE_ERRORS = (RuntimeError, ValueError, OSError, http.client.HTTPException)
-# The files that now.json names, then now.json, with their schema kinds, in write order.
-KINDS = {
-    publish.SWATH_FILE: "swath",
-    publish.REPORTS_FILE: "reports",
-    publish.WARNINGS_FILE: "warnings",
-    NOW_FILE: "live",
-}
+# The parts of the live document with their schema kinds, in document order.
+KINDS = {"now": "live", "swath": "swath", "reports": "reports", "warnings": "warnings"}
 _STAMP_RE = re.compile(r"_(\d{8}-\d{6})\.grib2\.gz$")
 _TEMP_PATH_RE = re.compile(
     r"(?:/private)?/tmp/[^\s'\"]+"
@@ -254,7 +247,7 @@ def power_now(text: str, run_time: datetime) -> tuple[Doc, datetime]:
 
 
 def build(now: datetime, client, fetchers: Fetchers) -> LiveResult:
-    """The live documents for `now`. A missing or broken 1440-minute file raises RuntimeError.
+    """The live parts for `now`. A missing or broken 1440-minute file raises RuntimeError.
 
     The reports, warnings, and power sources are optional: a failure gives `ok: false`, an
     empty layer or a null `power`, and the other sources stay. The layer receipts carry the
@@ -341,11 +334,6 @@ def build(now: datetime, client, fetchers: Fetchers) -> LiveResult:
         "warnings": {"count": len(ends), "active": sum(1 for end_ in ends if end_ > now)},
         "power": power_block,
         "sources": sources,
-        "files": {
-            "swath": publish.SWATH_FILE,
-            "reports": publish.REPORTS_FILE,
-            "warnings": publish.WARNINGS_FILE,
-        },
         "confidence": swath.CONFIDENCE,
     }
     commit = publish.code_commit()
@@ -354,19 +342,19 @@ def build(now: datetime, client, fetchers: Fetchers) -> LiveResult:
     swath_origin = {"source": mesh.BUCKET, "product": mesh.PRODUCT, "file": name}
     return LiveResult(
         {
-            publish.SWATH_FILE: publish.swath_doc(swaths, rcpt([swath_origin])),
-            publish.REPORTS_FILE: reports_doc,
-            publish.WARNINGS_FILE: warnings_doc,
-            NOW_FILE: now_doc,
+            "now": now_doc,
+            "swath": publish.swath_doc(swaths, rcpt([swath_origin])),
+            "reports": reports_doc,
+            "warnings": warnings_doc,
         }
     )
 
 
-def write(result: LiveResult, out_dir: Path) -> list[Path]:
-    """Validate and serialise every document first, then write them in order, now.json last."""
-    texts = []
+def bundle(result: LiveResult) -> str:
+    """One JSON object of the parts; each part passes its schema and `publish.dumps`."""
+    parts = []
     for name, kind in KINDS.items():
         doc = result.docs[name]
         publish.validate(doc, kind)
-        texts.append((name, publish.dumps(doc, kind)))
-    return [files.write_text_atomic(text, Path(out_dir) / name) for name, text in texts]
+        parts.append(f'"{name}":{publish.dumps(doc, kind)}')
+    return "{" + ",".join(parts) + "}"

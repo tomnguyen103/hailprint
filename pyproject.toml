@@ -6,6 +6,7 @@ requires-python = ">=3.12,<3.13"
 dependencies = [
     "botocore",
     "eccodes",
+    "eccodeslib; sys_platform == 'linux'",
     "xarray",
     "numpy",
     "rasterio",

@@ -5,6 +5,12 @@
   "installCommand": "cd site && npm ci",
   "buildCommand": "cd site && npm run build",
   "outputDirectory": "site/dist",
+  "functions": {
+    "api/live.py": {
+      "maxDuration": 60,
+      "excludeFiles": "{site,tests,docs,data,out,trigger,node_modules,.scratch}/**"
+    }
+  },
   "headers": [
     {
       "source": "/(.*)",

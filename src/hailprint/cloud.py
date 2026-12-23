@@ -32,9 +32,8 @@ ENV_VARS: tuple[str, ...] = (
 STATE_PREFIXES: tuple[str, ...] = ("raw/spc/", "derived/")
 PUBLIC_PREFIXES: tuple[str, ...] = ("",)
 ODIN_PREFIX = "derived/odin/"
-# The live task owns this public prefix; nightly and backfill never read, write, or delete it.
+# The old live job writes this public prefix until the cutover: never read, write, or delete it.
 LIVE_PREFIX = "live/"
-LIVE_INDEX = f"{LIVE_PREFIX}now.json"
 BACKFILL_EAGLEI_YEARS: tuple[int, ...] = (2020, 2021, 2022, 2023, 2024, 2025)
 MAX_BYTES = 64 * 1024 * 1024
 SYNC_THREADS = 8
@@ -42,8 +41,7 @@ _PROJECT_REF_RE = re.compile(r"^[a-z0-9-]+$")
 _PUBLIC_KEY_RE = re.compile(
     r"^(storms\.json|pipeline\.json|storms/\d{4}-\d{2}-\d{2}/"
     r"(swath\.geojson|reports\.geojson|pairs\.json|zip-counts\.json|"
-    r"warnings\.geojson|power\.json|internet\.json)|"
-    r"live/(now\.json|swath\.geojson|reports\.geojson|warnings\.geojson))$"
+    r"warnings\.geojson|power\.json|internet\.json))$"
 )
 
 
@@ -309,16 +307,13 @@ def _collect_local_keys(
 
 
 def _key_rank(key: str, *, public: bool) -> int:
-    if not public or key.startswith("storms/"):
-        return 0
-    return 1 if key.startswith(LIVE_PREFIX) and key != LIVE_INDEX else 2
+    return 0 if not public or key.startswith("storms/") else 1
 
 
 def _order_keys(keys: list[str], *, public: bool) -> list[str]:
     if not public:
         return sorted(keys)
-    # Per-date files under storms/ and the live layers upload before the index files
-    # (storms.json, pipeline.json, live/now.json) that name them
+    # Per-date files under storms/ upload before the index files that name them
     return sorted(keys, key=lambda k: (_key_rank(k, public=True), k))
 
 
@@ -360,7 +355,7 @@ def sync_up(
             raise RuntimeError(f"local file {key} exceeds {MAX_BYTES} bytes")
 
     # Stream SHA-256 first so memory stays O(1) on small-1x workers before worker uploads.
-    tiers: dict[int, list[str]] = {0: [], 1: [], 2: []}
+    tiers: dict[int, list[str]] = {0: [], 1: []}
     for key in local_keys:
         digest = _sha256_file(local_base / key)
         if state.digests.get((bucket, key)) == digest:
@@ -376,7 +371,7 @@ def sync_up(
         client.put_object(Bucket=bucket, Key=key, Body=body, **extra)
         return key, digest
 
-    for rank in (0, 1, 2):
+    for rank in (0, 1):
         tier = tiers[rank]
         if not tier:
             continue
@@ -644,15 +639,6 @@ def run_cloud(
         # only the keys of this run: a stale local ODIN file never overwrites the bucket
         odin_keys = tuple(dict.fromkeys([odin_key, post_key, next_day_key]))
         sync_up(s3, config.state_bucket, odin_keys, data_dir, state)
-        return 0
-
-    if task == "live":
-        # only live/ moves: the storm data and the state bucket stay untouched
-        live_state = sync_down(s3, config.public_bucket, (LIVE_PREFIX,), site_dir, public=True)
-        rc = runner(["live"])
-        if rc != 0:
-            return rc
-        sync_up(s3, config.public_bucket, (LIVE_PREFIX,), site_dir, live_state, public=True)
         return 0
 
     if task == "parcels":

@@ -32,6 +32,10 @@ cycler==0.12.1
     # via matplotlib
 eccodes==2.50.0
     # via hailprint
+eccodeslib==2.50.2.38 ; sys_platform == 'linux'
+    # via hailprint
+eckitlib==2.5.1.38 ; sys_platform == 'linux'
+    # via eccodeslib
 findlibs==0.1.3
     # via eccodes
 fonttools==4.67.0

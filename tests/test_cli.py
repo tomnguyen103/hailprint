@@ -2223,3 +2223,13 @@ def test_write_swaths_passes_explicit_source_and_product_metadata(tmp_path, monk
             "max_mesh_mm": str(MAX_MESH_MM),
         }
     ]
+
+
+@pytest.mark.parametrize("argv", [["live"], ["cloud", "live"]])
+def test_the_live_commands_are_gone(argv, capsys):
+    """US-04.2"""
+    with pytest.raises(SystemExit) as exit_info:
+        cli.build_parser().parse_args(argv)
+
+    assert exit_info.value.code == 2
+    assert "invalid choice: 'live'" in capsys.readouterr().err

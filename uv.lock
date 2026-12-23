@@ -154,6 +154,27 @@ wheels = [
 ]
 
 [[package]]
+name = "eccodeslib"
+version = "2.50.2.38"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "eckitlib", marker = "sys_platform != 'emscripten' and sys_platform != 'win32'" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/af/d4/c58be82662b7051fe7c4e4692f7eec9f71ca7ec086855734fb8471f1d2b7/eccodeslib-2.50.2.38-cp312-cp312-manylinux_2_28_aarch64.whl", hash = "sha256:6c6c979ef02825d40e4f609a042d5172239c65dd07480c0160f7c65e2351ab84", size = 9106009, upload-time = "2026-12-15T09:03:55.049Z" },
+    { url = "https://files.pythonhosted.org/packages/f4/ae/e7827a6d6f0883f19888b94f0b85372a9f4ac44a9c572be37bb05918c5f0/eccodeslib-2.50.2.38-cp312-cp312-manylinux_2_28_x86_64.whl", hash = "sha256:551d21478dfb45fd411b573119d4fdda7046e96abc8bacf7deba1372fc31a93b", size = 9009845, upload-time = "2026-12-15T09:04:20.58Z" },
+]
+
+[[package]]
+name = "eckitlib"
+version = "2.5.1.38"
+source = { registry = "https://pypi.org/simple" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/f9/a9/f849ab1e0cefaa71d459de5541b6483b861a3674102125196c5098364bf0/eckitlib-2.5.1.38-cp312-cp312-manylinux_2_28_aarch64.whl", hash = "sha256:c63546cc4027161508bb3f78cde9f92381152529eb889ef67e006d8841252528", size = 35236807, upload-time = "2026-12-15T09:04:01.566Z" },
+    { url = "https://files.pythonhosted.org/packages/1c/89/2a3e77d7b2f4196841a4950be5bffddf8d4c4a9f1ed7aa95fb3cec6e3eec/eckitlib-2.5.1.38-cp312-cp312-manylinux_2_28_x86_64.whl", hash = "sha256:b7620c301bb9febff5b53edbaf7b90de315be245a631ec49df2832efa5a2fd1f", size = 36698028, upload-time = "2026-12-15T09:04:29.425Z" },
+]
+
+[[package]]
 name = "findlibs"
 version = "0.1.3"
 source = { registry = "https://pypi.org/simple" }
@@ -204,6 +225,7 @@ dependencies = [
     { name = "boto3" },
     { name = "botocore" },
     { name = "eccodes" },
+    { name = "eccodeslib", marker = "sys_platform == 'linux'" },
     { name = "geopandas" },
     { name = "jsonschema" },
     { name = "matplotlib" },
@@ -230,6 +252,7 @@ requires-dist = [
     { name = "boto3" },
     { name = "botocore" },
     { name = "eccodes" },
+    { name = "eccodeslib", marker = "sys_platform == 'linux'" },
     { name = "geopandas" },
     { name = "jsonschema", specifier = ">=4.26.0" },
     { name = "matplotlib" },

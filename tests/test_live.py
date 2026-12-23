@@ -1,4 +1,4 @@
-"""The live view: newest MESH keys, the live swath, the live files, and `hailprint live`."""
+"""The live view: newest MESH keys, the live swath, and the live document."""
 
 import gzip
 import json
@@ -10,8 +10,7 @@ import numpy as np
 import pytest
 from botocore.exceptions import ClientError
 
-from hailprint import __main__ as cli
-from hailprint import county, files, live, mesh, publish, swath
+from hailprint import county, live, mesh, publish, swath
 from tests.conftest import RAW_12Z, RAW_DIR, STORM_DATE, needs_raw_mesh
 
 DAY = "CONUS/MESH_Max_1440min_00.50"
@@ -87,8 +86,8 @@ def mrms(day_peak: float = 30.0, hour_peak: float = 20.0) -> FakeMrms:
     )
 
 
-def read(out: Path, name: str) -> dict:
-    return json.loads((out / name).read_text(encoding="utf-8"))
+def answer(now: datetime, client, fetchers) -> dict:
+    return json.loads(live.bundle(live.build(now, client, fetchers)))
 
 
 SPC_HEADER = "Time,Size,Location,County,State,Lat,Lon,Comments\n"
@@ -103,18 +102,13 @@ QUIET = live.Fetchers(
 )
 
 
-def test_build_writes_four_valid_files(tmp_path):
-    written = live.write(live.build(NOW, mrms(), QUIET), tmp_path)
+def test_bundle_holds_four_valid_parts():
+    doc = answer(NOW, mrms(), QUIET)
 
-    assert [p.name for p in written] == [
-        "swath.geojson",
-        "reports.geojson",
-        "warnings.geojson",
-        "now.json",
-    ]
+    assert list(doc) == ["now", "swath", "reports", "warnings"]
     for name, kind in live.KINDS.items():
-        publish.validate(read(tmp_path, name), kind)
-    now = read(tmp_path, "now.json")
+        publish.validate(doc[name], kind)
+    now = doc["now"]
     assert now["window"] == {"start": "2026-11-02T13:30:00Z", "end": "2026-11-03T13:30:00Z"}
     assert now["run_time"] == "2026-11-03T14:00:00Z"
     assert now["mesh"] == {
@@ -128,33 +122,29 @@ def test_build_writes_four_valid_files(tmp_path):
         "valid_time": "2026-11-03T13:58:00Z",
         "max_mesh_mm": 20.0,
     }
-    assert now["files"] == {
-        "swath": "swath.geojson",
-        "reports": "reports.geojson",
-        "warnings": "warnings.geojson",
-    }
-    swath_doc = read(tmp_path, "swath.geojson")
+    assert "files" not in now
+    swath_doc = doc["swath"]
     # 30 mm reaches the 19.05 and 25.4 mm classes and stays under 31.75 mm: two classes
     assert [f["properties"]["threshold_mm"] for f in swath_doc["features"]] == [19.05, 25.4]
     # the SPC convective day that holds the window end: 2026-11-03 13:30 - 12 h
     assert swath_doc["receipt"]["storm_date"] == "2026-11-03"
 
 
-def test_empty_swath(tmp_path):
-    live.write(live.build(NOW, mrms(day_peak=19.0), QUIET), tmp_path)
+def test_empty_swath():
+    doc = answer(NOW, mrms(day_peak=19.0), QUIET)
 
-    assert read(tmp_path, "swath.geojson")["features"] == []
-    now = read(tmp_path, "now.json")
+    assert doc["swath"]["features"] == []
+    now = doc["now"]
     assert now["mesh"]["class_count"] == 0
     assert now["mesh"]["max_mesh_mm"] == 19.0
 
 
-def test_every_class_nests(tmp_path):
-    live.write(live.build(NOW, mrms(day_peak=70.0), QUIET), tmp_path)
+def test_every_class_nests():
+    doc = answer(NOW, mrms(day_peak=70.0), QUIET)
 
-    features = read(tmp_path, "swath.geojson")["features"]
+    features = doc["swath"]["features"]
     assert [f["properties"]["threshold_mm"] for f in features] == list(swath.SIZE_CLASSES_MM)
-    assert read(tmp_path, "now.json")["mesh"]["class_count"] == 7
+    assert doc["now"]["mesh"]["class_count"] == 7
 
 
 def test_newest_key_previous_day():
@@ -172,19 +162,15 @@ def test_newest_key_previous_day():
     )
 
 
-def test_rerun_identical_layers(tmp_path):
-    same_a = live.build(NOW, mrms(), QUIET)
-    same_b = live.build(NOW, mrms(), QUIET)
-    assert same_a.docs == same_b.docs
+def test_rerun_identical_layers():
+    first, second = answer(NOW, mrms(), QUIET), answer(NOW, mrms(), QUIET)
+    assert first == second
 
-    first, second = tmp_path / "a", tmp_path / "b"
-    live.write(same_a, first)
-    later = datetime(2026, 11, 3, 14, 5, tzinfo=UTC)
-    live.write(live.build(later, mrms(), QUIET), second)
+    second = answer(datetime(2026, 11, 3, 14, 5, tzinfo=UTC), mrms(), QUIET)
 
-    for name in ("swath.geojson", "reports.geojson", "warnings.geojson"):
-        assert (first / name).read_bytes() == (second / name).read_bytes()
-    a, b = read(first, "now.json"), read(second, "now.json")
+    for name in ("swath", "reports", "warnings"):
+        assert first[name] == second[name]
+    a, b = first["now"], second["now"]
     assert a.pop("run_time") == "2026-11-03T14:00:00Z"
     assert b.pop("run_time") == "2026-11-03T14:05:00Z"
     for source in a["sources"]:
@@ -194,53 +180,14 @@ def test_rerun_identical_layers(tmp_path):
     assert a == b
 
 
-def test_mesh_failure_writes_nothing(tmp_path):
-    out = tmp_path / "live"
-    out.mkdir()
-    (out / "now.json").write_text("old", encoding="utf-8")
+def test_mesh_failure_raises():
     empty = FakeMrms({_key(DAY, "20261031-133000"): b""})
     corrupt = mrms()
     corrupt.objects[_key(DAY, "20261103-133000")] = b"not a gzip stream"
 
     for client in (empty, corrupt):
         with pytest.raises(RuntimeError):
-            live.write(live.build(NOW, client, QUIET), out)
-
-    assert [p.name for p in out.iterdir()] == ["now.json"]
-    assert (out / "now.json").read_text(encoding="utf-8") == "old"
-
-
-def test_cli_live_exit_1_on_mesh_failure_keeps_old_files(tmp_path, monkeypatch, capsys):
-    (tmp_path / "live").mkdir()
-    (tmp_path / "live" / "now.json").write_text("old", encoding="utf-8")
-    monkeypatch.setattr(cli, "SITE_DATA_DIR", tmp_path)
-    monkeypatch.setattr(cli, "_utc_now", lambda: NOW)
-    monkeypatch.setattr(live, "Fetchers", lambda: QUIET)
-    monkeypatch.setattr(mesh, "s3_client", lambda: FakeMrms({}))
-
-    assert cli.main(["live"]) == 1
-
-    assert "no MESH_Max_1440min_00.50 key" in capsys.readouterr().err
-    assert (tmp_path / "live" / "now.json").read_text(encoding="utf-8") == "old"
-
-
-def test_cli_live_writes_and_prints_the_window(tmp_path, monkeypatch, capsys):
-    monkeypatch.setattr(cli, "SITE_DATA_DIR", tmp_path)
-    monkeypatch.setattr(cli, "_utc_now", lambda: NOW)
-    monkeypatch.setattr(live, "Fetchers", lambda: QUIET)
-    monkeypatch.setattr(mesh, "s3_client", lambda: mrms())
-
-    assert cli.main(["live"]) == 0
-
-    out = capsys.readouterr().out
-    assert "2026-11-02T13:30:00Z to 2026-11-03T13:30:00Z" in out
-    assert "max 30.0 mm" in out
-    assert sorted(p.name for p in (tmp_path / "live").iterdir()) == [
-        "now.json",
-        "reports.geojson",
-        "swath.geojson",
-        "warnings.geojson",
-    ]
+            live.build(NOW, client, QUIET)
 
 
 def test_valid_time_reads_the_key_stamp():
@@ -320,24 +267,24 @@ def busy(**overrides) -> live.Fetchers:
     return live.Fetchers(**{**fields, **overrides})
 
 
-def test_sources_fill_the_layers(tmp_path):
+def test_sources_fill_the_layers():
     asked = []
 
     def warnings(start, end):
         asked.append((start, end))
         return SBW
 
-    live.write(live.build(NOW, mrms(), busy(warnings=warnings)), tmp_path)
+    doc = answer(NOW, mrms(), busy(warnings=warnings))
 
     for name, kind in live.KINDS.items():
-        publish.validate(read(tmp_path, name), kind)
+        publish.validate(doc[name], kind)
     # IEM gets the window start and the run time
     assert asked == [(START, NOW)]
-    now = read(tmp_path, "now.json")
+    now = doc["now"]
     assert now["reports"] == {"count": 3, "max_size_in": 1.75}
     # eventid 1 ends after the run time; 3 ends before the start, 4 begins after the run time
     assert now["warnings"] == {"count": 2, "active": 1}
-    events = [f["properties"]["eventid"] for f in read(tmp_path, "warnings.geojson")["features"]]
+    events = [f["properties"]["eventid"] for f in doc["warnings"]["features"]]
     assert events == [2, 1]
     # tests/fixtures/odin_grouped.json: 13 + 1 + 1 + 3 + 714 + 1 + 2 customers out
     assert now["power"]["customers_out"] == 735
@@ -358,10 +305,10 @@ def test_sources_fill_the_layers(tmp_path):
     assert odin_row["valid_time"] == "2026-11-03T14:00:00Z"
 
 
-def test_window_closed_interval(tmp_path):
-    live.write(live.build(NOW, mrms(), busy()), tmp_path)
+def test_window_closed_interval():
+    doc = answer(NOW, mrms(), busy())
 
-    features = read(tmp_path, "reports.geojson")["features"]
+    features = doc["reports"]["features"]
     assert [(f["properties"]["time"], f["properties"]["location"]) for f in features] == [
         ("1330", "Houston"),
         ("2200", "Katy"),
@@ -447,12 +394,12 @@ BAD_POINT = warning(9, "SV", "2026-11-03T13:40:00Z", "2026-11-03T14:30:00Z", {"t
         ({"odin": _long}, "odin", "xxx"),
     ],
 )
-def test_optional_source_failure_keeps_others(tmp_path, overrides, failed, text):
-    live.write(live.build(NOW, mrms(), busy(**overrides)), tmp_path)
+def test_optional_source_failure_keeps_others(overrides, failed, text):
+    doc = answer(NOW, mrms(), busy(**overrides))
 
     for name, kind in live.KINDS.items():
-        publish.validate(read(tmp_path, name), kind)
-    now = read(tmp_path, "now.json")
+        publish.validate(doc[name], kind)
+    now = doc["now"]
     rows = {s["source"]: s for s in now["sources"]}
     assert rows[failed]["ok"] is False
     assert text in rows[failed]["message"]
@@ -460,11 +407,11 @@ def test_optional_source_failure_keeps_others(tmp_path, overrides, failed, text)
     assert len(rows[failed]["message"]) <= 200
     assert all(s["ok"] for s in now["sources"] if s["source"] != failed)
     if failed == "spc-daily":
-        assert read(tmp_path, "reports.geojson")["features"] == []
+        assert doc["reports"]["features"] == []
         assert now["reports"] == {"count": 0, "max_size_in": None}
         assert now["warnings"]["count"] == 2
     elif failed == "iem":
-        assert read(tmp_path, "warnings.geojson")["features"] == []
+        assert doc["warnings"]["features"] == []
         assert now["warnings"] == {"count": 0, "active": 0}
         assert now["reports"]["count"] == 3
     else:
@@ -472,7 +419,7 @@ def test_optional_source_failure_keeps_others(tmp_path, overrides, failed, text)
         assert now["reports"]["count"] == 3
 
 
-def test_corrupt_last_hour_and_forbidden_word_redacted(tmp_path):
+def test_corrupt_last_hour_and_forbidden_word_redacted():
     client = mrms()
     client.objects[_key(HOUR, "20261103-135800")] = b"not a gzip stream"
     fetchers = busy(
@@ -480,9 +427,9 @@ def test_corrupt_last_hour_and_forbidden_word_redacted(tmp_path):
             RuntimeError(f"bad /tmp/secret/odin.json with {swath.FORBIDDEN_WORD.upper()} CurrOwner")
         )
     )
-    live.write(live.build(NOW, client, fetchers), tmp_path)
+    doc = answer(NOW, client, fetchers)
 
-    now = read(tmp_path, "now.json")
+    now = doc["now"]
     assert now["last_hour"] is None
     hour_row = next(s for s in now["sources"] if s["product"] == live.HOUR_PRODUCT)
     assert hour_row["ok"] is False
@@ -496,7 +443,7 @@ def test_corrupt_last_hour_and_forbidden_word_redacted(tmp_path):
     assert "[redacted]" in odin_row["message"]
 
 
-def test_convective_boundary_at_exact_12z(tmp_path):
+def test_convective_boundary_at_exact_12z():
     run_time = datetime(2026, 11, 3, 12, 0, tzinfo=UTC)
     start = datetime(2026, 11, 2, 12, 0, tzinfo=UTC)
     client = FakeMrms(
@@ -526,13 +473,13 @@ def test_convective_boundary_at_exact_12z(tmp_path):
     assert live.convective_date_of(run_time).isoformat() == "2026-11-03"
     assert live.storm_date_of(run_time).isoformat() == "2026-11-02"
 
-    live.write(live.build(run_time, client, fetchers), tmp_path)
-    now = read(tmp_path, "now.json")
+    doc = answer(run_time, client, fetchers)
+    now = doc["now"]
     assert now["reports"] == {"count": 2, "max_size_in": 1.5}
     assert now["warnings"] == {"count": 2, "active": 1}
 
 
-def test_last_hour_s3_client_error_marks_source_failed(tmp_path):
+def test_last_hour_s3_client_error_marks_source_failed():
     class FlakyHourMrms(FakeMrms):
         def list_objects_v2(self, *, Bucket, Prefix="", ContinuationToken=None):
             if live.HOUR_PRODUCT in Prefix:
@@ -545,9 +492,9 @@ def test_last_hour_s3_client_error_marks_source_failed(tmp_path):
             )
 
     client = FlakyHourMrms({_key(DAY, "20261103-133000"): grib(field(30.0))})
-    live.write(live.build(NOW, client, QUIET), tmp_path)
+    doc = answer(NOW, client, QUIET)
 
-    now = read(tmp_path, "now.json")
+    now = doc["now"]
     assert now["last_hour"] is None
     hour_row = next(s for s in now["sources"] if s["product"] == live.HOUR_PRODUCT)
     assert hour_row["ok"] is False
@@ -591,24 +538,10 @@ def test_sbw_rounds_end_up_to_the_next_whole_minute_when_subminute(
     ]
 
 
-def test_live_names_the_commit_of_a_deployed_build(tmp_path, monkeypatch):
+def test_live_names_the_commit_of_a_deployed_build(monkeypatch):
     """US-02.1"""
-    (tmp_path / "COMMIT").write_text("7ef0040abcde", encoding="ascii")
-    monkeypatch.setattr(live.publish, "COMMIT_FILE", tmp_path / "COMMIT")
+    monkeypatch.delenv("VERCEL_GIT_COMMIT_SHA", raising=False)
+    assert "commit" not in answer(NOW, mrms(), QUIET)["now"]
 
-    live.write(live.build(NOW, mrms(), QUIET), tmp_path / "live")
-
-    assert json.loads((tmp_path / "live" / "now.json").read_text("utf-8"))["commit"] == (
-        "7ef0040abcde"
-    )
-
-
-def test_a_second_live_run_stops_before_the_download(tmp_path, monkeypatch, capsys):
-    """US-04.2"""
-    monkeypatch.setattr(cli.paths, "DERIVED_DIR", tmp_path)
-    monkeypatch.setattr(cli.live, "build", lambda *args: pytest.fail("must not download"))
-
-    with files.lock(tmp_path / "live.lock"):
-        assert cli.main(["live"]) == 1
-
-    assert "live.lock" in capsys.readouterr().err
+    monkeypatch.setenv("VERCEL_GIT_COMMIT_SHA", "7ef0040abcde0123456789")
+    assert answer(NOW, mrms(), QUIET)["now"]["commit"] == "7ef0040abcde"
