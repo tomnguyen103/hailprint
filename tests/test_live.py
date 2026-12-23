@@ -2,6 +2,7 @@
 
 import gzip
 import json
+import tempfile
 import threading
 import time
 from dataclasses import replace
@@ -563,7 +564,9 @@ class HangingMrms(FakeMrms):
         return super().list_objects_v2(Bucket=Bucket, Prefix=Prefix)
 
 
-def test_hanging_sources_fail_alone_and_share_one_wait(monkeypatch):
+def test_hanging_sources_fail_alone_and_share_one_wait(monkeypatch, tmp_path):
+    # a late answer makes its folder again
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
     release = threading.Event()
 
     def hang(*_window):
@@ -594,7 +597,9 @@ def test_hanging_sources_fail_alone_and_share_one_wait(monkeypatch):
     assert docs["now"]["power"] is None
 
 
-def test_a_hanging_mesh_day_file_ends_the_build(monkeypatch):
+def test_a_hanging_mesh_day_file_ends_the_build(monkeypatch, tmp_path):
+    # a late answer makes its folder again
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
     release = threading.Event()
     monkeypatch.setattr(live, "SOURCE_WAIT_S", 0.2)
     try:

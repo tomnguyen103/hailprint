@@ -1319,9 +1319,7 @@ def test_sync_down_denies_traversal_and_foreign_prefix_keys_before_writes(
     "bad_key",
     ["derived/./odin/a.parquet", "derived//odin/a.parquet", "derived/."],
 )
-def test_sync_down_rejects_dot_and_empty_segments_before_exclude_and_writes(
-    tmp_path: Path, bad_key: str
-):
+def test_sync_down_rejects_dot_and_empty_segments_before_writes(tmp_path: Path, bad_key: str):
     class ListingS3(FakeS3):
         def list_objects_v2(
             self,
