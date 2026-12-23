@@ -155,6 +155,26 @@ describe("LiveViewContent", () => {
     expect(findAll(withoutNewest, (v) => v.type === "a" && typeof v.props["href"] === "string")).toHaveLength(0);
   });
 
+  it.each([
+    ["spc-daily", 2],
+    ["iem", 3],
+  ])("shows a failed %s source as unavailable, never as zero (US-01.5)", (source, index) => {
+    const base = loadFixture("hail");
+    const now = {
+      ...base.now,
+      reports: { count: 0, max_size_in: null },
+      warnings: { ...base.now.warnings, active: 0, count: 0 },
+      sources: base.now.sources.map((s) => (s.source === source ? { ...s, ok: false, message: "HTTP 503" } : s)),
+    };
+    const tree = LiveViewContent({ data: { ...base, now }, now: new Date(base.now.run_time) });
+    const stats = findAll(tree, (v) => v.props["class"] === "live-stat").map(textOf);
+
+    expect(stats[index]).toContain("\u2014");
+    expect(stats[index]).toContain("unavailable");
+    expect(stats[index]).not.toContain("0");
+    expect(stats[5 - index]).toContain("0");
+  });
+
   it("prints no size for a raster that holds no value", () => {
     const data = loadFixture("quiet");
     const now = {

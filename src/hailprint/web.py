@@ -60,8 +60,8 @@ class LiveHandler(_JsonHandler):
                 # can stop with it
                 now = _utc_now()
                 if _last is None or not 0 <= (now - _last[0]).total_seconds() < LIVE_FRESH_S:
-                    result = live.build(now, mesh.s3_client(), live.Fetchers())
-                    _last = (now, live.bundle(result))
+                    docs = live.build(now, mesh.s3_client(), live.Fetchers())
+                    _last = (now, live.bundle(docs))
                 built, body = _last
         except Exception:
             traceback.print_exc()

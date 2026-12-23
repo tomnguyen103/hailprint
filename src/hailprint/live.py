@@ -31,7 +31,8 @@ SBW_FILE = "sbw_interval.geojson"
 SHARE_DECIMALS = 4
 # The function stops at 60 s, and one source with its retries can take 91 s. All reads share this.
 SOURCE_WAIT_S = 25
-# A failed optional source raises one of these; the source gets ok: false and the run goes on.
+# A failed read raises one of these. An optional source then gets ok: false and the build goes on;
+# the 24-hour file ends it.
 SOURCE_ERRORS = (RuntimeError, ValueError, OSError, http.client.HTTPException)
 # The parts of the live document with their schema kinds, in document order.
 KINDS = {"now": "live", "swath": "swath", "reports": "reports", "warnings": "warnings"}
@@ -48,13 +49,6 @@ _REDACTED_RE = re.compile(
 )
 
 Doc = publish.Doc
-
-
-@dataclass(frozen=True)
-class LiveResult:
-    """The four parts of the live document, by part name."""
-
-    docs: dict[str, Doc]
 
 
 def _spc(day: str) -> Callable[[], str]:
@@ -262,8 +256,10 @@ def power_now(text: str, run_time: datetime) -> tuple[Doc, datetime]:
     return {"customers_out": sum(sums.values()), "counties": counties}, slot
 
 
-def build(now: datetime, client, fetchers: Fetchers) -> LiveResult:
-    """The live parts for `now`. A missing or broken 1440-minute file raises RuntimeError.
+def build(now: datetime, client, fetchers: Fetchers) -> dict[str, Doc]:
+    """The live parts for `now`, by part name.
+
+    A missing or broken 1440-minute file raises RuntimeError.
 
     The reports, warnings, and power sources are optional: a failure gives `ok: false`, an
     empty layer or a null `power`, and the other sources stay. The layer receipts carry the
@@ -276,19 +272,19 @@ def build(now: datetime, client, fetchers: Fetchers) -> LiveResult:
         raw_dir = Path(tmp)
         day_file = pool.submit(_newest_file, client, mesh.PRODUCT, now, raw_dir)
         hour_file = pool.submit(_newest_file, client, HOUR_PRODUCT, now, raw_dir)
+        spc_today = pool.submit(fetchers.spc_today)
+        spc_yesterday = pool.submit(fetchers.spc_yesterday)
+        odin_text = pool.submit(fetchers.odin)
         try:
             key, path = _read(day_file, deadline)
             end = valid_time(key)
             start = end - WINDOW
+            warnings_text = pool.submit(fetchers.warnings, start, now)
+            pool.shutdown(wait=False)  # a hanging read ends later on its own
             storm_date = storm_date_of(end)
             swaths, max_mm = build_swath(path, storm_date)
         except SOURCE_ERRORS as exc:
             raise RuntimeError(_clean_message(f"{mesh.PRODUCT}: {exc}")) from exc
-        spc_today = pool.submit(fetchers.spc_today)
-        spc_yesterday = pool.submit(fetchers.spc_yesterday)
-        warnings_text = pool.submit(fetchers.warnings, start, now)
-        odin_text = pool.submit(fetchers.odin)
-        pool.shutdown(wait=False)  # a hanging read ends later on its own
         last_hour, hour_source = _last_hour(hour_file, deadline, now)
     name = key.rsplit("/", 1)[1]
     sources = [_source(mesh.BUCKET, mesh.PRODUCT, True, end, None, fetched_at=now), hour_source]
@@ -366,21 +362,19 @@ def build(now: datetime, client, fetchers: Fetchers) -> LiveResult:
     if commit is not None:
         now_doc["commit"] = commit
     swath_origin = {"source": mesh.BUCKET, "product": mesh.PRODUCT, "file": name}
-    return LiveResult(
-        {
-            "now": now_doc,
-            "swath": publish.swath_doc(swaths, rcpt([swath_origin])),
-            "reports": reports_doc,
-            "warnings": warnings_doc,
-        }
-    )
+    return {
+        "now": now_doc,
+        "swath": publish.swath_doc(swaths, rcpt([swath_origin])),
+        "reports": reports_doc,
+        "warnings": warnings_doc,
+    }
 
 
-def bundle(result: LiveResult) -> str:
+def bundle(docs: dict[str, Doc]) -> str:
     """One JSON object of the parts; each part passes its schema and `publish.dumps`."""
     parts = []
     for name, kind in KINDS.items():
-        doc = result.docs[name]
+        doc = docs[name]
         publish.validate(doc, kind)
         parts.append(f'"{name}":{publish.dumps(doc, kind)}')
     return "{" + ",".join(parts) + "}"

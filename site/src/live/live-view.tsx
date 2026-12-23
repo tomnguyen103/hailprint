@@ -65,7 +65,18 @@ export function LiveViewContent({
         ? `${live.last_hour.max_mesh_mm.toFixed(1)} mm`
         : NO_VALUE;
 
-  const reportsNote = live.reports.max_size_in !== null ? `50 km buffer, max ${formatInches(live.reports.max_size_in)}` : "50 km buffer";
+  // a failed source sends a count of 0
+  const failed = (source: string) => live.sources.some((s) => s.source === source && !s.ok);
+  const reportsValue = failed("spc-daily") ? "\u2014" : formatCount(live.reports.count);
+  const reportsNote = failed("spc-daily")
+    ? "unavailable"
+    : live.reports.max_size_in !== null
+      ? `50 km buffer, max ${formatInches(live.reports.max_size_in)}`
+      : "50 km buffer";
+  const warningsValue = failed("iem")
+    ? "\u2014"
+    : `${formatCount(live.warnings.active)} / ${formatCount(live.warnings.count)}`;
+  const warningsNote = failed("iem") ? "unavailable" : "active / 24 h total";
   const powerValue = live.power === null ? "\u2014" : formatCount(live.power.customers_out);
   const powerNote = live.power === null ? "unavailable" : ODIN_LABEL;
 
@@ -119,15 +130,13 @@ export function LiveViewContent({
         </div>
         <div class="live-stat">
           <span class="section-label">SPC reports</span>
-          <span class="live-stat-value">{formatCount(live.reports.count)}</span>
+          <span class="live-stat-value">{reportsValue}</span>
           <span class="live-stat-note">{reportsNote}</span>
         </div>
         <div class="live-stat">
           <span class="section-label">HGX warnings</span>
-          <span class="live-stat-value">
-            {`${formatCount(live.warnings.active)} / ${formatCount(live.warnings.count)}`}
-          </span>
-          <span class="live-stat-note">active / 24 h total</span>
+          <span class="live-stat-value">{warningsValue}</span>
+          <span class="live-stat-note">{warningsNote}</span>
         </div>
         <div class="live-stat">
           <span class="section-label">Customers out</span>

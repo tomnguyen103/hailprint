@@ -259,6 +259,24 @@ def test_nightly_runs_pipeline_in_order_and_skips_parcels_without_gdb(tmp_path: 
     ]
 
 
+def test_nightly_keeps_network_time_for_publish(tmp_path: Path):
+    """publish reads the SPC file of each new storm date again."""
+    left: dict[str, float] = {}
+    steps = _candidate_cli(tmp_path, failing=set())
+
+    def fake_cli(argv: list[str]) -> int:
+        left[argv[0]] = net._deadline - time.monotonic()
+        return steps(argv)
+
+    with net.time_limit(0):
+        assert cloud.nightly(fake_cli, tmp_path, env={}) == 0
+
+    assert left["internet"] <= 0
+    assert 0 < left["publish"] <= cloud.PUBLISH_NET_S
+    # sync, CPU, and upload need the rest of the 300 s of the function
+    assert cloud.NET_LIMIT_S + cloud.PUBLISH_NET_S <= 220
+
+
 def test_nightly_runs_parcels_when_gdb_present_and_passes_with_internet(tmp_path: Path):
     (tmp_path / "data" / "raw" / "hcad" / "extracted" / "Parcels.gdb").mkdir(parents=True)
     calls: list[list[str]] = []
@@ -878,7 +896,7 @@ def test_nightly_excludes_live_prefix(tmp_path: Path, task: str):
         if argv[0] == "publish":
             assert not (site_dir / "live").exists()  # no live object was downloaded
             (site_dir / "storms.json").write_bytes(b'{"storms":["2024-05-28"]}')
-            # a local live file (a manual run) never uploads from nightly or backfill
+            # a local live file never uploads from nightly or backfill
             _write_live(site_dir, b"local:")
         return 0
 
@@ -1604,7 +1622,7 @@ def test_a_scheduled_run_runs_the_task_inside_the_network_limit(monkeypatch):
 
     assert cloud.run_scheduled("odin", 1) == 0
 
-    assert 0 < left[0] <= 220
+    assert 0 < left[0] <= cloud.NET_LIMIT_S
     assert net._deadline is None
 
 

@@ -577,7 +577,7 @@ def test_hanging_sources_fail_alone_and_share_one_wait(monkeypatch, tmp_path):
     client = HangingMrms(mrms().objects, live.HOUR_PRODUCT, release)
     began = time.monotonic()
     try:
-        docs = live.build(NOW, client, replace(QUIET, warnings=hang, odin=hang)).docs
+        docs = live.build(NOW, client, replace(QUIET, warnings=hang, odin=hang))
         waited = time.monotonic() - began
     finally:
         release.set()
@@ -608,6 +608,28 @@ def test_a_hanging_mesh_day_file_ends_the_build(monkeypatch, tmp_path):
         assert not release.is_set()
     finally:
         release.set()
+
+
+def test_spc_and_odin_do_not_wait_for_the_mesh_day_file(monkeypatch):
+    """A slow day file must not use up the time of a healthy source."""
+    started = threading.Barrier(3, action=lambda: release.set())
+    release = threading.Event()
+    monkeypatch.setattr(live, "SOURCE_WAIT_S", 5)
+
+    def spc():
+        started.wait(5)
+        return SPC_HEADER
+
+    def outages():
+        started.wait(5)
+        return ODIN_GROUPED
+
+    client = HangingMrms(mrms().objects, live.mesh.PRODUCT, release)
+    fetchers = replace(QUIET, spc_today=spc, spc_yesterday=spc, odin=outages)
+
+    docs = live.build(NOW, client, fetchers)
+
+    assert [row for row in docs["now"]["sources"] if not row["ok"]] == []
 
 
 def test_the_two_mesh_files_share_no_folder():

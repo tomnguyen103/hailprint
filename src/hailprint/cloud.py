@@ -38,8 +38,9 @@ ODIN_PREFIX = "derived/odin/"
 BACKFILL_EAGLEI_YEARS: tuple[int, ...] = (2020, 2021, 2022, 2023, 2024, 2025)
 MAX_BYTES = 64 * 1024 * 1024
 RETRY_WAIT_S = 20
-# The function stops at 300 s, and publish and upload need the rest.
-NET_LIMIT_S = 220
+# The function stops at 300 s: the steps, then publish, then CPU time and upload.
+NET_LIMIT_S = 180
+PUBLISH_NET_S = 40
 SYNC_THREADS = 8
 _PROJECT_REF_RE = re.compile(r"^[a-z0-9-]+$")
 _PUBLIC_KEY_RE = re.compile(
@@ -490,7 +491,9 @@ def nightly(
             _log(f"{step} failed; publish goes on")
             step_failed = True
 
-    return _publish(run_cli, env, step_failed)
+    # publish reads the newest SPC files again, also after a hanging source used up the limit
+    with net.time_limit(PUBLISH_NET_S):
+        return _publish(run_cli, env, step_failed)
 
 
 def odin_run(run_cli: Callable[[list[str]], int]) -> int:

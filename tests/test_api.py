@@ -140,6 +140,7 @@ def test_live_optional_source_failure_still_answers_200(live_url, upstream):
 
 
 def test_one_build_serves_a_request_with_and_without_authorization(live_url, upstream):
+    """US-01.4"""
     first = call(live_url)
     second = call(live_url, headers={"Authorization": "x"})
 
@@ -149,6 +150,7 @@ def test_one_build_serves_a_request_with_and_without_authorization(live_url, ups
 
 
 def test_a_kept_answer_gives_the_cdn_the_rest_of_its_10_minutes(live_url, upstream):
+    """US-01.4"""
     _, _, built = call(live_url)
     upstream["now"] = NOW + timedelta(seconds=599)
 
@@ -159,6 +161,7 @@ def test_a_kept_answer_gives_the_cdn_the_rest_of_its_10_minutes(live_url, upstre
 
 
 def test_an_answer_of_600_seconds_is_built_again(live_url, upstream):
+    """US-01.4"""
     call(live_url)
     upstream["now"] = NOW + timedelta(seconds=600)
 
@@ -170,6 +173,7 @@ def test_an_answer_of_600_seconds_is_built_again(live_url, upstream):
 
 
 def test_two_simultaneous_requests_make_one_build(live_url, upstream, monkeypatch):
+    """US-01.4"""
     entered, release = threading.Event(), threading.Event()
     build = live.build
 
@@ -194,6 +198,7 @@ def test_two_simultaneous_requests_make_one_build(live_url, upstream, monkeypatc
 
 
 def test_a_failed_build_after_an_old_answer_stores_nothing(live_url, upstream):
+    """US-01.4"""
     call(live_url)
     kept = web._last
     assert kept is not None

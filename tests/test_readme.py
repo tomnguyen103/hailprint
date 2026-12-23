@@ -144,7 +144,7 @@ def test_the_old_job_platform_stays_only_in_history():
         for name in tracked
         if name
         and name not in history
-        and not name.startswith((*folders, "tests/fixtures/"))
+        and not name.startswith(folders)
         and (paths.ROOT / name).is_file()
         and needle.search((paths.ROOT / name).read_bytes())
     ]
