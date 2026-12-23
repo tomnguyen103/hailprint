@@ -1,11 +1,12 @@
 """HTTP GET with a bounded retry: `get` returns a whole body, `open_stream` a chunked one."""
 
+import contextlib
 import http.client
 import io
 import time
 import urllib.error
 import urllib.request
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from importlib.metadata import version
 from typing import Any
 
@@ -42,8 +43,32 @@ _opener = urllib.request.build_opener(_NoDowngradeRedirectHandler())
 _opener.addheaders = [("User-Agent", USER_AGENT)]
 
 
+_deadline: float | None = None  # monotonic; `time_limit` sets it for every thread
+
+
+@contextlib.contextmanager
+def time_limit(seconds: float) -> Iterator[None]:
+    """No request of the block starts after `seconds`, and no socket wait passes that time.
+
+    The block replaces an outer limit, and its end restores that limit.
+    """
+    # shortcut: the limit bounds each socket wait, not the whole transfer, and it does not
+    # reach boto3; add a check between reads when a slow body or bucket uses up a run
+    global _deadline
+    previous, _deadline = _deadline, time.monotonic() + seconds
+    try:
+        yield
+    finally:
+        _deadline = previous
+
+
 def urlopen(url_or_req: str | urllib.request.Request, *, timeout: float) -> Any:
     """Open `url_or_req` with the module opener unless `urllib.request.urlopen` is patched."""
+    if _deadline is not None:
+        left = _deadline - time.monotonic()
+        if left <= 0:
+            raise RuntimeError("the time limit of the run is used up")
+        timeout = min(timeout, left)
     if urllib.request.urlopen is not _STDLIB_URLOPEN:
         return urllib.request.urlopen(url_or_req, timeout=timeout)  # noqa: S310
     return _opener.open(url_or_req, timeout=timeout)

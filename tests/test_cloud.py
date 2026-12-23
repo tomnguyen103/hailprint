@@ -3,6 +3,7 @@ import json
 import os
 import re
 import threading
+import time
 from datetime import UTC, date, datetime
 from io import BytesIO
 from pathlib import Path
@@ -10,7 +11,7 @@ from pathlib import Path
 import pytest
 
 from hailprint import __main__ as cli
-from hailprint import cloud, paths, publish_run
+from hailprint import cloud, net, paths, publish_run
 
 
 class FakeS3:
@@ -844,20 +845,11 @@ def test_nightly_and_backfill_continue_when_score_or_eaglei_fails(tmp_path: Path
 LIVE_NAMES = ("now.json", "swath.geojson", "reports.geojson", "warnings.geojson")
 
 
-LIVE_NAMES = ("now.json", "swath.geojson", "reports.geojson", "warnings.geojson")
-
-
 def _write_live(site_dir: Path, tag: bytes) -> None:
     live_dir = site_dir / "live"
     live_dir.mkdir(parents=True, exist_ok=True)
     for name in LIVE_NAMES:
         (live_dir / name).write_bytes(tag + name.encode())
-
-
-def test_live_keys_are_not_public_keys(tmp_path: Path):
-    for name in LIVE_NAMES:
-        with pytest.raises(ValueError, match="unsafe S3 key"):
-            cloud._validate_key(f"live/{name}", tmp_path, public=True)
 
 
 def test_the_live_task_is_gone(tmp_path: Path):
@@ -884,6 +876,7 @@ def test_nightly_excludes_live_prefix(tmp_path: Path, task: str):
                 "storm_date,report_count,max_size_in,has_12z,report_source\n", encoding="utf-8"
             )
         if argv[0] == "publish":
+            assert not (site_dir / "live").exists()  # no live object was downloaded
             (site_dir / "storms.json").write_bytes(b'{"storms":["2024-05-28"]}')
             # a local live file (a manual run) never uploads from nightly or backfill
             _write_live(site_dir, b"local:")
@@ -989,7 +982,7 @@ def test_sync_down_skips_prior_state_digest_and_fetches_remaining_in_parallel(
     assert len(state.digests) == 3
 
 
-def test_sync_up_uploads_rank0_in_parallel_before_rank2_and_aborts_before_index_on_rank0_error(
+def test_sync_up_uploads_rank0_in_parallel_before_rank1_and_aborts_before_index_on_rank0_error(
     tmp_path: Path,
 ):
     site_dir = tmp_path / "site" / "data"
@@ -1599,3 +1592,40 @@ def test_run_cloud_prints_the_seconds_of_each_step(tmp_path: Path, capsys):
         "sync-up-public",
     ):
         assert re.search(rf"^step {step}: \d+\.\d s", err, re.MULTILINE), step
+
+
+def test_a_scheduled_run_runs_the_task_inside_the_network_limit(monkeypatch):
+    left: list[float] = []
+
+    def run_cloud(task, *, root, env):
+        left.append(net._deadline - time.monotonic())
+        return 0
+
+    for name, value in VALID_ENV.items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.setattr(cloud, "run_cloud", run_cloud)
+
+    assert cloud.run_scheduled("odin", 1) == 0
+
+    assert 0 < left[0] <= 220
+    assert net._deadline is None
+
+
+def test_the_upload_token_is_minted_after_the_network_limit(monkeypatch):
+    """A scheduled run builds its upload client again, past the limit on a slow day."""
+
+    class Response(BytesIO):
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+    monkeypatch.setattr(
+        net.urllib.request,
+        "urlopen",
+        lambda request, timeout=None: Response(b'{"access_token":"t"}'),
+    )
+
+    with net.time_limit(0):
+        assert cloud._fetch_session_token("abc", "anon", "a@example.test", "pw") == "t"

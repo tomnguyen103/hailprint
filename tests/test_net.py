@@ -318,6 +318,30 @@ def test_requests_send_hailprint_user_agent_unless_caller_provides_one(server):
     assert server.uas == [expected, expected, expected, "custom/1.0"]
 
 
+def test_a_used_up_time_limit_opens_nothing(monkeypatch):
+    calls, sleeps = _script(monkeypatch, b"data")
+
+    with net.time_limit(0), pytest.raises(RuntimeError, match="time limit of the run"):
+        net.get(URL)
+
+    assert (calls, sleeps) == ([], [])
+
+
+def test_the_time_limit_bounds_the_timeout_and_ends_with_its_block(monkeypatch):
+    calls, _ = _script(monkeypatch, b"a", b"b", b"c")
+
+    with net.time_limit(5):
+        net.get(URL, timeout=30)
+    with pytest.raises(KeyError), net.time_limit(0):
+        raise KeyError
+    net.get(URL, timeout=30)
+    with net.time_limit(100):
+        net.get(URL, timeout=7)
+
+    assert 0 < calls[0][1] <= 5
+    assert [timeout for _, timeout in calls[1:]] == [30, 7]
+
+
 def test_net_does_not_install_global_urllib_opener(monkeypatch):
     """Verify reloading hailprint.net never calls urllib.request.install_opener."""
     import importlib

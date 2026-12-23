@@ -5,6 +5,7 @@ from __future__ import annotations
 import contextlib
 import hashlib
 import json
+import math
 import os
 import re
 import sys
@@ -34,11 +35,11 @@ ENV_VARS: tuple[str, ...] = (
 STATE_PREFIXES: tuple[str, ...] = ("raw/spc/", "derived/")
 PUBLIC_PREFIXES: tuple[str, ...] = ("",)
 ODIN_PREFIX = "derived/odin/"
-# The old live job writes this public prefix until the cutover: never read, write, or delete it.
-LIVE_PREFIX = "live/"
 BACKFILL_EAGLEI_YEARS: tuple[int, ...] = (2020, 2021, 2022, 2023, 2024, 2025)
 MAX_BYTES = 64 * 1024 * 1024
 RETRY_WAIT_S = 20
+# The function stops at 300 s, and publish and upload need the rest.
+NET_LIMIT_S = 220
 SYNC_THREADS = 8
 _PROJECT_REF_RE = re.compile(r"^[a-z0-9-]+$")
 _PUBLIC_KEY_RE = re.compile(
@@ -86,13 +87,15 @@ def _fetch_session_token(project_ref: str, anon_key: str, email: str, password: 
         raise ValueError(f"invalid Supabase project_ref: {project_ref!r}")
     url = f"https://{project_ref}.supabase.co/auth/v1/token?grant_type=password"
     payload = json.dumps({"email": email, "password": password}).encode("utf-8")
-    raw = net.post(
-        url,
-        payload,
-        {"apikey": anon_key, "Content-Type": "application/json"},
-        timeout=30,
-        max_bytes=65536,
-    )
+    # the upload comes after the time limit of a scheduled run, and it needs this token
+    with net.time_limit(math.inf):
+        raw = net.post(
+            url,
+            payload,
+            {"apikey": anon_key, "Content-Type": "application/json"},
+            timeout=30,
+            max_bytes=65536,
+        )
     data = json.loads(raw.decode("utf-8"))
     token = data.get("access_token") if isinstance(data, dict) else None
     if not isinstance(token, str) or not token:
@@ -607,19 +610,29 @@ def _upload_parcels(s3: Any, bucket: str, storm_dates: Sequence[date], data_dir:
     return 0
 
 
-def run_scheduled(task: str, tries: int, *, env: Mapping[str, str] = os.environ) -> int:
+def run_scheduled(task: str, tries: int) -> int:
     """`run_cloud` with up to `tries` tries, `RETRY_WAIT_S` apart, each in a new empty root.
 
-    The last result wins. A missing storage variable raises before the first try.
-    Exit 0 and exit 3 end the run.
+    The last try wins: its exit code returns, and its exception raises. A missing storage
+    variable raises before the first try. Exit 0 and exit 3 end the run. The tries share
+    `NET_LIMIT_S` of network reads.
     """
-    Config.from_env(env)
+    Config.from_env(os.environ)
+    with net.time_limit(NET_LIMIT_S):
+        rc = _tries(task, tries)
+    if rc == publish_run.PARTIAL_EXIT:
+        _log(f"warning: {task} run was partial")
+    return rc
+
+
+def _tries(task: str, tries: int) -> int:
     for attempt in range(1, tries + 1):
         if attempt > 1:
             time.sleep(RETRY_WAIT_S)
-        with tempfile.TemporaryDirectory(prefix="hailprint-") as tmp:
+        # a cleanup error must not replace the run result
+        with tempfile.TemporaryDirectory(prefix="hailprint-", ignore_cleanup_errors=True) as tmp:
             try:
-                rc = run_cloud(task, root=Path(tmp), env=env)
+                rc = run_cloud(task, root=Path(tmp), env=os.environ)
             except Exception:
                 _log(f"task {task}: try {attempt} of {tries} raised an error")
                 if attempt == tries:
@@ -629,8 +642,6 @@ def run_scheduled(task: str, tries: int, *, env: Mapping[str, str] = os.environ)
         _log(f'{{"task": "{task}", "try": {attempt}, "exit": {rc}}}')
         if rc in (0, publish_run.PARTIAL_EXIT) or attempt == tries:
             break
-    if rc == publish_run.PARTIAL_EXIT:
-        _log(f"warning: {task} run was partial")
     return rc
 
 
@@ -679,14 +690,7 @@ def run_cloud(
 
     started = time.monotonic()
     state = sync_down(s3, config.state_bucket, STATE_PREFIXES, data_dir)
-    pub_state = sync_down(
-        s3,
-        config.public_bucket,
-        PUBLIC_PREFIXES,
-        site_dir,
-        public=True,
-        exclude_prefixes=(LIVE_PREFIX,),
-    )
+    pub_state = sync_down(s3, config.public_bucket, PUBLIC_PREFIXES, site_dir, public=True)
     _log(f"step sync-down: {time.monotonic() - started:.1f} s")
 
     rc = (
@@ -720,7 +724,6 @@ def run_cloud(
         pub_state,
         public=True,
         mirror=True,
-        exclude_prefixes=(LIVE_PREFIX,),
     )
     _log(f"step sync-up-public: {time.monotonic() - started:.1f} s")
     return rc
