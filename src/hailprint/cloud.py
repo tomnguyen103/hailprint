@@ -588,7 +588,7 @@ def _timed(run_cli: Callable[[list[str]], int]) -> Callable[[list[str]], int]:
 
 
 def _upload_parcels(s3: Any, bucket: str, storm_dates: Sequence[date], data_dir: Path) -> int:
-    """Upload the parcel files of the storm dates to the state bucket, all of them or none.
+    """Upload the parcel files of the storm dates; nothing when one is missing or refused.
 
     The cloud holds no HCAD geodatabase, so the counts of a new storm date come from here.
     The next `nightly` publishes them.
