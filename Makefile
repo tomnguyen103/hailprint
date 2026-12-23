@@ -15,10 +15,7 @@ ingest:
 site:
 	cd site && npm ci && npx playwright install chromium && npm run check && npm run test:e2e
 
-trigger:
-	npm ci && npm run check
-
 nightly:
 	uv run hailprint cloud nightly
 
-.PHONY: setup lint test ingest site trigger nightly
+.PHONY: setup lint test ingest site nightly

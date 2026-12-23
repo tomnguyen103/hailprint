@@ -7,7 +7,7 @@ Every document in the repo, grouped by purpose. The guides in this folder descri
 | Document | Contents |
 |---|---|
 | [getting-started.md](getting-started.md) | Requirements, install, the data sources, the CLI commands, and the checks |
-| [operations.md](operations.md) | The Trigger.dev tasks, the Supabase Storage buckets, and the environment variables |
+| [operations.md](operations.md) | The app functions, the Supabase Storage buckets, and the environment variables |
 | [DECISIONS.md](DECISIONS.md) | The adopted answers and the standing constraints |
 | [../site/README.md](../site/README.md) | The site commands, routes, data path, basemap, Vercel fields, and dev harness |
 | [../GLOSSARY.md](../GLOSSARY.md) | The domain terms used in code, tests, commits, and chat |
@@ -29,7 +29,7 @@ Every document in the repo, grouped by purpose. The guides in this folder descri
 |---|---|
 | [plans/consolidated-roadmap.md](plans/consolidated-roadmap.md) | Every phase with its plan, its pull requests, and its status, plus the open items |
 | [plans/remediation-2026-12-22.md](plans/remediation-2026-12-22.md) | The 2026-12-22 review: what is fixed, what the owner decides, and the plan for the rest |
-| [plans/live-data.md](plans/live-data.md) | Plan for the live data refresh on Trigger.dev and Supabase Storage (shipped) |
+| [plans/live-data.md](plans/live-data.md) | Plan for the live data refresh through Supabase Storage (shipped) |
 | [plans/refactor-review.md](plans/refactor-review.md) | The refactor plan from the 2026-10-28 codebase review |
 | [plans/plan-v6.md](plans/plan-v6.md) | Plan for PRs I to N: warnings, power, and internet layers on one time-slider map (shipped) |
 | [plans/plan-v5.md](plans/plan-v5.md) | Plan for PRs A to H: audit findings, site architecture, viewer actions (shipped) |

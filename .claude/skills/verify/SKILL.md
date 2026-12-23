@@ -9,6 +9,7 @@ description: End-to-end check of the Hailprint site. Start command, seed step, a
 
 - Start command: `cd site && npm run dev` (Vite at http://localhost:5173). `.claude/launch.json` names it `site`.
 - Seed step: the dev server reads `site/data/`. When `site/data/storms.json` is absent, run `uv run hailprint ingest 2024-05-28`, then `uv run hailprint candidates --top 20`, then `uv run hailprint publish`. `candidates` needs `uv run hailprint index` first. See [docs/getting-started.md](../../../docs/getting-started.md).
+- Live endpoint: `uv run python api/live.py` (port 8787). The dev server sends `/api` there.
 - Login step: none. The site has no accounts.
 
 ## Flows
@@ -23,4 +24,7 @@ Each line reads `<scenario> — <route or command> — <expected result>`.
 - Remediation US-07.2 — `/try/point` with no pin — Cypress (77433) is pressed as an example, and `/storms/<date>/map` shows no pin.
 - Remediation US-07.3 — `/pipeline/runs` — each service reads present or missing, and one line shows the last publish age.
 - Remediation US-08.2 — `/storms/2024-05-28/score` at 375 px, open a report — the drawer dims the page, Tab stays inside, and Escape returns the focus.
-- Remediation US-02.1 — `live/now.json` in the public bucket — `commit` names the deployed commit.
+- Remediation US-02.1 — `GET /api/live` — `now.commit` names the deployed commit.
+- In-app API US-01.1 — `GET /api/live` — 200 with `now`, `swath`, `reports`, and `warnings`, and an `s-maxage` of 600.
+- In-app API US-01.3 — `GET /api/live?x=1` — 400 and `no-store`.
+- In-app API US-03.6 — `GET` and `POST /api/odin` on the public site — no run starts.

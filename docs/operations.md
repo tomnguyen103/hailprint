@@ -1,54 +1,65 @@
 # Operations
 
-This guide covers the Trigger.dev tasks, the Supabase Storage buckets, and the environment variables.
+This guide covers the app functions on Vercel, the Supabase Storage buckets, and the environment variables.
 
-## Cloud tasks
+## App functions
 
-`hailprint cloud` (`src/hailprint/cloud.py`) synchronizes state and public files with Supabase Storage over the S3 protocol and runs the CLI steps:
+The Vercel project holds the site and the server code. Each file under `api/` is one function.
 
-- `hailprint cloud nightly` (`trigger/nightly.ts`, cron `30 13 * * *` UTC on `medium-1x`, queue `pipeline` with concurrency 1):
-  1. Downloads `raw/spc/` and `derived/` from `HAILPRINT_STATE_BUCKET` and all published files from `HAILPRINT_PUBLIC_BUCKET`.
-  2. Runs `index` and `candidates --missing --top $MAX_INGEST` (default `5`). A failed `index` or `candidates` step stops the run at once: the task uploads the state files and returns that exit code, and it runs no `publish`. A `candidates` exit 3 is not such a failure: a day whose SPC file failed is left out, and the run goes on.
-  3. Runs `ingest` for each missing candidate day (and `parcels` when `data/raw/hcad/extracted/Parcels.gdb` exists). A failed ingest logs one line and skips to the next date.
-  4. Runs `score`, `warnings --missing`, `power --missing`, and `internet --missing`. A failed score or layer step logs `<step> failed; publish goes on`. A `candidates` exit 3, or a failed ingest, parcels, score, or layer step, makes the task return 3 when `publish` exits 0.
-  5. Runs `publish` (adding `--with-internet` only when `PUBLISH_INTERNET=1`, per `docs/DECISIONS.md` row 14). Per-date files whose content changes only in `receipt.run_time` keep their existing bytes on disk, so unchanged files are not re-uploaded. A `publish` that fails some dates and builds at least one exits 3 (`PartialPublish`); the task still runs step 6 and then returns 3. Any other non-zero `publish` exit wins over a failed step, uploads the state files, and uploads no public file.
-  6. Mints a fresh S3 client, uploads changed state files for every exit code (excluding `derived/odin/`) to `HAILPRINT_STATE_BUCKET`, and then, on exit 0 or 3 only, uploads changed per-date files to `HAILPRINT_PUBLIC_BUCKET` before `storms.json` and `pipeline.json` with `Cache-Control: max-age=60` and deletes stale remote public objects last.
-- `hailprint cloud odin` (`trigger/odin.ts`, cron `0 * * * *` UTC on `small-1x`, queue `odin` with concurrency 1):
-  1. Downloads the ODIN file of today and of the next UTC day (`derived/odin/odin-<YYYY-MM-DD>.parquet`) when they are present. The command takes `odin.lock`, so two runs never write one day file together.
-  2. Runs `odin` to add one snapshot to the file under its 15-minute slot. The cron runs hourly, so the file holds one slot per hour. An ODIN-sourced power file is null at the other three steps of each hour.
-  3. Uploads only the slot, post-slot, and next-day ODIN keys. Because `nightly` never uploads `derived/odin/`, the two schedules never race.
-- `hailprint cloud backfill` (`trigger/backfill.ts`, on-demand task on `medium-1x`, queue `pipeline` with concurrency 1, so it never runs while `nightly` runs):
-  1. Downloads state and public buckets.
-  2. Runs `warnings --missing`, `eaglei` for any of `2020`, `2021`, `2022`, `2023`, `2024`, `2025` not yet in `derived/eaglei/`, `power --missing`, `internet --missing`, and `publish` (adding `--with-internet` only when `PUBLISH_INTERNET=1`). A failed `warnings`, `eaglei`, `power`, or `internet` step logs `<step> failed; publish goes on`. A failed step makes the task return 3 when `publish` exits 0.
-  3. Mints a fresh S3 client and uploads changed state files for every exit code. It uploads changed public files only on `publish` exit 0 or 3.
-- `hailprint cloud live` (`trigger/live.ts`, cron `*/10 * * * *` UTC on `small-2x`, queue `live` with concurrency 1):
-  1. Downloads only the `live/` keys from `HAILPRINT_PUBLIC_BUCKET`. It reads no state file.
-  2. Runs `live`. The command takes `data/derived/live.lock` and writes `site/data/live/swath.geojson`, `reports.geojson`, `warnings.geojson`, and then `now.json`.
-  3. Uploads the changed `live/` keys with `Cache-Control: max-age=60`, and `live/now.json` last. A failed `live` run uploads nothing and returns 1, so the old public files stay and the site marks them stale.
-- The on-demand `hello` task (`trigger/hello.ts`, `small-1x`) checks the Python native extensions (boto3, eccodes, pyogrio, rasterio) and the Supabase S3 environment variables.
-- `nightly` and `backfill` exclude `live/` from the public download, the upload, and the mirror delete. The `live` task never touches `storms/`, `storms.json`, or `pipeline.json`. The tasks never delete or overwrite a key of the other.
-- Outbound HTTP requests in `hailprint.net` send `User-Agent: hailprint/<version> (+https://hailprint.tomnguyen.me)` and retry HTTP 408, 429 (honouring numeric `Retry-After` up to 30 s), and 5xx.
+| Function | Start | Limit | Tries | What it does |
+|---|---|---|---|---|
+| `api/live.py` | `GET /api/live` | 60 s | 1 | Builds the live view. It writes nothing and reads no storage variable. |
+| `api/nightly.py` | Vercel Schedules, `0 14 * * *` UTC | 300 s | 2, 20 seconds apart | Runs `cloud nightly`. |
+| `api/odin.py` | Vercel Schedules, `0 * * * *` UTC | 300 s | 3, 20 seconds apart | Runs `cloud odin`. |
 
-## Deploy
+The free plan starts a scheduled run up to 15 minutes after its time.
 
-A merge to `main` deploys the site on Vercel. It does not deploy the pipeline. The Trigger.dev tasks run the code of the last `trigger.dev deploy`, so deploy after each merge that changes `src/`, `trigger/`, `trigger.config.ts`, `package.json`, `package-lock.json`, `pyproject.toml`, or `requirements.txt`:
+`GET /api/live` answers one JSON object with `now`, `swath`, `reports`, and `warnings`. The `Cache-Control` header tells the CDN to keep a good answer fresh for 10 minutes, and to serve an old one for at most 1 day more. A query string gets 400. A MESH failure gets 502. An SPC, IEM, or ODIN failure gets 200 with `ok: false` on that source.
+
+The two other functions have only the schedule trigger, so they have no public URL. A public request for `/api/nightly` or `/api/odin` gets the site page and starts no run. Each try uses a new empty folder. Exit 0 and exit 3 end the run with status 200, and exit 3 reads `"partial": true`. Status 500 means that the last try failed, or that a storage variable is missing. A missing variable stops the run before the first try, and the log names it. In one process, a second request gets 409 while a run works.
+
+`hailprint cloud` (`src/hailprint/cloud.py`) synchronizes state and public files with Supabase Storage over the S3 protocol and runs the CLI steps.
+
+`cloud nightly`:
+
+1. Downloads `raw/spc/` and `derived/` from `HAILPRINT_STATE_BUCKET` and all published files from `HAILPRINT_PUBLIC_BUCKET`.
+2. Runs `index` and `candidates --missing --top $MAX_INGEST` (default `5`). A failed `index` or `candidates` step stops the run at once: the run uploads the state files and returns that exit code, and it runs no `publish`. A `candidates` exit 3 is not such a failure: a day whose SPC file failed is left out, and the run goes on.
+3. Runs `ingest` for each missing candidate day (and `parcels` when `data/raw/hcad/extracted/Parcels.gdb` exists). A failed ingest logs one line and skips to the next date.
+4. Runs `score`, `warnings --missing`, `power --missing`, and `internet --missing`. A failed score or layer step logs `<step> failed; publish goes on`. A `candidates` exit 3, or a failed ingest, parcels, score, or layer step, makes the run return 3 when `publish` exits 0.
+5. Runs `publish` (adding `--with-internet` only when `PUBLISH_INTERNET=1`, per `docs/DECISIONS.md` row 14). Per-date files whose content changes only in `receipt.run_time` keep their existing bytes on disk, so unchanged files are not re-uploaded. A `publish` that fails some dates and builds at least one exits 3 (`PartialPublish`); the run still runs step 6 and then returns 3. Any other non-zero `publish` exit wins over a failed step, uploads the state files, and uploads no public file.
+6. Mints a fresh S3 client, uploads changed state files for every exit code (excluding `derived/odin/`) to `HAILPRINT_STATE_BUCKET`, and then, on exit 0 or 3 only, uploads changed per-date files to `HAILPRINT_PUBLIC_BUCKET` before `storms.json` and `pipeline.json` with `Cache-Control: max-age=60` and deletes stale remote public objects last.
+
+`cloud odin`:
+
+1. Downloads the ODIN file of today and of the next UTC day (`derived/odin/odin-<YYYY-MM-DD>.parquet`) when they are present.
+2. Runs `odin` to add one snapshot to the file under its 15-minute slot. A second run in the same slot replaces the rows of that slot. The schedule runs hourly, so an ODIN-sourced power file is null at three steps of each hour.
+3. Uploads only the slot, post-slot, and next-day ODIN keys. `nightly` never uploads `derived/odin/`, so the two schedules never race.
+
+`nightly` and `backfill` exclude `live/` from the public download, the upload, and the mirror delete.
+
+Outbound HTTP requests in `hailprint.net` send `User-Agent: hailprint/<version> (+https://hailprint.tomnguyen.me)` and retry HTTP 408, 429 (honouring numeric `Retry-After` up to 30 s), and 5xx.
+
+## By hand
+
+Run these commands on a machine that holds the storage variables.
+
+### Backfill
+
+`backfill` uploads the files of its root folder. Set `HAILPRINT_ROOT` to a new empty folder first, so that no old local file goes up. Nothing locks `backfill` against `nightly`, so do not run it from 14:00 to 14:20 UTC.
 
 ```bash
-npx trigger.dev deploy
+uv run hailprint cloud backfill
 ```
 
-Each run entry of `pipeline.json` and each `live/now.json` holds `commit`, the git commit that the deploy built. A `-dirty` suffix means that one of these paths had uncommitted changes at the deploy. Compare `commit` with `main` to find an old deploy. The live task runs every 10 minutes, so `live/now.json` shows a new deploy first.
+`cloud backfill`:
 
-Merge the site before the deploy, because an older browser guard ignores `commit` but an older pipeline rejects a `pipeline.json` that holds it. To roll back past the commit stamp:
+1. Downloads state and public buckets.
+2. Runs `warnings --missing`, `eaglei` for any of `2020`, `2021`, `2022`, `2023`, `2024`, `2025` not yet in `derived/eaglei/`, `power --missing`, `internet --missing`, and `publish` (adding `--with-internet` only when `PUBLISH_INTERNET=1`). A failed `warnings`, `eaglei`, `power`, or `internet` step logs `<step> failed; publish goes on`. A failed step makes the run return 3 when `publish` exits 0.
+3. Mints a fresh S3 client and uploads changed state files for every exit code. It uploads changed public files only on `publish` exit 0 or 3.
 
-1. Pause the `pipeline` queue in the Trigger.dev dashboard, and wait until no `nightly` or `backfill` run is active. A run that ends later writes the stamp again.
-2. Remove the `commit` keys from the public `pipeline.json`.
-3. Run `npx trigger.dev promote <version>`.
-4. Resume the queue.
+### Parcel counts for a new date
 
-## Parcel counts for a new date
-
-The nightly run cannot count parcels, because the HCAD file stays off the cloud. Run these commands on a machine that holds the HCAD geodatabase and the storage variables:
+The nightly run cannot count parcels, because the HCAD file stays off the cloud. This machine also needs the HCAD geodatabase.
 
 ```bash
 uv run hailprint ingest <storm-date>
@@ -58,23 +69,50 @@ uv run hailprint cloud parcels <storm-date>
 
 The last command uploads the two parcel files of each date to the state bucket. The next nightly run publishes the counts when the cloud already has the swath of that date. If it has none, the counts wait until a nightly run ingests the date.
 
-Use the commit that the cloud runs (`commit` in `live/now.json`), because the counts come from the local swath. The command fails when a symlink in the path keeps a file out of the upload.
+Use the commit that the cloud runs (`commit` in `/api/live`), because the counts come from the local swath. The command fails when a symlink in the path keeps a file out of the upload.
+
+## Deploy
+
+One merge to `main` deploys the site and the functions. There is no second deploy step.
+
+`commit` in `/api/live` (under `now`) names the build of the live function. `commit` in a run entry of `pipeline.json` names the build that published it. A run by hand writes no `commit`.
+
+Vercel Instant Rollback returns the site, the functions, and the schedules of the older deployment. The free plan can roll back only to the previous deployment. After a rollback, a merge to `main` does not go live until you promote a deployment.
+
+A rollback to a deployment from before the app functions removes the two schedules. That older site reads the `live/` files of the public bucket, which only the old jobs write.
+
+## Check a run
+
+```bash
+npx vercel@latest schedules list
+npx vercel@latest schedules invoke odin
+npx vercel@latest logs
+```
+
+`schedules invoke` starts a real run at once. An old Vercel CLI has no `schedules` command, so use `npx vercel@latest`. Do not use `vercel curl` on a protected preview, because it creates a bypass secret on the project.
 
 ## Failed steps
 
 - A malformed SPC daily file leaves its day out of the ranking. `candidates` prints the date and exits 3, and `nightly` still publishes.
 - `nightly` records each date whose ingest failed in `derived/index/ingest-failures.json`. A recorded date ranks after the dates without a failure.
 - A 404 day older than 3 days gets a marker (`raw/spc/daily/<yymmdd>.404`) once a later day has a file. The marker stops the request for 7 days.
-- Each cloud step prints its name, seconds, and exit code to the task log. Read these lines before a change to the run time.
-- The repository sends no alert. Turn on failure alerts for the project in the Trigger.dev dashboard. The site shows a notice when `storms.json` is older than 36 hours.
+- Each cloud step prints its name, seconds, and exit code to the Vercel function log. Read these lines before a change to the run time.
+- Vercel does not repeat a failed schedule run. The next run is at the next scheduled time.
+- The repository sends no alert. The site shows a notice when `storms.json` is older than 36 hours.
 
 ## Limits
 
-- The cloud holds no HCAD geodatabase, so a storm date that `nightly` ingests gets no ZIP counts and no parcel total until the upload above.
+- A scheduled run stops at 300 s. All its tries share that time.
+- The free plan includes 4 CPU hours a month. Over a limit, Vercel can pause the feature for up to 30 days.
+- The Python bundle needs the large functions beta of Vercel.
+- `uv.lock` comes from a Windows machine, so `pyproject.toml` names `eccodeslib` for Linux. Without it, the function finds no ecCodes library.
+- The cloud holds no HCAD geodatabase, so a storm date that `nightly` ingests gets no ZIP counts and no parcel total until the parcel upload above.
 
 ## Environment variables
 
-Configure these variables in the Trigger.dev environment. Never commit a value to the repository. The deploy copies no variable from the local machine, so the Trigger.dev dashboard is the one place that holds the values.
+The variables live in the Vercel project. Never commit a value to the repository. A change takes effect at the next deployment.
+
+Only the owner can enter `SUPABASE_S3_ACCESS_KEY_ID`, `SUPABASE_S3_SECRET_ACCESS_KEY`, and `SUPABASE_S3_REGION`. The two keys are secrets.
 
 - `SUPABASE_S3_ENDPOINT`: Supabase Storage S3 endpoint URL.
 - `SUPABASE_S3_REGION`: Supabase region string.
@@ -86,4 +124,15 @@ Configure these variables in the Trigger.dev environment. Never commit a value t
 > ⚠️ UNVERIFIED: the deployed bucket names are `hailprint-state` and `hailprint-public`. The code reads both names from the environment and holds no default; only `tests/test_cloud.py` uses these names.
 - `MAX_INGEST`: maximum missing candidate days per nightly run (default `5`).
 - `PUBLISH_INTERNET`: set to `1` to pass `--with-internet` during publish.
-- `HAILPRINT_ROOT`: optional working directory override for `data/`, `out/`, and `site/data/`.
+- `VERCEL_SUPPORT_LARGE_FUNCTIONS`: set to `1`. The build needs it.
+- `HAILPRINT_ROOT`: optional working directory override for `data/`, `out/`, and `site/data/` on a local machine. A scheduled run ignores it.
+
+First setup, in this order:
+
+1. Set the variables in the Vercel project.
+2. Merge to `main`.
+3. Run `schedules invoke odin`, then `schedules invoke nightly`, and read the logs.
+
+## Change from Trigger.dev
+
+The old Trigger.dev jobs of version `20261223.1` run until one ODIN run and one nightly run pass on Vercel. Then the owner deletes the Trigger.dev project. A later change removes the `live/` objects of the public bucket and `LIVE_PREFIX` in `cloud.py`.

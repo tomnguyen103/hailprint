@@ -34,10 +34,8 @@ uv run hailprint cloud nightly              # syncs Supabase S3 state/public dow
 uv run hailprint cloud odin                 # syncs today's ODIN day file down, runs `odin`, syncs that file up
 uv run hailprint cloud backfill             # syncs state/public down, runs warnings/eaglei/power/internet/publish, syncs state up on every exit and public up on publish exit 0 or 3
 uv run hailprint cloud parcels 2024-05-28    # uploads the parcel files of the dates to the state bucket; needs `parcels` for each date
-uv run hailprint live                       # live files under site/data/live/ (rolling 24 h MESH, SPC, HGX warnings, ODIN), now.json last
-uv run hailprint cloud live                 # syncs public live/ down, runs `live`, syncs changed live/ keys up with now.json last
+uv run python api/live.py                   # serves GET /api/live on port 8787; the Vite dev server sends /api there
 make site                                   # cd site && npm ci && npx playwright install chromium && npm run check && npm run test:e2e
-make trigger                                # npm ci && npm run check at the repo root: type check of trigger/ and trigger.config.ts
 cd site && npm run dev                      # Vite dev server at http://localhost:5173
 cd site && npm run check                    # tsc --noEmit && tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.e2e.json && vitest run && vite build
 cd site && npm run test:e2e                 # Playwright (Chromium) against a Vite dev server on port 4174 with the fixture under site/e2e/fixtures/; run `npx playwright install chromium` once first
@@ -73,7 +71,7 @@ sbw.py        IEM storm-based warnings (WFO HGX; SV, TO, FF; significance W) for
 power.py      EAGLE-I year stream (fetch_year, read_eaglei) -> metro rows at data/derived/eaglei/eaglei-<year>.parquet; build() reads those years for a storm date, else the ODIN day files ->
               derive() or derive_odin() -> customers out per metro county and 15-minute step (null where no source row, never 0) at data/derived/power/power-<date>.parquet;
               one file never mixes the two sources; MCC (2022 customers per county) is a constant; share_out() and share_bin() give the share out and its colour bin
-odin.py       one ODIN snapshot (fetch, snapshot) summed per county and utility -> merge() into the UTC day file data/derived/odin/odin-<YYYY-MM-DD>.parquet, keyed by the 15-minute slot (slot_of); `trigger/odin.ts` runs hourly, so an ODIN-sourced power file holds a value at one step in four;
+odin.py       one ODIN snapshot (fetch, snapshot) summed per county and utility -> merge() into the UTC day file data/derived/odin/odin-<YYYY-MM-DD>.parquet, keyed by the 15-minute slot (slot_of); `api/odin.py` runs hourly, so an ODIN-sourced power file holds a value at one step in four;
               a failed fetch writes nothing; ODIN holds CenterPoint customers only in the metro
 internet.py   IODA county signal (ping-slash24, one 10-minute point series per county) for the impact window (impact.py owns the window and the step grid) plus the 7 days before -> build() -> derive(): step value = median of the points in the step,
               baseline = median of the 7 days before the window (null under 504 of 1008 points), ratio = value / baseline, drop = 1 - ratio floored at 0 -> data/derived/internet/internet-<date>.parquet;
@@ -91,15 +89,17 @@ publish.py    swaths + nearby_reports + ZIP counts -> validated JSON with a rece
               also pipeline.json (runs newest first, cap 50, merged by run_time; archive summary per year or null; one sources row per source and product)
 publish_run.py run(selected, dirs, with_internet=, now=) is the publish run: the files per storm date, then storms.json, then pipeline.json; per-date files whose content changes only in receipt.run_time keep their existing bytes; a partial run raises PartialPublish (CLI exit 3); Dirs holds the parcels, warnings, power, internet, and site directories;
                archive_summary, pipeline_doc, impact_layer, stale_files, and remove_stale sit beside it; the caller holds the publish lock
-cloud.py      Supabase S3 synchronization (sync_down, sync_up with SHA-256 digest tracking, index-last public upload ordering, and mirror deletion) and cloud runners (nightly, odin_run, backfill, run_cloud);
-              the `live` task syncs only LIVE_PREFIX (`live/`), and nightly and backfill exclude it from sync_down, sync_up, and the mirror delete; nightly and backfill return 3 when a step fails before a clean publish, mint a fresh S3 client before upload, sync state up on every exit code, and sync public up on publish exit 0 or 3; odin uploads only its own day keys
+cloud.py      Supabase S3 synchronization (sync_down, sync_up with SHA-256 digest tracking, index-last public upload ordering, and mirror deletion) and cloud runners (nightly, odin_run, backfill, run_cloud, run_scheduled);
+              run_scheduled runs one task with its tries, each in a new temporary root; nightly and backfill exclude LIVE_PREFIX (`live/`) from sync_down, sync_up, and the mirror delete; nightly and backfill return 3 when a step fails before a clean publish, mint a fresh S3 client before upload, sync state up on every exit code, and sync public up on publish exit 0 or 3; odin uploads only its own day keys
 live.py       the live view: newest_key (today or the previous UTC day folder) -> the newest MESH_Max_1440min_00.50 key (the live window [T-24 h, T]) and MESH_Max_60min_00.50 key ->
               build_swath (mesh.decode + swath.build_swaths); window_reports, window_warnings, power_now fill the optional layers (ok: false on a failure);
-              write validates every file, then writes swath.geojson, reports.geojson, warnings.geojson, and now.json last (schema live.schema.json); a MESH failure writes nothing
+              bundle validates every part (`now` follows live.schema.json) and joins them into one JSON document; a MESH failure raises, so no document exists
+web.py        the HTTP handlers of the files under api/: LiveHandler (GET /api/live, 502 on a failed build, no query string) and TaskHandler (POST from the schedule trigger only, one run per process);
+              api/live.py, api/nightly.py, and api/odin.py are thin files that set the handler class, because Vercel finds a function by its file
 county.py     committed GeoJSON (package data): outline() and bbox() for Harris County; metro() and metro_bbox() for the 8 metro counties (the impact layers only)
 files.py      write_atomic() and write_text_atomic(): <name>.<pid>.tmp sibling then rename; owns SOURCE/PRODUCT/CONFIDENCE; stamps them as metadata;
               lock(path): one publish run at a time, pid in site/data/publish.lock; the holder refreshes the lock mtime with a heartbeat every HEARTBEAT_S and removes only a lock that holds its own pid;
-              a lock is evicted on a dead PID or when no run refreshes it for STALE_LOCK_S, otherwise the run stops with exit 1; a hung live run keeps the lock until it exits
+              a lock is evicted on a dead PID or when no run refreshes it for STALE_LOCK_S, otherwise the run stops with exit 1; a hung run keeps the lock until it exits
 paths.py      resolve_root() reads HAILPRINT_ROOT when set, else the repo root; ROOT, RAW_DIR, DERIVED_DIR, OUT_DIR, SITE_DATA_DIR hang from it
 net.py        get(url, timeout): urllib GET, 3 tries, backoff 0.5 s then 1 s; retries 408, 429 (honouring numeric Retry-After up to 30 s), and 5xx; closes retried error bodies; sends User-Agent `hailprint/<version> (+https://hailprint.tomnguyen.me)`
 __main__.py   argparse wiring, one function per command (every command body stays here; `cloud` calls `cloud.run_cloud`), printing, and the fixed paths under data/, out/, and site/data/; the `--missing` rules, the run loop, and the publish run sit in `runs` and `publish_run`;
@@ -108,7 +108,7 @@ __main__.py   argparse wiring, one function per command (every command body stay
 
 `site/` is the static site (Preact 10, Vite 8, TypeScript strict, MapLibre GL 6). Routes:
 `/live`, `/storms/<date>/map|parcels|score|data` and `/storms/<date>/map/<step>`, `/scorecard/<table|grid|curve>`, `/try/<tune|point|compare|run>`, `/method/<data|storm-date|size-classes|scoring|limits|impacts>`, `/pipeline/<runs|archive|sources>`; `/` redirects
-to `/live`. It reads `live/now.json` on `/live` and `storms.json` first from `VITE_DATA_BASE` (defaulting to `/data/` in local dev) and re-fetches `storms.json` on tab focus and hourly while visible, then reads the four per-date files, then `warnings.geojson`, `power.json`, and `internet.json` when the date has them,
+to `/live`. It reads `/api/live` on `/live`. It reads `storms.json` first from `VITE_DATA_BASE` (defaulting to `/data/` in local dev) and re-fetches `storms.json` on tab focus and hourly while visible, then reads the four per-date files, then `warnings.geojson`, `power.json`, and `internet.json` when the date has them,
 each through a guard in `site/src/data/guard.ts`, and re-scores `pairs.json` in `site/src/rescore.ts` with the
 same radius rule as `publish.rescore`. Every MapLibre import lives under `site/src/storms/map/`.
 `site/README.md` holds the commands, the data path, the basemap step, and the Vercel fields.
@@ -120,7 +120,7 @@ In `site/src/impact/`, `fill-spec.ts` holds `FillSpec` and `binOf`, the one fill
 `site/src/data/constants.ts` holds the constants and date helper of the data layer (`METRO_FIPS`, `HARRIS_FIPS`, `METRO_COUNTIES`, `DATE`, `isValidCalendarDate`, `STEP_MINUTES`, `STEPS`). `site/src/data/` imports nothing above itself.
 `site/src/geometry.ts` holds `containsPoint`, the point-in-polygon test, with no MapLibre import.
 The warnings layer sits under `site/src/storms/map/`, and the layers control sits in `site/src/storms/layers-control.tsx`.
-The browser reads `site/data/live/now.json` on `/live` and never fetches NWS, ODIN, or IODA origins directly (`vercel.json` CSP `connect-src` restricts to `'self'`, Supabase, and Protomaps).
+The browser reads `/api/live` on `/live` and never fetches NWS, ODIN, or IODA origins directly (`vercel.json` CSP `connect-src` restricts to `'self'`, Supabase, and Protomaps).
 `design.md` at the repo root is the locked design system: the tokens, the archetype of each area, and the layout rules.
 Read it before a UI change.
 
@@ -171,7 +171,7 @@ Conventions that span modules:
   `docs/DECISIONS.md`.
 - Harris County only, HCAD footprints only (v1 scope, `docs/DECISIONS.md`). The scorer reads
   SPC reports within the 50 km buffer, so it sees reports from outside the county.
-- GitHub Actions stay disabled on this repo. Scheduling runs on Trigger.dev (`docs/DECISIONS.md` row 18).
+- GitHub Actions stay disabled on this repo. Scheduling runs on Vercel Schedules (`docs/DECISIONS.md` row 21).
 
 ## Documents
 

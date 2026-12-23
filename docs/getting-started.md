@@ -44,11 +44,10 @@ uv run hailprint power --missing            # customers out per metro county and
 uv run hailprint odin                       # one ODIN snapshot into the UTC day file
 uv run hailprint internet 2024-05-17        # IODA county reachability for one or more storm dates from 2022-03 to 2024-05; `--missing` fills the gaps
 uv run hailprint publish                    # needs `ingest` and `candidates`; writes site/data/ (ZIP counts only where `parcels` ran); `--with-internet` adds internet.json
-uv run hailprint live                       # live files under site/data/live/ (24 h MESH, SPC, HGX warnings, ODIN), now.json last
+uv run python api/live.py                   # serves GET /api/live on port 8787; the Vite dev server sends /api there
 uv run hailprint cloud nightly              # syncs Supabase S3 state/public down, runs nightly pipeline, syncs state up on every exit and public up on publish exit 0 or 3
 uv run hailprint cloud odin                 # syncs today's ODIN day file down, runs `odin`, syncs that file up
 uv run hailprint cloud backfill             # syncs state/public down, runs warnings/eaglei/power/internet/publish, syncs state up on every exit and public up on publish exit 0 or 3
-uv run hailprint cloud live                 # syncs public live/ down, runs `live`, syncs changed live/ keys up with now.json last
 ```
 
 A first run for one storm date:
@@ -66,7 +65,6 @@ A first run for one storm date:
 make lint                                   # ruff check . && ruff format --check . && pyright
 make test                                   # uv run pytest -q
 make site                                   # cd site && npm ci && npx playwright install chromium && npm run check && npm run test:e2e
-make trigger                                # npm ci && npm run check: type check of trigger/ and trigger.config.ts
 ```
 
 `npm run check` in `site/` runs the three type checks (`src`, the Vite config, and `e2e`), the Vitest suite, and the production build. `npm run test:e2e` runs the Playwright browser tests in `site/e2e/` in Chromium. Playwright starts a Vite dev server on port 4174 with `VITE_DATA_BASE=/data/`, and the test serves the fixture files under `site/e2e/fixtures/`. Run `npx playwright install chromium` once before the first run. `npm run test:e2e:prod` runs the same tests against the production build.
@@ -85,6 +83,6 @@ The wall-clock benchmark in `tests/test_parcels.py` runs only with `HAILPRINT_RU
 
 ## Next
 
-- [operations.md](operations.md) covers Trigger.dev schedules, Supabase Storage buckets, and environment variables.
+- [operations.md](operations.md) covers the app functions, Supabase Storage buckets, and environment variables.
 - [site/README.md](../site/README.md) covers the site routes, the basemap, and the dev harness.
 - [GLOSSARY.md](../GLOSSARY.md) defines the domain terms.

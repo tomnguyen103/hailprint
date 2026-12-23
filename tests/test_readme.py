@@ -2,6 +2,7 @@
 
 import json
 import re
+import subprocess
 
 from hailprint import mesh, paths
 from hailprint.__main__ import build_parser
@@ -107,8 +108,8 @@ def test_getting_started_names_every_cli_command_and_stays_clean():
 
 
 def test_docs_and_cleanup_contracts_match_shipped_code():
-    assert "live/now.json" in SITE_README
-    assert "hailprint live" in SITE_README
+    assert "/api/live" in SITE_README
+    assert "uv run python api/live.py" in SITE_README
     assert "site/src/storms/layers-control.tsx" in CLAUDE_MD
     assert "live-check" not in GLOSSARY
     assert "Live status check" not in GLOSSARY
@@ -127,3 +128,24 @@ def test_basemap_pmtiles_exists_and_has_valid_magic_header():
     site_readme = (paths.ROOT / "site" / "README.md").read_text(encoding="utf-8")
     assert "!site/public/basemap.pmtiles" in site_readme
     assert "The file is gitignored." not in site_readme
+
+
+def test_the_old_job_platform_stays_only_in_history():
+    """US-04.1"""
+    # docs/operations.md holds the cutover steps, which must name the old platform
+    history = ("docs/DECISIONS.md", "docs/operations.md")
+    folders = ("docs/plans/", "docs/reports/", "docs/audits/")
+    tracked = subprocess.run(
+        ["git", "ls-files", "-z"], cwd=paths.ROOT, check=True, capture_output=True, text=True
+    ).stdout.split("\0")
+    needle = re.compile(rb"trigger\.dev", re.IGNORECASE)
+    found = [
+        name
+        for name in tracked
+        if name
+        and name not in history
+        and not name.startswith((*folders, "tests/fixtures/"))
+        and (paths.ROOT / name).is_file()
+        and needle.search((paths.ROOT / name).read_bytes())
+    ]
+    assert found == []

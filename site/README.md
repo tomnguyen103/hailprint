@@ -1,6 +1,6 @@
 # Hailprint site
 
-Static Preact site that reads the published files from `VITE_DATA_BASE` (or `/data/` in local dev). No server.
+Static Preact site that reads the published files from `VITE_DATA_BASE` (or `/data/` in local dev). `/live` reads `/api/live`, a function of the same Vercel project.
 
 ## Commands
 
@@ -24,12 +24,12 @@ page, and `/pipeline` opens Runs.
 
 ## Data
 
-The site reads published JSON from `DATA_BASE` (`import.meta.env.VITE_DATA_BASE ?? "/data/"` in `src/data/fetch.ts`). In production, `VITE_DATA_BASE` points to the public Supabase Storage bucket (`hailprint-public`), so a data refresh from Trigger.dev needs no site deploy.
+The site reads published JSON from `DATA_BASE` (`import.meta.env.VITE_DATA_BASE ?? "/data/"` in `src/data/fetch.ts`). In production, `VITE_DATA_BASE` points to the public Supabase Storage bucket (`hailprint-public`), so a data refresh needs no site deploy.
 In local development, `uv run hailprint publish` at the repo root writes `site/data/storms.json` and one folder per
 storm date under `site/data/storms/<date>/`, served at `/data/`.
 If `storms.json` is missing, `fetchJson` returns an HTTP 404 error and the storm routes render an error state; when `storms.json` is valid and contains no storms, the site shows "No storm dates in catalog."
 The same command writes `site/data/pipeline.json`: the run log, the archive coverage, and the source list for `/pipeline`.
-`uv run hailprint live` writes `site/data/live/now.json`, `swath.geojson`, `reports.geojson`, and `warnings.geojson` for `/live`; the browser never calls NWS, ODIN, or IODA directly.
+`/live` reads one document from `/api/live`; the browser never calls NWS, ODIN, or IODA directly. For local work, run `uv run python api/live.py` at the repo root. It serves the endpoint on port 8787, and the Vite dev server sends `/api` there.
 A storm date folder also holds `warnings.geojson` where `hailprint warnings` ran, `power.json` where `hailprint power` ran, and `internet.json` where `hailprint internet` ran and `publish` used `--with-internet`.
 `uv run python site/scripts/pool_golden.py` writes `site/data/pooled-golden.json`, the pooled table at
 every whole radius; `src/pool.test.ts` checks the browser pool against it and skips without the file.
@@ -46,6 +46,7 @@ Rerun `site/scripts/basemap.sh` after a change to the metro bbox, and on a new h
 
 The root `vercel.json` sets the fields: install `cd site && npm ci`, build
 `cd site && npm run build`, output `site/dist`, a `Content-Security-Policy` (`script-src 'self' blob:` with blocking `/theme-init.js` replacing inline boot JS; `connect-src` allows `'self'`, the one Supabase project host, and `https://protomaps.github.io`), and a rewrite of every path without a dot to `/index.html`. Because published data lives in the public Supabase Storage bucket (`VITE_DATA_BASE`), the Vercel build holds code only and git deployments are enabled for `main` (`git.deploymentEnabled.main: true` in `vercel.json`).
+The same file sets the limit and the trigger of each function under `api/`, and the two schedules.
 Cloud schedules and bucket setup live in [docs/operations.md](../docs/operations.md).
 
 ## Dev harness

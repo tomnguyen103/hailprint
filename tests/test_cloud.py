@@ -2,8 +2,6 @@ import hashlib
 import json
 import os
 import re
-import shutil
-import subprocess
 import threading
 from datetime import UTC, date, datetime
 from io import BytesIO
@@ -443,48 +441,7 @@ def test_cli_cloud_subcommand_routes_to_run_cloud(monkeypatch):
     assert recorded == ["nightly", "odin", "backfill"]
 
 
-def test_requirements_txt_matches_uv_export():
-    req_path = paths.ROOT / "requirements.txt"
-    assert req_path.is_file()
-    proc = subprocess.run(
-        ["uv", "export", "--no-dev", "--no-hashes"],
-        cwd=paths.ROOT,
-        check=True,
-        capture_output=True,
-        text=True,
-    )
-    assert req_path.read_text(encoding="utf-8") == proc.stdout
-
-
-def test_trigger_project_files_and_schedules_exist():
-    cfg = (paths.ROOT / "trigger.config.ts").read_text(encoding="utf-8")
-    assert 'requirementsFile: "./requirements.txt"' in cfg
-    assert 'dirs: ["./trigger"]' in cfg
-    assert "maxDuration: 3600" in cfg
-
-    nightly_ts = (paths.ROOT / "trigger" / "nightly.ts").read_text(encoding="utf-8")
-    assert 'id: "nightly"' in nightly_ts
-    assert "30 13 * * *" in nightly_ts
-    assert "medium-1x" in nightly_ts
-    assert "concurrencyLimit: 1" in nightly_ts
-    assert '"cloud", "nightly"' in nightly_ts
-
-    odin_ts = (paths.ROOT / "trigger" / "odin.ts").read_text(encoding="utf-8")
-    assert 'id: "odin"' in odin_ts
-    assert "0 * * * *" in odin_ts
-    assert "small-1x" in odin_ts
-    assert "concurrencyLimit: 1" in odin_ts
-    assert '"cloud", "odin"' in odin_ts
-
-    backfill_ts = (paths.ROOT / "trigger" / "backfill.ts").read_text(encoding="utf-8")
-    assert 'id: "backfill"' in backfill_ts
-    assert "medium-1x" in backfill_ts
-    assert "concurrencyLimit: 1" in backfill_ts
-    assert '"cloud", "backfill"' in backfill_ts
-
-    hello_ts = (paths.ROOT / "trigger" / "hello.ts").read_text(encoding="utf-8")
-    assert 'id: "hello"' in hello_ts
-
+def test_the_local_cron_scripts_are_gone():
     for removed in (
         paths.ROOT / "scripts" / "nightly.sh",
         paths.ROOT / "scripts" / "deploy.sh",
@@ -809,18 +766,6 @@ def test_nightly_calls_candidates_missing_days_directly_when_candidate_csv_exist
     assert ["ingest", "2025-05-01"] in calls
 
 
-def test_trigger_tasks_share_pipeline_queue_and_pin_uv():
-    cfg = (paths.ROOT / "trigger.config.ts").read_text(encoding="utf-8")
-    assert "ghcr.io/astral-sh/uv:0.7.2" in cfg
-    assert "ghcr.io/astral-sh/uv:latest" not in cfg
-    assert "cp -a /opt/python/cpython-*/* /usr/local/" in cfg
-
-    nightly_ts = (paths.ROOT / "trigger" / "nightly.ts").read_text(encoding="utf-8")
-    backfill_ts = (paths.ROOT / "trigger" / "backfill.ts").read_text(encoding="utf-8")
-    assert 'name: "pipeline"' in nightly_ts
-    assert 'name: "pipeline"' in backfill_ts
-
-
 def test_sync_up_public_skips_disallowed_keys(tmp_path: Path):
     s3 = FakeS3()
     site_dir = tmp_path / "site" / "data"
@@ -1042,47 +987,6 @@ def test_sync_down_skips_prior_state_digest_and_fetches_remaining_in_parallel(
     assert (data_dir / "derived" / "b.parquet").read_bytes() == payload_b
     assert (data_dir / "derived" / "c.parquet").read_bytes() == payload_c
     assert len(state.digests) == 3
-
-
-def _node_strips_types() -> bool:
-    node = shutil.which("node")
-    if node is None:
-        return False
-    try:
-        out = subprocess.run([node, "--version"], capture_output=True, text=True, timeout=10)
-        major, minor = (int(n) for n in out.stdout.strip().lstrip("v").split(".")[:2])
-    except (ValueError, OSError, subprocess.TimeoutExpired):
-        return False
-    # type stripping is on by default from Node 22.18 and from Node 23.6
-    return (22, 18) <= (major, minor) < (23, 0) or (major, minor) >= (23, 6)
-
-
-@pytest.mark.skipif(not _node_strips_types(), reason="node with type stripping is absent")
-def test_is_partial_exit_reads_only_the_first_message_line():
-    done = subprocess.run(
-        [str(shutil.which("node")), "--test", "tests/trigger_common.test.mjs"],
-        cwd=paths.ROOT,
-        capture_output=True,
-        text=True,
-        timeout=60,
-    )
-    assert done.returncode == 0, done.stdout + done.stderr
-
-
-def test_trigger_tasks_report_partial_exit_3_and_hello_checks_env():
-    nightly_ts = (paths.ROOT / "trigger" / "nightly.ts").read_text(encoding="utf-8")
-    backfill_ts = (paths.ROOT / "trigger" / "backfill.ts").read_text(encoding="utf-8")
-    hello_ts = (paths.ROOT / "trigger" / "hello.ts").read_text(encoding="utf-8")
-
-    common_ts = (paths.ROOT / "trigger" / "common.ts").read_text(encoding="utf-8")
-    assert f"export const PARTIAL_EXIT = {publish_run.PARTIAL_EXIT};" in common_ts
-    for source in (nightly_ts, backfill_ts):
-        assert "partial: false" in source
-        assert "partial: true" in source
-        assert "console.warn" in source
-    assert "REQUIRED_ENV" in hello_ts
-    assert "envReady" in hello_ts
-    assert "versions" in hello_ts
 
 
 def test_sync_up_uploads_rank0_in_parallel_before_rank2_and_aborts_before_index_on_rank0_error(
@@ -1695,16 +1599,3 @@ def test_run_cloud_prints_the_seconds_of_each_step(tmp_path: Path, capsys):
         "sync-up-public",
     ):
         assert re.search(rf"^step {step}: \d+\.\d s", err, re.MULTILINE), step
-
-
-def test_trigger_config_copies_no_local_variable_and_stamps_the_commit():
-    """US-09.2, US-02.1"""
-    cfg = (paths.ROOT / "trigger.config.ts").read_text(encoding="utf-8")
-    assert "syncEnvVars" not in cfg
-    assert "process.env" not in cfg
-    assert '"COMMIT"' in cfg
-    for name in ("nightly", "backfill", "live", "odin", "hello"):
-        task = (paths.ROOT / "trigger" / f"{name}.ts").read_text(encoding="utf-8")
-        assert "maxDuration:" in task
-        assert "retry:" in task
-        assert "@trigger.dev/sdk/v3" not in task

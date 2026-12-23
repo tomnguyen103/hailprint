@@ -356,7 +356,7 @@ def sync_up(
         if (local_base / key).stat().st_size > MAX_BYTES:
             raise RuntimeError(f"local file {key} exceeds {MAX_BYTES} bytes")
 
-    # Stream SHA-256 first so memory stays O(1) on small-1x workers before worker uploads.
+    # Stream SHA-256 first so memory stays O(1) before the worker threads upload.
     tiers: dict[int, list[str]] = {0: [], 1: []}
     for key in local_keys:
         digest = _sha256_file(local_base / key)
