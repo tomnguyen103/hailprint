@@ -300,6 +300,7 @@ export function guardZipCounts(value: unknown): ZipCounts {
     const at = `classes[${i}]`;
     const cls = rec(file, item, at);
     for (const key of ["threshold_mm", "threshold_in", "parcel_count"]) num(file, cls[key], `${at}.${key}`);
+    str(file, cls["label"], `${at}.label`);
   });
   list(file, root["zips"], "zips").forEach((item, i) => {
     const at = `zips[${i}]`;
@@ -317,6 +318,7 @@ function guardCollection(file: string, value: unknown): Rec[] {
   return list(file, root["features"], "features").map((item, i) => {
     const at = `features[${i}]`;
     const feature = rec(file, item, at);
+    if (feature["type"] !== "Feature") throw new DataError(file, `${at}.type is not Feature`);
     const geometry = rec(file, feature["geometry"], `${at}.geometry`);
     list(file, geometry["coordinates"], `${at}.geometry.coordinates`);
     return rec(file, feature["properties"], `${at}.properties`);

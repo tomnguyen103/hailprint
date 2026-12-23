@@ -16,6 +16,7 @@ import { useLoad } from "../state/load";
 import { MAX_PIN_RADIUS_KM, METRO_PRESETS, MIN_PIN_RADIUS_KM, setPinCounties, usePin } from "../state/pin";
 import { useSwathsAll } from "../state/swaths-all";
 import { useTheme } from "../state/theme";
+import { REPORT_AREA_NOTE, reportsEdgeKm } from "../storms/map/geo";
 import { useMap } from "../storms/map/use-map";
 import "../styles/map.css";
 import { pointCsvOf, saveCsv } from "./csv";
@@ -203,7 +204,7 @@ export function PointCheck({ index }: { index: StormsIndex }) {
   );
 
   const reportsEdge = useMemo(
-    () => (activePoint !== null && countyData !== null ? pointAnalysis.reportsEdgeKm(activePoint, countyData) : null),
+    () => (activePoint !== null && countyData !== null ? reportsEdgeKm(activePoint, countyData) : null),
     [activePoint, countyData],
   );
 
@@ -248,7 +249,8 @@ export function PointCheck({ index }: { index: StormsIndex }) {
   }, [activePoint, swathData, index.storms, pinnedFips, reportsData, warningsData, powerData, internetData]);
 
   const rows = useMemo(
-    (): StormPinRow[] => distances.map((d) => pointAnalysis.applyRadiusToStormDistances(d, radiusKm, reportsEdge)),
+    // without the outline the edge is unknown, so 0 leaves each count of 0 as no data
+    (): StormPinRow[] => distances.map((d) => pointAnalysis.applyRadiusToStormDistances(d, radiusKm, reportsEdge ?? 0)),
     [distances, radiusKm, reportsEdge],
   );
 
@@ -298,9 +300,8 @@ export function PointCheck({ index }: { index: StormsIndex }) {
       const firstCropStatus = rows[0]?.cropStatus ?? "inside";
       resultsSection = (
         <section class="point-results" aria-label="Pinned location archive analysis">
-          {countyError !== null ? (
-            <ErrorState error={countyError.error} onRetry={countyError.retry} />
-          ) : impactLoading ? (
+          {countyError !== null ? <ErrorState error={countyError.error} onRetry={countyError.retry} /> : null}
+          {impactLoading ? (
             <LoadingState file="reports.geojson, warnings.geojson, power.json, internet.json" shape="stats" />
           ) : (
             <>
@@ -332,7 +333,7 @@ export function PointCheck({ index }: { index: StormsIndex }) {
                   {noDataText(summary.stormsWithoutReports)}
                 </span>
                 {reportsEdge !== null && radiusKm > reportsEdge ? (
-                  <span class="stamp-fact">SPC report area ends 50 km from Harris County, inside this radius</span>
+                  <span class="stamp-fact">{REPORT_AREA_NOTE}</span>
                 ) : null}
                 <span class="stamp-fact">
                   Direct NWS warnings: <span class="mono">{summary.totalDirectWarnings}</span> across{" "}
@@ -346,6 +347,8 @@ export function PointCheck({ index }: { index: StormsIndex }) {
                       <span class="mono">{percentText(summary.worstPowerPeak.peakShare)}</span> (
                       <span class="mono">{summary.worstPowerPeak.stormDate}</span>)
                     </>
+                  ) : countyError !== null ? (
+                    "no data"
                   ) : (
                     "none"
                   )}

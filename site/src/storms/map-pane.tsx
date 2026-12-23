@@ -330,6 +330,7 @@ export function MapPane({ storm, runTime, reports, power, internet, step, onStep
           swath={swathData}
           reports={reportsData}
           warnings={warningsData}
+          harris={countyData}
           power={powerData}
           internet={internetData}
           step={step}

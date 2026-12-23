@@ -73,6 +73,34 @@ describe("InspectorView out-of-metro guard", () => {
     expect(getPinState().pin).toBeNull();
   });
 
+  it.each([
+    ["in the county", [-95.4, 29.7], true, "0", false],
+    ["past the report area", [-95.36, 28.95], true, "no data", true],
+    ["without the county outline", [-95.4, 29.7], false, "no data", false],
+  ] as const)("reads a count of 0 reports %s", (_name, lngLat, outline, count, note) => {
+    const ring = [[-95.9, 29.5], [-95.0, 29.5], [-95.0, 30.1], [-95.9, 30.1], [-95.9, 29.5]];
+    const tree = InspectorView({
+      pick: { lngLat: [...lngLat], coveringMm: null, nearest: null },
+      receipt,
+      reports: { type: "FeatureCollection", receipt, features: [] },
+      harris: outline
+        ? {
+            type: "FeatureCollection",
+            features: [{ type: "Feature", properties: {}, geometry: { type: "MultiPolygon", coordinates: [[ring]] } }],
+          }
+        : null,
+      power: null,
+      internet: null,
+      step: 0,
+      fips: "48201",
+      onCounty: () => {},
+      onClose: () => {},
+    });
+    const text = textOf(tree).replace(/\s+/g, " ");
+    expect(text).toContain(`none \u00b7 ${count} within 5 km`);
+    expect(text.includes("SPC report area ends 50 km from Harris County")).toBe(note);
+  });
+
   it("renders 5 km report count and nearby warnings within 5 km when inMetro is true (CR-05.2)", () => {
     const reports: ReportsFile = {
       type: "FeatureCollection",
@@ -209,6 +237,12 @@ describe("InspectorView out-of-metro guard", () => {
     expect(note).toContain("Hailprint point note — 2024-05-28 at (29.7604, -95.3698)");
     expect(note).toContain("radar-estimated hail size quarter (1.00 in)");
     expect(note).toContain("Radar-estimated hail size.");
+
+    const uncovered = (lngLat: [number, number]) =>
+      formatPointFieldNote({ lngLat, coveringMm: null, nearest: null }, receipt);
+    expect(uncovered([-95.3698, 29.7604])).toContain("radar-estimated hail size below 0.75 in");
+    // Galveston Island lies in the metro and outside the raster, so no size is known there
+    expect(uncovered([-94.7977, 29.3013])).toContain("radar-estimated hail size outside Harris MESH crop");
 
     const noteWithReport = formatPointFieldNote(
       {
