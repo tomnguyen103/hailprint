@@ -354,3 +354,26 @@ test("a failed report file and county file leave the storm map and Compare in us
   await expect(note).toContainText("County lines off.");
   await expect(page.locator(".map-overlay")).toHaveCount(0);
 });
+
+test("each report count names its area, in visible and in hidden text", async ({ page }) => {
+  const seen: string[] = [];
+  for (const path of ["/live", "/storms/2026-08-28/map", "/storms/2026-08-28/score", "/storms/2026-08-28/data", "/scorecard/table", "/try/point", "/try/compare"]) {
+    await page.goto(path);
+    await expect(page.locator("h1")).toBeVisible();
+    await page.waitForLoadState("networkidle");
+    seen.push(
+      ...(await page.evaluate(() =>
+        [...document.body.querySelectorAll("*")]
+          .flatMap((el) => [
+            [...el.childNodes].some((n) => n.nodeType === Node.TEXT_NODE) ? el.textContent : null,
+            el.getAttribute("aria-label"),
+            el.getAttribute("title"),
+          ])
+          .filter((text): text is string => text !== null && /\d reports?\b/.test(text)),
+      )),
+    );
+  }
+  // The stamp and the timeline both print a count, so an empty list means that the search broke.
+  expect(seen.length).toBeGreaterThan(1);
+  expect(seen.filter((text) => !/Harris County|within \d+ km/.test(text))).toEqual([]);
+});

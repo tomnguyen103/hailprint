@@ -207,7 +207,7 @@ describe("the empty and labelled states", () => {
     const [title] = findAll(tree, (v) => v.type === "title");
     expect(title).toBeDefined();
     expect(textOf(title)).toContain("3 warnings");
-    expect(textOf(title)).toContain("2 reports");
+    expect(textOf(title)).toContain("2 reports within 50 km of Harris County");
     expect(svg.props["role"]).toBe("img");
     expect(svg.props["aria-labelledby"]).toBe(title!.props["id"]);
   });
