@@ -55,6 +55,17 @@
   font-size: 12px;
 }
 
+/* Each part keeps its name beside its Retry */
+.map-note > span {
+  display: inline-block;
+}
+
+/* In the control column the note takes its own row, so no panel covers its Retry */
+.map-controls .map-note {
+  position: static;
+  transform: none;
+}
+
 /* Controls: top right of the map, under the frame on a narrow screen */
 
 .map-controls {

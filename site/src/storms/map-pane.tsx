@@ -19,13 +19,13 @@ import type { MapHandle } from "./map/create-map";
 import { boundsOf, buildPick, refreshPick } from "./map/geo";
 import { Inspector, type Pick } from "./map/inspector";
 import { type LayerName, warningsNote } from "./map/layers";
+import { MapNote } from "./map/map-note";
 import { RulerLegend } from "./map/ruler-legend";
 import { useMap } from "./map/use-map";
 import { RULER } from "../ruler";
 import { defaultFill } from "./select";
 
 const SWATH_FILE = "swath.geojson";
-const NO_BASEMAP = "No basemap file.";
 const PIN_ZOOM = 11;
 
 interface Props {
@@ -204,8 +204,6 @@ export function MapPane({ storm, runTime, reports, power, internet, step, onStep
     });
   }, [locateUser, pickCoordinate]);
 
-  // One overlay slot: the map chunk error first, then the swath, reports, and county errors in that order.
-  const failed = swath.status === "error" ? swath : reports.status === "error" ? reports : metro.status === "error" ? metro : null;
   const receipt = swathData?.receipt ?? null;
   const warningsLine = warningsNote(warningsFile, warnings);
   // A failed power file or county file hides the fill with one line; the hail map stays.
@@ -246,14 +244,13 @@ export function MapPane({ storm, runTime, reports, power, internet, step, onStep
       <div class="map-main">
         <div class="map-stage">
           <div ref={container} class="map-frame" role="region" aria-label="Map of the hail swath" tabIndex={-1} />
-          {ready && !basemap ? <p class="map-note">{NO_BASEMAP}</p> : null}
           {mapError ? (
             <div class="map-overlay">
               <ErrorState error={mapError} onRetry={retryMap} />
             </div>
-          ) : failed ? (
+          ) : swath.status === "error" ? (
             <div class="map-overlay">
-              <ErrorState error={failed.error} onRetry={failed.retry} />
+              <ErrorState error={swath.error} onRetry={swath.retry} />
             </div>
           ) : null}
           {swath.status === "loading" && swath.showLoading ? (
@@ -290,6 +287,7 @@ export function MapPane({ storm, runTime, reports, power, internet, step, onStep
                 </p>
               ) : null}
             </div>
+            <MapNote basemap={!ready || basemap} parts={{ Reports: reports, "County lines": metro }} />
             <LayersControl layers={layers} warnings={{ available: warningsData !== null, note: warningsLine }} onToggle={toggleLayer} />
             <PowerFillControl
               fill={fill}

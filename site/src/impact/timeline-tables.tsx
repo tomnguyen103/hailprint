@@ -112,7 +112,7 @@ export function TimelineTables({ date, warnings, reports }: { date: string; warn
         </div>
       )}
       {reports === null ? null : ticks.length === 0 ? (
-        <p>No reports in the window</p>
+        <p>No reports within 50 km of Harris County in the window</p>
       ) : (
         <div class="table-scroll">
           <table class="table">
