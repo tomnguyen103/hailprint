@@ -12,7 +12,9 @@ from http.server import BaseHTTPRequestHandler
 
 from hailprint import cloud, live, mesh, publish_run
 
-LIVE_CACHE = "public, max-age=0, s-maxage=600, stale-while-revalidate=86400, stale-if-error=86400"
+# A good answer serves 10 minutes, and 10 more while the next one builds: no visitor starts with
+# an answer that the page calls aging. A failed build falls back to the last good answer for a day.
+LIVE_CACHE = "public, max-age=0, s-maxage=600, stale-while-revalidate=600, stale-if-error=86400"
 SCHEDULE_EVENT = "com.vercel.schedule.v1beta"
 # One build needs about 500 MB, so one process runs one build at a time.
 _BUILD_LOCK = threading.Lock()

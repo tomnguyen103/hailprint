@@ -16,7 +16,7 @@ from hailprint import cloud, live, mesh, odin, paths, publish, web
 from tests.test_cloud import VALID_ENV, FakeS3
 from tests.test_live import NOW, ODIN_GROUPED, QUIET, FakeMrms, _drop, mrms
 
-LIVE_CACHE = "public, max-age=0, s-maxage=600, stale-while-revalidate=86400, stale-if-error=86400"
+LIVE_CACHE = "public, max-age=0, s-maxage=600, stale-while-revalidate=600, stale-if-error=86400"
 KINDS = {"now": "live", "swath": "swath", "reports": "reports", "warnings": "warnings"}
 
 
@@ -167,7 +167,12 @@ def runs(monkeypatch, storage):
         return result
 
     monkeypatch.setattr(cloud, "run_cloud", run_cloud)
+    monkeypatch.setattr(cloud.time, "sleep", lambda s: state["calls"].append(s))
     return state
+
+
+def tries_of(runs) -> list[tuple]:
+    return [call for call in runs["calls"] if isinstance(call, tuple)]
 
 
 def run_task(task: str, headers: dict[str, str] = SCHEDULE):
@@ -251,8 +256,10 @@ def test_a_failed_run_tries_again_then_answers_500(runs, capsys, task, result):
 
     assert run_task(task) == (500, {"error": f"the {task} run failed"})
 
-    assert len(runs["calls"]) == TRIES[task]
-    assert len({root for _, root, _ in runs["calls"]}) == TRIES[task]
+    assert len({root for _, root, _ in tries_of(runs)}) == TRIES[task]
+    # one wait between two tries, and none after the last try
+    kinds = ["wait" if call == 20 else "try" for call in runs["calls"]]
+    assert kinds == ["try", *["wait", "try"] * (TRIES[task] - 1)]
     err = capsys.readouterr().err
     assert ("the bucket at /secret/path is down" if result != 1 else '"exit": 1') in err
 
@@ -262,7 +269,7 @@ def test_a_run_that_passes_on_the_second_try_answers_200(runs):
     runs["results"] = [OSError("reset"), 0]
 
     assert run_task("odin")[0] == 200
-    assert len(runs["calls"]) == 2
+    assert len(tries_of(runs)) == 2
 
 
 def test_a_missing_storage_variable_ends_the_run_at_once(runs, monkeypatch, capsys):
@@ -282,6 +289,7 @@ def test_a_failed_odin_run_changes_no_file(monkeypatch, storage):
     s3 = FakeS3()
     monkeypatch.setattr(cloud, "s3_client", lambda config: s3)
     monkeypatch.setattr(odin, "fetch", lambda: "not json")
+    monkeypatch.setattr(cloud.time, "sleep", lambda s: None)
 
     assert run_task("odin")[0] == 500
     assert s3.puts == []

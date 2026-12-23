@@ -216,8 +216,8 @@ describe("useLive", () => {
   describe("an old answer (US-02.2)", () => {
     const old = "2024-05-29T12:06:00Z"; // 10 minutes before the clock of the test
 
-    it("asks once more after 20 seconds, then goes back to the 2-minute refresh", async () => {
-      expect([LIVE_OLD_MS, LIVE_FOLLOW_UP_MS]).toEqual([600_000, 20_000]);
+    it("asks once more after 10 seconds, then goes back to the 2-minute refresh", async () => {
+      expect([LIVE_OLD_MS, LIVE_FOLLOW_UP_MS]).toEqual([600_000, 10_000]);
       answer = ranAt(old);
       await mount();
 

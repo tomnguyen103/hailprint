@@ -10,7 +10,7 @@ export const LIVE_REFRESH_MS = 120_000;
 export const LIVE_TIMEOUT_MS = 60_000;
 /** The CDN serves an answer of this age while it builds the next one. */
 export const LIVE_OLD_MS = 600_000;
-export const LIVE_FOLLOW_UP_MS = 20_000;
+export const LIVE_FOLLOW_UP_MS = 10_000;
 
 export interface LiveData {
   now: LiveFile;

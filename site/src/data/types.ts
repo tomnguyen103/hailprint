@@ -231,7 +231,7 @@ export interface PipelineFile {
   sources: SourceRow[];
 }
 
-/** One row of `now.json` sources: the fetch of one source in the live run. */
+/** One row of `now.sources`: the fetch of one source in the live run. */
 export interface LiveSource {
   source: string;
   product: string;
@@ -241,7 +241,7 @@ export interface LiveSource {
   message: string | null;
 }
 
-/** One metro county in `now.json` power: the ODIN customers out now and the capped share out. */
+/** One metro county in `now.power`: the ODIN customers out now and the capped share out. */
 export interface LiveCounty {
   fips: string;
   name: string;

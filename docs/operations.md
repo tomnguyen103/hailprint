@@ -14,7 +14,7 @@ The Vercel project holds the site and the server code. Each file under `api/` is
 
 The free plan starts a scheduled run up to 15 minutes after its time.
 
-`GET /api/live` answers one JSON object with `now`, `swath`, `reports`, and `warnings`. The `Cache-Control` header tells the CDN to keep a good answer fresh for 10 minutes, and to serve an old one for at most 1 day more. A query string gets 400. A MESH failure gets 502. An SPC, IEM, or ODIN failure gets 200 with `ok: false` on that source.
+`GET /api/live` answers one JSON object with `now`, `swath`, `reports`, and `warnings`. The `Cache-Control` header tells the CDN to keep a good answer for 10 minutes. For 10 minutes more, the CDN serves the old answer and builds the next one. After that, a request waits for a new build. When the build fails, the CDN can serve the last good answer for 1 day. A query string gets 400. A MESH failure gets 502. An SPC, IEM, or ODIN failure gets 200 with `ok: false` on that source.
 
 The two other functions have only the schedule trigger, so they have no public URL. A public request for `/api/nightly` or `/api/odin` gets the site page and starts no run. Each try uses a new empty folder. Exit 0 and exit 3 end the run with status 200, and exit 3 reads `"partial": true`. Status 500 means that the last try failed, or that a storage variable is missing. A missing variable stops the run before the first try, and the log names it. In one process, a second request gets 409 while a run works.
 

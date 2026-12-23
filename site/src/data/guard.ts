@@ -514,7 +514,6 @@ export function guardOutline(value: unknown): FeatureCollection<MultiPolygon> {
   return value as FeatureCollection<MultiPolygon>;
 }
 
-/** The three layer names `now.json` may name; the site builds a fetch path from them, so each is exact. */
 const FIPS = /^\d{5}$/;
 const MESSAGE_MAX = 200;
 

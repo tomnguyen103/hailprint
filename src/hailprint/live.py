@@ -139,7 +139,7 @@ def _source(
     *,
     fetched_at: datetime,
 ) -> Doc:
-    """One row of now.json sources; a message is sanitized and cut to MESSAGE_CHARS."""
+    """One row of `now.sources`; a message is sanitized and cut to MESSAGE_CHARS."""
     if message is not None:
         message = _clean_message(message)
     return {

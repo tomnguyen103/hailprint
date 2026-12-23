@@ -38,6 +38,7 @@ ODIN_PREFIX = "derived/odin/"
 LIVE_PREFIX = "live/"
 BACKFILL_EAGLEI_YEARS: tuple[int, ...] = (2020, 2021, 2022, 2023, 2024, 2025)
 MAX_BYTES = 64 * 1024 * 1024
+RETRY_WAIT_S = 20
 SYNC_THREADS = 8
 _PROJECT_REF_RE = re.compile(r"^[a-z0-9-]+$")
 _PUBLIC_KEY_RE = re.compile(
@@ -607,12 +608,15 @@ def _upload_parcels(s3: Any, bucket: str, storm_dates: Sequence[date], data_dir:
 
 
 def run_scheduled(task: str, tries: int, *, env: Mapping[str, str] = os.environ) -> int:
-    """`run_cloud` with up to `tries` tries, each in a new empty root; the last result wins.
+    """`run_cloud` with up to `tries` tries, `RETRY_WAIT_S` apart, each in a new empty root.
 
-    A missing storage variable raises before the first try. Exit 0 and exit 3 end the run.
+    The last result wins. A missing storage variable raises before the first try.
+    Exit 0 and exit 3 end the run.
     """
     Config.from_env(env)
     for attempt in range(1, tries + 1):
+        if attempt > 1:
+            time.sleep(RETRY_WAIT_S)
         with tempfile.TemporaryDirectory(prefix="hailprint-") as tmp:
             try:
                 rc = run_cloud(task, root=Path(tmp), env=env)
