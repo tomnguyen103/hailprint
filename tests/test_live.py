@@ -2,6 +2,8 @@
 
 import gzip
 import json
+import threading
+from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -545,3 +547,23 @@ def test_live_names_the_commit_of_a_deployed_build(monkeypatch):
 
     monkeypatch.setenv("VERCEL_GIT_COMMIT_SHA", "7ef0040abcde0123456789")
     assert answer(NOW, mrms(), QUIET)["now"]["commit"] == "7ef0040abcde"
+
+
+def test_a_hanging_source_fails_alone_and_build_does_not_wait_for_it(monkeypatch):
+    release = threading.Event()
+
+    def hang(start, end):
+        release.wait(10)
+        return QUIET.warnings(start, end)
+
+    monkeypatch.setattr(live, "SOURCE_WAIT_S", 0.5, raising=False)
+    try:
+        docs = live.build(NOW, mrms(), replace(QUIET, warnings=hang)).docs
+        assert not release.is_set()
+    finally:
+        release.set()
+
+    failed = [row for row in docs["now"]["sources"] if not row["ok"]]
+    assert [row["message"] for row in failed] == ["TimeoutError: no answer in 0.5 s"]
+    assert failed[0]["source"] == live.sbw.METADATA["source"]
+    assert docs["now"]["power"] is not None

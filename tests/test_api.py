@@ -8,6 +8,7 @@ import urllib.error
 import urllib.request
 from contextlib import contextmanager
 from dataclasses import replace
+from datetime import timedelta
 from http.server import ThreadingHTTPServer
 
 import pytest
@@ -53,7 +54,7 @@ def call(url: str, *, method: str = "GET", headers: dict[str, str] | None = None
 @pytest.fixture
 def upstream(monkeypatch):
     """The MRMS bucket, the optional sources, and the clock. A test can replace each one."""
-    state = {"client": mrms(), "fetchers": QUIET, "clients": 0}
+    state = {"client": mrms(), "fetchers": QUIET, "clients": 0, "now": NOW}
 
     def client():
         state["clients"] += 1
@@ -61,7 +62,8 @@ def upstream(monkeypatch):
 
     monkeypatch.setattr(mesh, "s3_client", client)
     monkeypatch.setattr(live, "Fetchers", lambda: state["fetchers"])
-    monkeypatch.setattr(web, "_utc_now", lambda: NOW)
+    monkeypatch.setattr(web, "_utc_now", lambda: state["now"])
+    monkeypatch.setattr(web, "_last", None, raising=False)
     return state
 
 
@@ -135,6 +137,72 @@ def test_live_optional_source_failure_still_answers_200(live_url, upstream):
     assert status == 200
     rows = {s["source"]: s["ok"] for s in json.loads(body)["now"]["sources"]}
     assert rows["odin"] is False and rows["iem"] is True
+
+
+def test_one_build_serves_a_request_with_and_without_authorization(live_url, upstream):
+    first = call(live_url)
+    second = call(live_url, headers={"Authorization": "x"})
+
+    assert (first[0], second[0]) == (200, 200)
+    assert first[2] == second[2]
+    assert upstream["clients"] == 1
+
+
+def test_a_kept_answer_gives_the_cdn_the_rest_of_its_10_minutes(live_url, upstream):
+    _, _, built = call(live_url)
+    upstream["now"] = NOW + timedelta(seconds=599)
+
+    status, headers, body = call(live_url)
+
+    assert (status, body, upstream["clients"]) == (200, built, 1)
+    assert headers["Cache-Control"] == LIVE_CACHE.replace("s-maxage=600", "s-maxage=1")
+
+
+def test_an_answer_of_600_seconds_is_built_again(live_url, upstream):
+    call(live_url)
+    upstream["now"] = NOW + timedelta(seconds=600)
+
+    status, headers, body = call(live_url)
+
+    assert (status, upstream["clients"]) == (200, 2)
+    assert headers["Cache-Control"] == LIVE_CACHE
+    assert json.loads(body)["now"]["run_time"] == "2026-11-03T14:10:00Z"
+
+
+def test_two_simultaneous_requests_make_one_build(live_url, upstream, monkeypatch):
+    entered, release = threading.Event(), threading.Event()
+    build = live.build
+
+    def slow(*args):
+        entered.set()
+        assert release.wait(30)
+        return build(*args)
+
+    monkeypatch.setattr(live, "build", slow)
+    statuses: list[int] = []
+    threads = [threading.Thread(target=lambda: statuses.append(call(live_url)[0])) for _ in "ab"]
+    threads[0].start()
+    assert entered.wait(30)
+    threads[1].start()
+    threads[1].join(0.5)  # time for the second request to reach the lock
+    release.set()
+    for thread in threads:
+        thread.join()
+
+    assert statuses == [200, 200]
+    assert upstream["clients"] == 1
+
+
+def test_a_failed_build_after_an_old_answer_stores_nothing(live_url, upstream):
+    call(live_url)
+    kept = web._last
+    upstream["client"] = FakeMrms({})
+    upstream["now"] = NOW + timedelta(seconds=600)
+
+    status, headers, _ = call(live_url)
+
+    assert (status, headers["Cache-Control"]) == (502, "no-store")
+    assert web._last == kept
 
 
 def test_linux_install_holds_the_native_eccodes_library():
@@ -301,7 +369,7 @@ def test_vercel_config_names_each_function_and_schedule():
     assert all((paths.ROOT / path).is_file() for path in functions)
     assert functions["api/live.py"]["maxDuration"] == 60
     assert "experimentalTriggers" not in functions["api/live.py"]
-    for name, cron in (("nightly", "0 14 * * *"), ("odin", "0 * * * *")):
+    for name, cron in (("nightly", "0 15 * * *"), ("odin", "0 * * * *")):
         entry = functions[f"api/{name}.py"]
         assert entry["experimentalTriggers"] == [{"type": "schedule/v1beta"}]
         assert entry["maxDuration"] == 300

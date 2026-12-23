@@ -9,7 +9,9 @@ A MESH failure raises, so no document exists.
 import http.client
 import re
 import tempfile
+import time
 from collections.abc import Callable
+from concurrent.futures import Future, ThreadPoolExecutor, wait
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
@@ -27,6 +29,8 @@ SPC_URL = "https://www.spc.noaa.gov/climo/reports/{day}_hail.csv"
 SPC_FILES = ("yesterday_hail.csv", "today_hail.csv")
 SBW_FILE = "sbw_interval.geojson"
 SHARE_DECIMALS = 4
+# The function stops at 60 s, and one source with its retries can take 91 s.
+SOURCE_WAIT_S = 25
 # A failed optional source raises one of these; the source gets ok: false and the run goes on.
 SOURCE_ERRORS = (RuntimeError, ValueError, OSError, http.client.HTTPException)
 # The parts of the live document with their schema kinds, in document order.
@@ -48,7 +52,7 @@ Doc = publish.Doc
 
 @dataclass(frozen=True)
 class LiveResult:
-    """The four live documents by file name, in write order."""
+    """The four parts of the live document, by part name."""
 
     docs: dict[str, Doc]
 
@@ -246,6 +250,13 @@ def power_now(text: str, run_time: datetime) -> tuple[Doc, datetime]:
     return {"customers_out": sum(sums.values()), "counties": counties}, slot
 
 
+def _read(future: Future[str], deadline: float) -> str:
+    """The text of one optional source; TimeoutError when the shared deadline passes first."""
+    if not wait([future], timeout=max(0.0, deadline - time.monotonic())).done:
+        raise TimeoutError(f"no answer in {SOURCE_WAIT_S} s")
+    return future.result()
+
+
 def build(now: datetime, client, fetchers: Fetchers) -> LiveResult:
     """The live parts for `now`. A missing or broken 1440-minute file raises RuntimeError.
 
@@ -273,12 +284,20 @@ def build(now: datetime, client, fetchers: Fetchers) -> LiveResult:
     def empty(origins: list[dict[str, str]]) -> Doc:
         return {"type": "FeatureCollection", "receipt": rcpt(origins), "features": []}
 
+    pool = ThreadPoolExecutor(max_workers=4)
+    deadline = time.monotonic() + SOURCE_WAIT_S
+    spc_today = pool.submit(fetchers.spc_today)
+    spc_yesterday = pool.submit(fetchers.spc_yesterday)
+    warnings_text = pool.submit(fetchers.warnings, start, now)
+    odin_text = pool.submit(fetchers.odin)
+    pool.shutdown(wait=False)  # a hanging read ends later on its own
+
     spc_origins = [
         {"source": REPORT_SOURCE, "product": publish.SPC_PRODUCT, "file": f} for f in SPC_FILES
     ]
     try:
         report_rows = window_reports(
-            fetchers.spc_today(), fetchers.spc_yesterday(), start, end, now
+            _read(spc_today, deadline), _read(spc_yesterday, deadline), start, end, now
         )
         reports_doc = publish.reports_doc(report_rows, rcpt(spc_origins))
         publish.validate(reports_doc, "reports")
@@ -293,7 +312,7 @@ def build(now: datetime, client, fetchers: Fetchers) -> LiveResult:
         sources.append(_failed(REPORT_SOURCE, publish.SPC_PRODUCT, exc, fetched_at=now))
     sbw_origin = {**sbw.METADATA, "file": SBW_FILE}
     try:
-        warning_rows = window_warnings(fetchers.warnings(start, now), start, now)
+        warning_rows = window_warnings(_read(warnings_text, deadline), start, now)
         warnings_doc = publish.warnings_doc(warning_rows, rcpt([sbw_origin]))
         publish.validate(warnings_doc, "warnings")
         publish.dumps(warnings_doc, "warnings")
@@ -306,7 +325,7 @@ def build(now: datetime, client, fetchers: Fetchers) -> LiveResult:
         ends = []
         sources.append(_failed(sbw_origin["source"], sbw_origin["product"], exc, fetched_at=now))
     try:
-        power_block, slot = power_now(fetchers.odin(), now)
+        power_block, slot = power_now(_read(odin_text, deadline), now)
         publish.dumps(power_block, "live")
         sources.append(
             _source(

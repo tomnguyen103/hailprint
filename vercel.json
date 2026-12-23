@@ -22,7 +22,7 @@
     }
   },
   "schedules": {
-    "nightly": { "schedule": "0 14 * * *", "function": "api/nightly" },
+    "nightly": { "schedule": "0 15 * * *", "function": "api/nightly" },
     "odin": { "schedule": "0 * * * *", "function": "api/odin" }
   },
   "headers": [
