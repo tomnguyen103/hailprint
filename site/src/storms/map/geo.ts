@@ -192,6 +192,18 @@ export function reportsWithinRadius(
   return { count: within.length, maxSizeIn, nearest, within };
 }
 
+/** The buffer `reports.BUFFER_KM` around Harris County that bounds every reports.geojson. */
+const REPORTS_BUFFER_KM = 50;
+
+export const REPORT_AREA_NOTE = "SPC report area ends 50 km from Harris County, inside this radius";
+
+/** The distance from a point to the edge of the report area, 0 once the point is outside it. */
+export function reportsEdgeKm(point: [number, number], harris: FeatureCollection<MultiPolygon>): number | null {
+  const geometry = harris.features[0]?.geometry;
+  const distance = geometry ? pointToMultiPolygonDistanceM(point, geometry) : null;
+  return distance === null ? null : Math.max(0, REPORTS_BUFFER_KM - distance / 1000);
+}
+
 export interface DirectWarning {
   phenomena: Phenomena;
   eventid: number;

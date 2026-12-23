@@ -102,9 +102,9 @@ export function ScopeSidebar({ storms, current, open, onClose }: Props) {
                     >
                       <span class="scope-row-top">
                         <span class="mono">{storm.storm_date}</span>
-                        <span class="badge">
+                        <span class="badge" title="Reports in Harris County">
                           {storm.report_count ?? "\u2013"}
-                          <span class="visually-hidden"> reports</span>
+                          <span class="visually-hidden"> reports in Harris County</span>
                         </span>
                       </span>
                       {chips.length > 0 ? (

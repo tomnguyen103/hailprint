@@ -144,7 +144,7 @@ export function buildSearchItems(storms: readonly Storm[]): GlobalSearchItem[] {
       id: `storm-${s.storm_date}`,
       group: "Storm",
       title: s.storm_date,
-      subtitle: `${reportCountText(s.report_count)}${meshPart}${casePart}`,
+      subtitle: `${reportCountText(s.report_count)} in Harris County${meshPart}${casePart}`,
       route: href({ area: "storms", date: s.storm_date, tab: "map" }),
       keywords: `${s.storm_date} ${s.report_source ?? ""} ${tag?.title ?? ""} ${tag?.summary ?? ""} storm`,
     };

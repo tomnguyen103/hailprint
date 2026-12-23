@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
-import { DATE, isValidCalendarDate } from "./constants";
+import { DATE, METRO_FIPS, STEPS, isValidCalendarDate } from "./constants";
 import { fetchJson, setFetch } from "./fetch";
 import {
   GEOJSON_PATH,
@@ -294,6 +294,75 @@ describe.each(cases)("%s", (_name, file, guard, good, paths) => {
     const run = () => guard(without(good, path));
     expect(run).toThrow(DataError);
     expect(run).toThrow(new RegExp(`^${file.replace(".", "\\.")}: .*${key}`));
+  });
+});
+
+describe("each key that a schema requires", () => {
+  type Schema = {
+    $ref?: string;
+    $defs?: Record<string, Schema>;
+    required?: string[];
+    properties?: Record<string, Schema>;
+    items?: Schema;
+    prefixItems?: Schema[];
+    oneOf?: Schema[];
+  };
+  const load = (name: string): Schema =>
+    JSON.parse(readFileSync(fileURLToPath(new URL(`../../../src/hailprint/schemas/${name}`, import.meta.url)), "utf8"));
+
+  /** The dotted path of every required key that `value` holds, read from the first item of each array. */
+  function requiredPaths(schema: Schema, root: Schema, value: unknown, at: string[] = []): string[] {
+    if (value === null || typeof value !== "object") return [];
+    if (schema.$ref?.startsWith("#")) return requiredPaths(root.$defs![schema.$ref.split("/").pop()!]!, root, value, at);
+    if (schema.$ref) {
+      const other = load(schema.$ref);
+      return requiredPaths(other, other, value, at);
+    }
+    if (schema.oneOf) return schema.oneOf.flatMap((one) => requiredPaths(one, root, value, at));
+    if (Array.isArray(value)) {
+      const item = schema.prefixItems?.[0] ?? schema.items;
+      return item && value.length > 0 ? requiredPaths(item, root, value[0], [...at, "0"]) : [];
+    }
+    return [
+      ...(schema.required ?? []).map((key) => [...at, key].join(".")),
+      ...Object.entries(schema.properties ?? {}).flatMap(([key, child]) =>
+        requiredPaths(child, root, (value as Record<string, unknown>)[key], [...at, key]),
+      ),
+    ];
+  }
+
+  const row = { threshold_mm: 19.05, threshold_in: 0.75, label: "a", hits: 2, misses: 1, false_alarms: 0, correct_negatives: 5, pod: 0.5, far: null, csi: 0.4, hss: 0.42, swath_km2: 12.5, unverifiable_km2: 1 };
+  const counties = (values: object) => METRO_FIPS.map((fips) => ({ fips, name: "County", ...values }));
+  const window = { start: "2024-05-28T12:00:00Z", step_minutes: 15, steps: STEPS };
+  const nulls = Array.from({ length: STEPS }, () => null);
+  const live = JSON.parse(readFileSync(fileURLToPath(new URL("../live/fixtures/hail/now.json", import.meta.url)), "utf8"));
+  const docs: [string, (value: unknown) => unknown, unknown][] = [
+    ["storms", guardIndex, { ...index, storms: [{ ...storm, table: [row] }] }],
+    ["pairs", guardPairs, pairs],
+    ["zip-counts", guardZipCounts, zip],
+    ["reports", guardReports, reports],
+    ["swath", guardSwath, swath],
+    ["warnings", guardWarnings, warnings],
+    ["pipeline", guardPipeline, { ...pipeline, runs: [{ ...run, skipped_layers: { warnings: 0, power: 0, internet: 0 } }] }],
+    ["power", guardPower, { receipt, window, source: "eaglei", utilities: null, counties: counties({ customers: 5, out: nulls }) }],
+    ["internet", guardInternet, { receipt, window, signal: "ping-slash24", baseline_days: 7, counties: counties({ baseline: 96.5, ratio: nulls }) }],
+    ["live", guardLive, live],
+  ];
+
+  it.each(docs)("%s: the guard refuses the file without it", (name, guard, good) => {
+    const schema = load(`${name}.schema.json`);
+    const paths = requiredPaths(schema, schema, good);
+    expect(guard(good)).toBe(good);
+    expect(paths.length).toBeGreaterThan(5);
+    const accepted = paths.filter((path) => {
+      try {
+        guard(without(good, path));
+        return true;
+      } catch (error) {
+        return !(error instanceof DataError);
+      }
+    });
+    expect(accepted).toEqual([]);
   });
 });
 

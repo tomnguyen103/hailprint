@@ -65,7 +65,7 @@ export function LiveViewContent({
         ? `${live.last_hour.max_mesh_mm.toFixed(1)} mm`
         : NO_VALUE;
 
-  const reportsNote = live.reports.max_size_in !== null ? `max ${formatInches(live.reports.max_size_in)}` : "50 km buffer";
+  const reportsNote = live.reports.max_size_in !== null ? `50 km buffer, max ${formatInches(live.reports.max_size_in)}` : "50 km buffer";
   const powerValue = live.power === null ? "\u2014" : formatCount(live.power.customers_out);
   const powerNote = live.power === null ? "unavailable" : ODIN_LABEL;
 

@@ -1,4 +1,4 @@
-import type { Feature, Point } from "geojson";
+import type { Feature, FeatureCollection, MultiPolygon, Point } from "geojson";
 import { useEffect, useRef, useState } from "preact/hooks";
 
 import type {
@@ -26,6 +26,8 @@ import {
   type DirectWarning,
   type NearbyWarning,
   type SwathDistance,
+  REPORT_AREA_NOTE,
+  reportsEdgeKm,
   reportsWithinRadius,
   swathExposureAt,
   warningsAtPoint,
@@ -262,6 +264,7 @@ export interface InspectorProps {
   swath?: SwathFile | null;
   reports?: ReportsFile | null;
   warnings?: WarningsFile | null;
+  harris?: FeatureCollection<MultiPolygon> | null;
   power: PowerFile | null;
   internet: InternetFile | null;
   step: number;
@@ -305,6 +308,8 @@ export function formatPointFieldNote(
   return `Hailprint point note — ${receipt.storm_date} at (${lat.toFixed(4)}, ${lon.toFixed(4)}): radar-estimated hail size ${covering}; nearest SPC report ${nearReport}. Source: ${sources} (run ${receipt.run_time}, v${receipt.package_version}). ${receipt.confidence}`;
 }
 
+const NEAR_KM = 5;
+
 /** Pure view of the point inspector, usable in node unit tests without a DOM host. */
 export function InspectorView({
   pick,
@@ -312,6 +317,7 @@ export function InspectorView({
   swath = null,
   reports = null,
   warnings = null,
+  harris = null,
   power,
   internet,
   step,
@@ -344,7 +350,10 @@ export function InspectorView({
     pick.coveringMm === null
       ? (pick.nearestSwath ?? (swath ? swathExposureAt(swath, pick.lngLat, 20).nearest : null))
       : null;
-  const reportsWithin5Km = reports !== null ? reportsWithinRadius(pick.lngLat, reports, 5).count : null;
+  const reportsWithin5Km = reports !== null ? reportsWithinRadius(pick.lngLat, reports, NEAR_KM).count : null;
+  const reportsEdge = harris !== null ? reportsEdgeKm(pick.lngLat, harris) : null;
+  // without the outline the edge is unknown, so a count of 0 proves nothing
+  const near = reportsWithin5Km === 0 && (reportsEdge === null || reportsEdge < NEAR_KM) ? "no data" : reportsWithin5Km;
 
   return (
     <div ref={panelRef as never} class="inspector" role="dialog" aria-modal={isModalSheet ? "true" : undefined} aria-labelledby="inspector-title" tabIndex={-1}>
@@ -412,7 +421,7 @@ export function InspectorView({
             reportsWithin5Km !== null ? (
               <>
                 none {"\u00b7 "}
-                <span class="mono">{reportsWithin5Km}</span> within 5 km
+                <span class="mono">{near}</span> {`within ${NEAR_KM} km`}
               </>
             ) : (
               "none"
@@ -425,11 +434,12 @@ export function InspectorView({
               {reportsWithin5Km !== null ? (
                 <>
                   {" \u00b7 "}
-                  <span class="mono">{reportsWithin5Km}</span> within 5 km
+                  <span class="mono">{near}</span> {`within ${NEAR_KM} km`}
                 </>
               ) : null}
             </>
           )}
+          {reportsWithin5Km !== null && reportsEdge !== null && reportsEdge < NEAR_KM ? <p>{REPORT_AREA_NOTE}</p> : null}
         </dd>
         <dt>Archive analyzer</dt>
         <dd>

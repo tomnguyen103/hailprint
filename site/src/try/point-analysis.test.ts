@@ -16,7 +16,7 @@ import type {
 import { useInternetAll, usePowerAll, useReportsAll, useWarningsAll } from "../state/impact-all";
 import { clearFileCache, useSparseFiles } from "../state/pairs-all";
 import { cropStatusAt } from "../geometry";
-import { reportsWithinRadius, swathExposureAt, warningsAtPoint } from "../storms/map/geo";
+import { reportsEdgeKm, reportsWithinRadius, swathExposureAt, warningsAtPoint } from "../storms/map/geo";
 import { pointCsvOf } from "./csv";
 import * as pointAnalysis from "./point-analysis";
 import {
@@ -25,7 +25,6 @@ import {
   computeStormPointDistances,
   internetSeriesTrough,
   powerSeriesPeak,
-  reportsEdgeKm,
   summarizeArchiveAtPin,
 } from "./point-analysis";
 

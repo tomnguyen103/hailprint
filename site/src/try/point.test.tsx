@@ -736,6 +736,48 @@ describe("PointCheck workbench (US-04.1, US-04.2, US-04.4)", () => {
     expect(domText(host)).toContain("Map preview: 2024-05-16");
   });
 
+  it("keeps the hail, report, and warning results when the county outline fails", async () => {
+    resetCounties();
+    setPresetPin("memorial");
+    const quiet = "storms/2024-05-16/reports.geojson";
+    const index: StormsIndex = {
+      ...indexFixture,
+      storms: [stormRow, { ...stormRow, storm_date: "2024-05-16", files: { ...stormRow.files, reports: quiet } }],
+    };
+    setFetch(async (input) => {
+      const url = String(input);
+      if (url.endsWith("/counties.geojson")) return new Response("no", { status: 500 });
+      const body = url.endsWith(quiet)
+        ? { ...reportsFixture, features: [] }
+        : url.endsWith("reports.geojson")
+          ? reportsFixture
+          : url.endsWith("warnings.geojson")
+            ? warningsFixture
+            : url.endsWith("power.json")
+              ? powerFixture
+              : url.endsWith("internet.json")
+                ? internetFixture
+                : swathFixture;
+      return new Response(JSON.stringify(body), { status: 200 });
+    });
+    const host = makeFakeElement("div");
+    for (let i = 0; i < 2; i++) {
+      await act(() => render(h(PointCheck, { index }), host as unknown as HTMLElement));
+      await act(async () => void (await vi.advanceTimersByTimeAsync(5000)));
+    }
+    const text = domText(host);
+    expect(text).toContain("counties.geojson");
+    expect(text).toContain("Worst county peak: no data");
+    const rows = findDomNodes(host, (n) => n.tagName === "TR")
+      .slice(1)
+      .map((row) => findDomNodes(row, (n) => n.tagName === "TD").map(domText));
+    expect(rows).toHaveLength(2);
+    expect(rows[0]![1]).toContain("(at pin)");
+    expect(rows[0]![2]).toContain("max 1.5");
+    expect(rows[1]![2]).toBe("no data");
+    expect(rows[0]![4]).toBe("no data");
+  });
+
   it("exports only visibleRows to CSV when filtered to Near pin", async () => {
     const quietSwath: SwathFile = {
       type: "FeatureCollection",
