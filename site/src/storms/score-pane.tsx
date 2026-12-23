@@ -70,7 +70,7 @@ export function ScorePane({
         <h2>Per-class table</h2>
         <RadiusSlider value={activeRadiusKm} max={maxRadiusKm} onChange={(next) => setRadiusKm(next, maxRadiusKm)} />
         <div class="pane-note">
-          Radius <span class="mono">{activeRadiusKm} km</span> &middot; <span class="mono">{scored}</span> scored reports &middot;{" "}
+          Radius <span class="mono">{activeRadiusKm} km</span> &middot; <span class="mono">{scored}</span> scored {scored === 1 ? "report" : "reports"} &middot;{" "}
           <span class="mono">{pairs.data.reports.length - scored}</span> near crop edge &middot;{" "}
           <ReceiptChip receipt={receipt} file={FILE} />
         </div>

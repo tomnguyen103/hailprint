@@ -9,6 +9,8 @@
 
 .map-stage {
   position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
 }
 
 .map-frame {
@@ -17,6 +19,11 @@
   border-radius: var(--radius);
   background: var(--bg);
   overflow: hidden;
+}
+
+/* A clip cannot scroll, so no focus moves the credit under a panel; MapLibre's own sheet sets `hidden` */
+.map-frame.maplibregl-map {
+  overflow: clip;
 }
 
 .map-frame:focus-visible {
@@ -42,10 +49,10 @@
 }
 
 .map-note {
-  position: absolute;
-  bottom: 12px;
-  right: 12px;
-  z-index: 2;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
   margin: 0;
   padding: 4px 8px;
   border: 1px solid var(--border);
@@ -55,15 +62,9 @@
   font-size: 12px;
 }
 
-/* Each part keeps its name beside its Retry */
-.map-note > span {
-  display: inline-block;
-}
-
-/* In the control column the note takes its own row, so no panel covers its Retry */
-.map-controls .map-note {
-  position: static;
-  transform: none;
+.map-stage > .map-note,
+.compare-stage + .map-note {
+  margin-top: 8px;
 }
 
 /* Controls: top right of the map, under the frame on a narrow screen */
@@ -532,6 +533,32 @@
   filter: var(--ctrl-icon-filter);
 }
 
+@media (width >= 1024px) {
+  /* The panels over the map take the frame's cell, so the note under the frame does not move them */
+  .map-overlay,
+  .map-controls,
+  .map-legends {
+    grid-area: 1 / 1 / 2 / 2;
+  }
+
+  /* 76px is the space above the column plus the credit below it. The padding holds the focus rings. */
+  .map-controls {
+    top: 8px;
+    right: 8px;
+    align-content: start;
+    max-height: calc(100% - 76px);
+    padding: 4px;
+    overflow-y: auto;
+  }
+}
+
+/* The tallest control column, with a line for each absent file, shows without a scroll */
+@media (width >= 1024px) and (height >= 720px) {
+  .map-pane .map-frame {
+    min-height: 35rem;
+  }
+}
+
 @media (width >= 1280px) {
   .map-pane[data-inspector="true"] {
     grid-template-columns: minmax(0, 1fr) 320px;
@@ -554,12 +581,6 @@
   .map-overlay {
     height: min(70dvh, 640px);
     bottom: auto;
-  }
-
-  .map-note {
-    top: calc(min(70dvh, 640px) - 12px);
-    bottom: auto;
-    transform: translateY(-100%);
   }
 
   /* Under the frame, the controls and legends no longer cover the swath */
@@ -621,10 +642,6 @@
   .map-frame,
   .map-overlay {
     height: min(50dvh, 420px);
-  }
-
-  .map-note {
-    top: calc(min(50dvh, 420px) - 12px);
   }
 
   .legend-item,

@@ -125,7 +125,7 @@ export function Scorecard({ index, view }: { index: StormsIndex; view: Scorecard
             ) : (
               <>
                 <span class="mono">{activeStormCount}</span> storm {activeStormCount === 1 ? "date" : "dates"},{" "}
-                <span class="mono">{scored}</span> scored reports
+                <span class="mono">{scored}</span> scored {scored === 1 ? "report" : "reports"}
               </>
             )}
           </div>

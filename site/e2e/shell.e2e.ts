@@ -492,3 +492,43 @@ test.describe("Point inspector receipt", () => {
     expect(lines).toBe(1);
   });
 });
+
+for (const [width, height] of [
+  [1280, 720],
+  [375, 812],
+] as const) {
+  test.describe(`Map credit stays clear (${width}x${height})`, () => {
+    test.use({ viewport: { width, height } });
+
+    for (const path of ["/live", "/storms/2026-08-28/map", "/try/compare"]) {
+      for (const failed of [false, true]) {
+        test(`nothing covers the credit on ${path}${failed ? " with failed files" : ""}`, async ({ page }) => {
+          test.skip(!existsSync("public/basemap.pmtiles"), "the map draws a credit only with a basemap file");
+          if (failed) {
+            await page.route("**/counties.geojson", (route) => route.fulfill({ status: 500 }));
+            await page.route("**/reports.geojson", (route) => route.fulfill({ status: 500 }));
+          }
+          await page.goto(path);
+          // Compare asks for reports only when its SPC layer is on.
+          if (failed && path === "/try/compare") await page.getByRole("button", { name: "SPC: Off" }).click();
+          const credit = page.locator(".maplibregl-ctrl-attrib").first();
+          await expect(credit).toBeVisible();
+          if (failed) await expect(page.locator(".map-note")).toContainText("County lines off.");
+          await page.waitForLoadState("networkidle");
+          // Compare stacks one credit per side, so the hit can be the credit of the other side.
+          const hit = await credit.evaluate((el) => {
+            el.scrollIntoView({ block: "center", behavior: "instant" });
+            const box = el.getBoundingClientRect();
+            const top = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+            return top?.closest(".maplibregl-ctrl-attrib") ? "credit" : (top?.outerHTML.slice(0, 80) ?? "nothing");
+          });
+          expect(hit).toBe("credit");
+          const column = page.locator(".map-controls");
+          if (!failed && height >= 720 && width >= 1024 && (await column.count()) > 0) {
+            expect(await column.evaluate((el) => el.scrollHeight - el.clientHeight)).toBe(0);
+          }
+        });
+      }
+    }
+  });
+}
