@@ -13,7 +13,7 @@ function cells(row: CoverageRow) {
       <th scope="row">{row.label}</th>
       <td class="num">{row.days}</td>
       <td class="num">{row.daysWith12z}</td>
-      <td class="share">
+      <td>
         <span class="share-bar" style={`--k: ${row.share}`} aria-hidden="true" />
         <span class="mono">{sharePercent(row.share)} %</span>
       </td>

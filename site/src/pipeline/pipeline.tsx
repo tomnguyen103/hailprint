@@ -88,7 +88,7 @@ export function Pipeline({ view }: { view: PipelineView }) {
           ))}
         </ul>
       </ScopeDrawer>
-      <div class="workspace-main">
+      <div>
         <h1 class="visually-hidden">Pipeline</h1>
         <SubTabs
           label="Pipeline views"

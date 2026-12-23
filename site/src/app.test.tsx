@@ -19,7 +19,7 @@ const stub = vi.hoisted(() => ({
   headers: [] as string[],
   empties: [] as { sentence: string; link?: { href: string } }[],
   loadingCalls: [] as { file: string; shape?: string }[],
-  storms: [{ storm_date: "2024-05-28" }] as Record<string, unknown>[],
+  storms: [{ storm_date: "2024-05-28", files: { warnings: null, power: null, internet: null } }] as Record<string, unknown>[],
   index: null as Record<string, unknown> | null,
   liveProps: [] as { newest?: string | null }[],
   // The Layout stub provides it, the ErrorState stub reads it: true when the error state renders under the layout.
@@ -253,7 +253,7 @@ describe("primary region (US-06.1)", () => {
     setFetch(null);
     stub.real = false;
     stub.armed = true;
-    stub.storms = [{ storm_date: "2024-05-28" }];
+    stub.storms = [{ storm_date: "2024-05-28", files: { warnings: null, power: null, internet: null } }];
     stub.index = null;
     stub.live = null;
     stub.pipeline = null;
@@ -289,7 +289,7 @@ describe("App", () => {
     stub.headers.length = 0;
     stub.empties.length = 0;
     stub.loadingCalls.length = 0;
-    stub.storms = [{ storm_date: "2024-05-28" }];
+    stub.storms = [{ storm_date: "2024-05-28", files: { warnings: null, power: null, internet: null } }];
     stub.index = null;
     stub.liveProps.length = 0;
     stub.armed = true;
@@ -414,7 +414,7 @@ describe("App", () => {
     stub.index = null;
     await mount();
     expect(stub.liveProps.at(-1)?.newest).toBe("2024-05-28");
-    expect((stub.layouts.at(-1) as unknown as { storms?: unknown }).storms).toEqual([{ storm_date: "2024-05-28" }]);
+    expect((stub.layouts.at(-1) as unknown as { storms?: unknown }).storms).toEqual(stub.storms);
   });
 
   it("passes explicit table shape to LoadingState in ScorePane", async () => {
@@ -496,7 +496,7 @@ describe("ReceiptChip & ScopeDrawer accessibility", () => {
   });
 
   it("wraps Tab focus inside ScopeDrawer when open", async () => {
-    const { trapDrawerTab } = await import("./shell/scope-drawer");
+    const { trapDrawerTab } = await import("./shell/modal-focus");
     const focused: string[] = [];
     const first = { tagName: "BUTTON", closest: () => null, focus: () => focused.push("first") };
     const last = { tagName: "A", closest: () => null, focus: () => focused.push("last") };
@@ -692,9 +692,16 @@ describe("ReceiptChip & ScopeDrawer accessibility", () => {
     function DataProbe() {
       const vnode = DataPane({
         storm,
+        runTime: sampleReceipt.run_time,
+        reports: {
+          status: "ready",
+          data: { type: "FeatureCollection", receipt: sampleReceipt, features: [] },
+          retry: () => {},
+        },
         power: { status: "ready", data: null, retry: () => {} },
         internet: { status: "ready", data: null, retry: () => {} },
         fips: "48201",
+        onCounty: () => {},
       }) as VNode;
       const walk = (node: unknown) => {
         if (!node || typeof node !== "object") return;

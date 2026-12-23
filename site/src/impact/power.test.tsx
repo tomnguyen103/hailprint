@@ -1,7 +1,7 @@
 import type { ComponentChild, VNode } from "preact";
 import { describe, expect, it } from "vitest";
 import { DataError } from "../data/types";
-import { FORBIDDEN_WORD } from "../method/prose";
+import { FORBIDDEN_WORD } from "../test/prose";
 import { ODIN_LABEL } from "./power";
 import { fillNotes, InternetLegend, PowerFillControl, PowerLegend } from "./power-fill";
 

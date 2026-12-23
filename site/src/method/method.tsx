@@ -59,7 +59,7 @@ export function Method({ page }: { page: MethodPage }) {
       <ScopeDrawer id="method-scope" label="Method pages" title="Pages" open={pagesOpen} onClose={close} navRef={nav} onKeyDown={onNavKey}>
         <PageList page={page} onNavigate={close} />
       </ScopeDrawer>
-      <div class="workspace-main">
+      <div>
         <article class="reading prose" data-primary-region>
           <h1 class="reading-title">{content.title}</h1>
           <Blocks blocks={content.blocks} index={index} />

@@ -2,18 +2,11 @@ import type { ComponentChildren } from "preact";
 import { useCallback, useEffect, useState } from "preact/hooks";
 import type { Storm } from "../data/types";
 import type { Area } from "../router";
+import { useMedia } from "../state/media";
 import { useSidebar } from "../state/sidebar";
 import { Footer } from "./footer";
 import { RouteSidebar } from "./route-sidebar";
 import { TopBar } from "./top-bar";
-
-const DESKTOP_NAV_MEDIA = "(min-width: 768px)";
-
-function readDesktopNav(): boolean {
-  return typeof window !== "undefined" && typeof window.matchMedia === "function"
-    ? window.matchMedia(DESKTOP_NAV_MEDIA).matches
-    : true;
-}
 
 /** Corporate Standard v1 shell: skip link, full-height collapsible route sidebar (header holds the hamburger and brand), 56px top bar, main with footer inside. */
 export function Layout({
@@ -28,21 +21,12 @@ export function Layout({
   children: ComponentChildren;
 }) {
   const { expanded } = useSidebar();
-  const [isDesktop, setIsDesktop] = useState<boolean>(readDesktopNav);
+  const isDesktop = useMedia("(min-width: 768px)", true);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
 
   useEffect(() => {
-    if (typeof window === "undefined" || typeof window.matchMedia !== "function") return;
-    const mql = window.matchMedia(DESKTOP_NAV_MEDIA);
-    setIsDesktop(mql.matches);
-    if (mql.matches) setMobileNavOpen(false);
-    const onChange = (event: { matches: boolean }) => {
-      setIsDesktop(event.matches);
-      if (event.matches) setMobileNavOpen(false);
-    };
-    mql.addEventListener?.("change", onChange);
-    return () => mql.removeEventListener?.("change", onChange);
-  }, []);
+    if (isDesktop) setMobileNavOpen(false);
+  }, [isDesktop]);
 
   useEffect(() => {
     setMobileNavOpen(false);

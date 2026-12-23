@@ -22,7 +22,7 @@ function GuessResult({ index, guess, classMm }: { index: StormsIndex; guess: num
   const pairs = usePairsAll(index);
   const data = pairs.status === "ready" ? pairs.data : null;
   const table = useMemo(() => (data === null ? null : pooledRows(data, index.radius_km_default)), [data, index.radius_km_default]);
-  const receipt = useMemo(() => (data === null ? null : pooledReceipt(data, index)), [data, index]);
+  const receipt = useMemo(() => (data === null ? null : pooledReceipt(data)), [data]);
 
   if (pairs.status === "error") return <ErrorState error={pairs.error} onRetry={pairs.retry} />;
   if (pairs.status === "loading" || table === null) return pairs.showLoading ? <LoadingState file={FILE} shape="text" /> : null;

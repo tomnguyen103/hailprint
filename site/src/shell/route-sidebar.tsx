@@ -8,7 +8,7 @@ import { SidebarToggle } from "./sidebar-toggle";
 
 interface Props {
   active: Area | null;
-  isDesktop?: boolean;
+  isDesktop: boolean;
   mobileOpen: boolean;
   onToggleMobile?: () => void;
   onCloseMobile: () => void;
@@ -18,12 +18,7 @@ interface Props {
 export function RouteSidebar({ active, isDesktop, mobileOpen, onToggleMobile, onCloseMobile }: Props) {
   const { expanded, toggle } = useSidebar();
   const asideRef = useRef<HTMLElement>(null);
-  const desktop =
-    isDesktop ??
-    (typeof window !== "undefined" && typeof window.matchMedia === "function"
-      ? window.matchMedia("(min-width: 768px)").matches
-      : true);
-  const isMobileModal = mobileOpen && !desktop;
+  const isMobileModal = mobileOpen && !isDesktop;
 
   useModalFocusTrap(isMobileModal, asideRef);
 
@@ -32,7 +27,7 @@ export function RouteSidebar({ active, isDesktop, mobileOpen, onToggleMobile, on
       if (event.defaultPrevented) return;
       if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === "b") {
         event.preventDefault();
-        if (desktop) toggle();
+        if (isDesktop) toggle();
         else if (onToggleMobile) onToggleMobile();
         else toggle();
       } else if (isMobileModal && event.key === "Escape") {
@@ -44,7 +39,7 @@ export function RouteSidebar({ active, isDesktop, mobileOpen, onToggleMobile, on
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [desktop, isMobileModal, onCloseMobile, onToggleMobile, toggle]);
+  }, [isDesktop, isMobileModal, onCloseMobile, onToggleMobile, toggle]);
 
   return (
     <>
@@ -63,7 +58,7 @@ export function RouteSidebar({ active, isDesktop, mobileOpen, onToggleMobile, on
         data-mobile-open={isMobileModal}
       >
         <div class="route-sidebar-header">
-          {desktop ? (
+          {isDesktop ? (
             <SidebarToggle
               expanded={expanded}
               label={expanded ? "Collapse sidebar" : "Expand sidebar"}

@@ -1,7 +1,8 @@
 // On-demand slide-over peek drawer for inspecting secondary row metadata and receipts.
 import type { ComponentChildren } from "preact";
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useRef } from "preact/hooks";
 import type { Receipt } from "../data/types";
+import { useMedia } from "../state/media";
 import { useModalFocusTrap } from "./modal-focus";
 import { ReceiptList } from "./receipt-list";
 
@@ -17,19 +18,6 @@ type Props = {
   onClose: () => void;
   children?: ComponentChildren;
 };
-
-function useCoversPage(): boolean {
-  const query = () =>
-    typeof window !== "undefined" && typeof window.matchMedia === "function" ? window.matchMedia(COVERS_PAGE) : null;
-  const [covers, setCovers] = useState(() => query()?.matches ?? false);
-  useEffect(() => {
-    const media = query();
-    const onChange = (event: { matches: boolean }) => setCovers(event.matches);
-    media?.addEventListener?.("change", onChange);
-    return () => media?.removeEventListener?.("change", onChange);
-  }, []);
-  return covers;
-}
 
 /** Render an on-demand slide-over peek drawer for secondary row details and provenance receipts. */
 export function PeekDrawer({ open, title, subtitle, receipt, file = "pairs.json", onClose, children }: Props) {
@@ -62,7 +50,7 @@ export function PeekDrawer({ open, title, subtitle, receipt, file = "pairs.json"
     };
   }, [open]);
 
-  const coversPage = useCoversPage();
+  const coversPage = useMedia(COVERS_PAGE);
   const modal = open && coversPage;
   useModalFocusTrap(modal, drawerRef);
 

@@ -129,17 +129,8 @@ export interface MapHandle {
 }
 
 function setWarningTagClass(element: HTMLElement, code: string): void {
-  const variant = `warning-tag-${code.toLowerCase()}`;
-  if (element.classList && typeof element.classList.remove === "function" && typeof element.classList.add === "function") {
-    element.classList.remove("warning-tag-sv", "warning-tag-to", "warning-tag-ff");
-    element.classList.add("warning-tag", variant);
-    return;
-  }
-  const kept = (element.className || "")
-    .split(/\s+/)
-    .filter((cls) => cls.length > 0 && cls !== "warning-tag" && !cls.startsWith("warning-tag-"));
-  kept.push("warning-tag", variant);
-  element.className = kept.join(" ");
+  element.classList.remove("warning-tag-sv", "warning-tag-to", "warning-tag-ff");
+  element.classList.add("warning-tag", `warning-tag-${code.toLowerCase()}`);
 }
 
 function reduceMotion(): boolean {
@@ -174,7 +165,7 @@ export async function createMap(
   const observer =
     typeof ResizeObserver === "function"
       ? new ResizeObserver(() => {
-          map.resize?.();
+          map.resize();
         })
       : null;
   observer?.observe(container);
@@ -276,7 +267,7 @@ export function makeHandle(
     const visibleClasses = RULER.filter((m) => !hiddenClasses.has(m.threshold_mm)).map((m) => m.threshold_mm);
     for (const mark of RULER) show(fillLayerId(mark.threshold_mm), swathOn && !hiddenClasses.has(mark.threshold_mm));
     show("swath-outline", swathOn && visibleClasses.length > 0);
-    map.setFilter?.("swath-outline", ["in", ["get", "threshold_mm"], ["literal", visibleClasses]]);
+    map.setFilter("swath-outline", ["in", ["get", "threshold_mm"], ["literal", visibleClasses]]);
   };
   const renderReports = () => geojson(REPORTS_SOURCE)?.setData(reportsAtStep(reportsFile, cutoff));
   const syncTags = () => {
@@ -306,7 +297,7 @@ export function makeHandle(
         for (const layer of map.getStyle().layers) {
           if (layer.id === "background" || ("source" in layer && layer.source === BASEMAP_SOURCE)) map.removeLayer(layer.id);
         }
-        map.setSprite?.(spriteUrl(nextTheme));
+        map.setSprite(spriteUrl(nextTheme));
         for (const layer of basemapLayers(nextTheme)) map.addLayer(layer, POWER_FILL);
         for (const layer of basemapLabelLayers(nextTheme)) map.addLayer(layer, warningLayerId("SV"));
       }

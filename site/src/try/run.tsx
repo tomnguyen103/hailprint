@@ -11,8 +11,8 @@ import { useLoad } from "../state/load";
 import { useAllFiles } from "../state/pairs-all";
 import { clampRadiusKm, indexMaxRadiusKm, useRadiusKm } from "../state/radius";
 import { cliSequence } from "./cli-commands";
-import { csvOf } from "./csv";
-import { ScopeSelect, newestFirst } from "./try";
+import { csvOf, saveCsv } from "./csv";
+import { ScopeSelect } from "./try";
 
 const PAIRS_FILE = "pairs.json";
 const COPIED_MS = 1500;
@@ -52,7 +52,7 @@ function selectText(node: HTMLElement) {
 }
 
 export function Run({ index }: { index: StormsIndex }) {
-  const [date, setDate] = useState(newestFirst(index.storms)[0]?.storm_date ?? "");
+  const [date, setDate] = useState(index.storms[0]?.storm_date ?? "");
   const storm = index.storms.find((s) => s.storm_date === date);
   const pairs = useAllFiles<Pairs>(storm ? [storm.files.pairs] : [], guardPairs, index.run_time);
   const powerPath = storm?.files.power ?? null;
@@ -92,13 +92,7 @@ export function Run({ index }: { index: StormsIndex }) {
 
   const downloadCsv = (p: Pairs, radius: number) => {
     const rows = pool([rescore(p, radius)], [scoredCount(p, radius)]);
-    const url = URL.createObjectURL(new Blob([csvOf(rows)], { type: "text/csv;charset=utf-8" }));
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `score-${date}-R${radius}.csv`;
-    a.click();
-    // Revoke after the click has started the download; 0 ms races the fetch in some browsers.
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    saveCsv(`score-${date}-R${radius}.csv`, csvOf(rows));
   };
 
   return (
