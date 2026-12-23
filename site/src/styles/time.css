@@ -2,6 +2,8 @@
 
 .map-main {
   display: grid;
+  /* A taller inspector must not open space between the map, the slider, and the timeline */
+  align-content: start;
   gap: 12px;
   min-width: 0;
 }
