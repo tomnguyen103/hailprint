@@ -8,7 +8,9 @@ import json
 import os
 import re
 import sys
+import tempfile
 import time
+import traceback
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
@@ -602,6 +604,30 @@ def _upload_parcels(s3: Any, bucket: str, storm_dates: Sequence[date], data_dir:
     for key in sync_up(s3, bucket, keys, data_dir, SyncState()):
         print(key)
     return 0
+
+
+def run_scheduled(task: str, tries: int, *, env: Mapping[str, str] = os.environ) -> int:
+    """`run_cloud` with up to `tries` tries, each in a new empty root; the last result wins.
+
+    A missing storage variable raises before the first try. Exit 0 and exit 3 end the run.
+    """
+    Config.from_env(env)
+    for attempt in range(1, tries + 1):
+        with tempfile.TemporaryDirectory(prefix="hailprint-") as tmp:
+            try:
+                rc = run_cloud(task, root=Path(tmp), env=env)
+            except Exception:
+                _log(f"task {task}: try {attempt} of {tries} raised an error")
+                if attempt == tries:
+                    raise
+                traceback.print_exc()
+                continue
+        _log(f'{{"task": "{task}", "try": {attempt}, "exit": {rc}}}')
+        if rc in (0, publish_run.PARTIAL_EXIT) or attempt == tries:
+            break
+    if rc == publish_run.PARTIAL_EXIT:
+        _log(f"warning: {task} run was partial")
+    return rc
 
 
 def run_cloud(

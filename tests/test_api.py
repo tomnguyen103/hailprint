@@ -12,8 +12,9 @@ from http.server import ThreadingHTTPServer
 
 import pytest
 
-from hailprint import live, mesh, paths, publish, web
-from tests.test_live import NOW, QUIET, FakeMrms, _drop, mrms
+from hailprint import cloud, live, mesh, odin, paths, publish, web
+from tests.test_cloud import VALID_ENV, FakeS3
+from tests.test_live import NOW, ODIN_GROUPED, QUIET, FakeMrms, _drop, mrms
 
 LIVE_CACHE = "public, max-age=0, s-maxage=600, stale-while-revalidate=86400, stale-if-error=86400"
 KINDS = {"now": "live", "swath": "swath", "reports": "reports", "warnings": "warnings"}
@@ -140,3 +141,162 @@ def test_linux_install_holds_the_native_eccodes_library():
     lock = tomllib.loads((paths.ROOT / "uv.lock").read_text(encoding="utf-8"))
     project = next(p for p in lock["package"] if p["name"] == "hailprint")
     assert {"name": "eccodeslib", "marker": "sys_platform == 'linux'"} in project["dependencies"]
+
+
+SCHEDULE = {"ce-type": "com.vercel.schedule.v1beta"}
+TRIES = {"nightly": 2, "odin": 3}
+
+
+@pytest.fixture
+def storage(monkeypatch):
+    for name, value in VALID_ENV.items():
+        monkeypatch.setenv(name, value)
+
+
+@pytest.fixture
+def runs(monkeypatch, storage):
+    """Replace `cloud.run_cloud`. `results` holds the exit codes or errors of the tries."""
+    state = {"results": [0], "calls": []}
+
+    def run_cloud(task, *, root, env):
+        state["calls"].append((task, root, list(root.iterdir())))
+        results = state["results"]
+        result = results.pop(0) if len(results) > 1 else results[0]
+        if isinstance(result, Exception):
+            raise result
+        return result
+
+    monkeypatch.setattr(cloud, "run_cloud", run_cloud)
+    return state
+
+
+def run_task(task: str, headers: dict[str, str] = SCHEDULE):
+    with serve(load_handler(task)) as base:
+        status, answer_headers, body = call(f"{base}/api/{task}", method="POST", headers=headers)
+    assert answer_headers["Cache-Control"] == "no-store"
+    return status, json.loads(body)
+
+
+@pytest.mark.parametrize("task", ["nightly", "odin"])
+def test_a_scheduled_call_runs_the_task_once_in_an_empty_root(runs, task):
+    """US-03.1"""
+    assert run_task(task) == (200, {"task": task, "exit": 0, "partial": False})
+
+    [(ran, root, content)] = runs["calls"]
+    assert (ran, content) == (task, [])
+    assert not root.exists() and root != paths.ROOT
+
+
+def test_a_scheduled_odin_run_uploads_the_day_file(monkeypatch, storage):
+    """US-03.1 on the real code path, with a fake bucket and a fixed ODIN answer."""
+    s3 = FakeS3()
+    monkeypatch.setattr(cloud, "s3_client", lambda config: s3)
+    monkeypatch.setattr(odin, "fetch", lambda: ODIN_GROUPED)
+
+    assert run_task("odin")[0] == 200
+
+    [(bucket, key, _)] = s3.puts
+    assert bucket == "hailprint-state" and key.startswith("derived/odin/odin-")
+
+
+def test_a_partial_run_is_done_with_one_warning(runs, capsys):
+    """US-03.2"""
+    runs["results"] = [3]
+
+    assert run_task("nightly") == (200, {"task": "nightly", "exit": 3, "partial": True})
+
+    assert len(runs["calls"]) == 1
+    assert capsys.readouterr().err.count("warning:") == 1
+
+
+@pytest.mark.parametrize("headers", [{}, {"ce-type": "com.example.other"}])
+def test_a_call_that_is_not_a_schedule_run_starts_nothing(runs, headers):
+    """US-03.3"""
+    status, _ = run_task("nightly", headers)
+
+    assert status == 400
+    assert runs["calls"] == []
+
+
+def test_a_second_run_in_one_process_gets_409(monkeypatch, storage):
+    """US-03.4"""
+    entered, release = threading.Event(), threading.Event()
+
+    def slow(task, *, root, env):
+        entered.set()
+        assert release.wait(30)
+        return 0
+
+    monkeypatch.setattr(cloud, "run_cloud", slow)
+    with serve(load_handler("odin")) as base:
+        url = f"{base}/api/odin"
+        first: list[int] = []
+        thread = threading.Thread(
+            target=lambda: first.append(call(url, method="POST", headers=SCHEDULE)[0])
+        )
+        thread.start()
+        assert entered.wait(30)
+        second = call(url, method="POST", headers=SCHEDULE)[0]
+        release.set()
+        thread.join()
+
+    assert (second, first) == (409, [200])
+
+
+@pytest.mark.parametrize("result", [RuntimeError("the bucket at /secret/path is down"), 1])
+@pytest.mark.parametrize("task", ["nightly", "odin"])
+def test_a_failed_run_tries_again_then_answers_500(runs, capsys, task, result):
+    """US-03.5"""
+    runs["results"] = [result]
+
+    assert run_task(task) == (500, {"error": f"the {task} run failed"})
+
+    assert len(runs["calls"]) == TRIES[task]
+    assert len({root for _, root, _ in runs["calls"]}) == TRIES[task]
+    err = capsys.readouterr().err
+    assert ("the bucket at /secret/path is down" if result != 1 else '"exit": 1') in err
+
+
+def test_a_run_that_passes_on_the_second_try_answers_200(runs):
+    """US-03.5"""
+    runs["results"] = [OSError("reset"), 0]
+
+    assert run_task("odin")[0] == 200
+    assert len(runs["calls"]) == 2
+
+
+def test_a_missing_storage_variable_ends_the_run_at_once(runs, monkeypatch, capsys):
+    """US-03.5"""
+    monkeypatch.delenv("SUPABASE_S3_REGION")
+
+    assert run_task("nightly")[0] == 500
+
+    assert runs["calls"] == []
+    err = capsys.readouterr().err
+    assert "SUPABASE_S3_REGION" in err
+    assert VALID_ENV["SUPABASE_S3_SECRET_ACCESS_KEY"] not in err
+
+
+def test_a_failed_odin_run_changes_no_file(monkeypatch, storage):
+    """US-03.5"""
+    s3 = FakeS3()
+    monkeypatch.setattr(cloud, "s3_client", lambda config: s3)
+    monkeypatch.setattr(odin, "fetch", lambda: "not json")
+
+    assert run_task("odin")[0] == 500
+    assert s3.puts == []
+
+
+def test_vercel_config_names_each_function_and_schedule():
+    config = json.loads((paths.ROOT / "vercel.json").read_text(encoding="utf-8"))
+    functions = config["functions"]
+    assert all((paths.ROOT / path).is_file() for path in functions)
+    assert functions["api/live.py"]["maxDuration"] == 60
+    assert "experimentalTriggers" not in functions["api/live.py"]
+    for name, cron in (("nightly", "0 14 * * *"), ("odin", "0 * * * *")):
+        entry = functions[f"api/{name}.py"]
+        assert entry["experimentalTriggers"] == [{"type": "schedule/v1beta"}]
+        assert entry["maxDuration"] == 300
+        assert config["schedules"][name] == {"schedule": cron, "function": f"api/{name}"}
+    assert set(config["schedules"]) == {"nightly", "odin"}
+    assert len({entry["excludeFiles"] for entry in functions.values()}) == 1

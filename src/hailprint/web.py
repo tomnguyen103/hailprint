@@ -10,11 +10,14 @@ import traceback
 from datetime import UTC, datetime
 from http.server import BaseHTTPRequestHandler
 
-from hailprint import live, mesh
+from hailprint import cloud, live, mesh, publish_run
 
 LIVE_CACHE = "public, max-age=0, s-maxage=600, stale-while-revalidate=86400, stale-if-error=86400"
+SCHEDULE_EVENT = "com.vercel.schedule.v1beta"
 # One build needs about 500 MB, so one process runs one build at a time.
 _BUILD_LOCK = threading.Lock()
+# `cloud` changes module globals for a run, so one process runs one task at a time.
+_RUN_LOCK = threading.Lock()
 
 
 def _utc_now() -> datetime:
@@ -52,3 +55,33 @@ class LiveHandler(_JsonHandler):
             self.send_json(502, json.dumps({"error": "live data is not available"}))
             return
         self.send_json(200, body, LIVE_CACHE)
+
+
+class TaskHandler(_JsonHandler):
+    """A private function that only the schedule trigger calls."""
+
+    task: str
+    tries: int
+
+    def do_POST(self) -> None:
+        length = self.headers.get("Content-Length", "0")
+        if length.isdigit():
+            self.rfile.read(int(length))
+        if self.headers.get("ce-type") != SCHEDULE_EVENT:
+            self.send_json(400, json.dumps({"error": "not a schedule run"}))
+            return
+        if not _RUN_LOCK.acquire(blocking=False):
+            self.send_json(409, json.dumps({"error": "a run is active"}))
+            return
+        try:
+            rc = cloud.run_scheduled(self.task, self.tries)
+        except Exception:
+            traceback.print_exc()
+            rc = None
+        finally:
+            _RUN_LOCK.release()
+        if rc not in (0, publish_run.PARTIAL_EXIT):
+            self.send_json(500, json.dumps({"error": f"the {self.task} run failed"}))
+            return
+        partial = rc == publish_run.PARTIAL_EXIT
+        self.send_json(200, json.dumps({"task": self.task, "exit": rc, "partial": partial}))
