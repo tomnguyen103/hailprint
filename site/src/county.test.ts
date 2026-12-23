@@ -4,11 +4,14 @@ import type { FeatureCollection, MultiPolygon } from "geojson";
 import { afterEach, describe, expect, it } from "vitest";
 import { setFetch, type Fetch } from "./data/fetch";
 import { DataError } from "./data/types";
-import { HARRIS_BBOX, METRO_BBOX, PAD_DEG, contains, fetchCounties, harrisFeature, resetCounties } from "./county";
+import { HARRIS_BBOX, METRO_BBOX, contains, fetchCounties, harrisFeature, resetCounties } from "./county";
 
 const FILE = fileURLToPath(new URL("../public/counties.geojson", import.meta.url));
 const text = readFileSync(FILE, "utf8");
 const counties = JSON.parse(text) as FeatureCollection<MultiPolygon>;
+
+/** The pad that the Python `county.bbox()` adds around the outline, in degrees. */
+const PAD_DEG = 0.05;
 
 type Corner = [number, number];
 const harris = counties.features.filter((f) => f.properties?.["fips"] === "48201");
@@ -42,7 +45,6 @@ describe("HARRIS_BBOX", () => {
   });
 
   it("contains every Harris vertex with the 0.05 degree pad", () => {
-    expect(PAD_DEG).toBe(0.05);
     const [minLon, minLat, maxLon, maxLat] = HARRIS_BBOX;
     const points = corners(harris);
     expect(points.length).toBeGreaterThan(100);
