@@ -11,7 +11,7 @@ import {
   VIEW_LABELS,
   href,
 } from "../router";
-import { CASE_STUDIES } from "../storms/select";
+import { CASE_STUDIES, landingStorm } from "../storms/select";
 
 export const RECENT_KEY = "hailprint-recent-searches";
 export const MAX_RECENT = 5;
@@ -73,27 +73,6 @@ const TRY_SEARCH_ITEMS: readonly { id: string; title: string; subtitle: string; 
   },
 ];
 
-/** Select the default showcase storm date using the same impact priority as `/storms`. */
-export function landingStormDate(storms: readonly Storm[]): string | null {
-  const picked =
-    storms.find(
-      (s) =>
-        Boolean(s.files) &&
-        s.files.power !== null &&
-        s.files.internet !== null &&
-        (s.report_count ?? 0) >= 5,
-    ) ??
-    storms.find((s) => Boolean(s.files) && s.files.power !== null && s.files.internet !== null) ??
-    storms.find((s) => Boolean(s.files) && s.files.power !== null) ??
-    storms.find(
-      (s) =>
-        Boolean(s.files) &&
-        (s.files.power !== null || s.files.internet !== null || s.files.warnings !== null),
-    ) ??
-    storms[0];
-  return picked?.storm_date ?? null;
-}
-
 /** Read deduplicated recent search item IDs from storage, capped at `MAX_RECENT`. */
 export function readRecentIds(): string[] {
   try {
@@ -146,7 +125,7 @@ function groupItems(list: readonly GlobalSearchItem[]): SearchGroup[] {
 
 /** Build the searchable catalog of Live, Storm, Scorecard, Tool, County, Method, and Pipeline items. */
 export function buildSearchItems(storms: readonly Storm[]): GlobalSearchItem[] {
-  const landingDate = landingStormDate(storms);
+  const landingDate = landingStorm(storms)?.storm_date ?? null;
 
   const liveItem: GlobalSearchItem = {
     id: "live",

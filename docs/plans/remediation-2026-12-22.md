@@ -140,7 +140,7 @@ Each row waits for one answer. The recommendation is the default that the plan a
 **Cleanup**
 
 - S-33 to S-37, U-22 to U-29, U-32, U-33: code that only tests use, repeated helpers, and unused CSS.
-- D-15: `needs_bash` in `tests/conftest.py` is unused. That file has your uncommitted work, so it is unchanged.
+- D-15: `needs_bash` in `tests/conftest.py` is unused.
 - D-20 to D-25: old status lines in the roadmap, plan v5, the week 8 report, and the refactor review.
 - D-26 to D-29: `design.md` lacks the map tokens and the drawer close button. A `plot.py` comment says that the site uses the same colours, and it does not.
 - D-38: two SPC fixtures hold the same bytes.
@@ -157,9 +157,9 @@ The owner approved each recommendation on 2026-12-22. One pull request from `fix
 | 2 | Done | An upload of the parcel files (ticket 5) needs the storage variables, which only the owner has. |
 | 3 | Part | Ticket 1 prints the seconds of each step. Ticket 2 waits for one nightly run with these numbers. The failure alert is a setting in the Trigger.dev dashboard. |
 | 4 | Done | The schema and the browser guard require the same keys. |
-| 5 | Done | U-23 to U-25, U-27 to U-29, U-33, and part of U-32 stay on the list. |
+| 5 | Done | None. |
 | 6 | Part | Ticket 3 (P-19) waits for new secret variables, which only the owner can set. |
-| 7 | Part | Done: one S3 listing, the raster attributes, the warnings filter, the matrix on the Curve view, and the site code that only tests used. Also done: S-33, S-36, and U-22, one helper each for the age text and the point-in-polygon test. Open: the dead guards and sorts of S-34, S-35, and S-37, small Python helpers that tests use, and P-16. |
+| 7 | Part | Done: one S3 listing, the raster attributes, the warnings filter, the matrix on the Curve view, and the site code that only tests used. Also done: S-33, S-36, and U-22, one helper each for the age text and the point-in-polygon test. S-34, S-35, S-37, U-23 to U-25, U-27 to U-29, U-32, U-33, and D-15 are done too. Open: small Python helpers that tests use, and P-16. |
 | 8 | Done | The rest of the captures stay in git (R-10). |
 
 One ticket is one reviewable change with one check. Each pull request can merge alone, except where "After" names another.
