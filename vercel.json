@@ -8,16 +8,16 @@
   "functions": {
     "api/live.py": {
       "maxDuration": 60,
-      "excludeFiles": "{site,tests,docs,data,out,node_modules,.scratch}/**"
+      "excludeFiles": "site/**"
     },
     "api/nightly.py": {
       "maxDuration": 300,
-      "excludeFiles": "{site,tests,docs,data,out,node_modules,.scratch}/**",
+      "excludeFiles": "site/**",
       "experimentalTriggers": [{ "type": "schedule/v1beta" }]
     },
     "api/odin.py": {
       "maxDuration": 300,
-      "excludeFiles": "{site,tests,docs,data,out,node_modules,.scratch}/**",
+      "excludeFiles": "site/**",
       "experimentalTriggers": [{ "type": "schedule/v1beta" }]
     }
   },

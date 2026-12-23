@@ -308,3 +308,20 @@ def test_vercel_config_names_each_function_and_schedule():
         assert config["schedules"][name] == {"schedule": cron, "function": f"api/{name}"}
     assert set(config["schedules"]) == {"nightly", "odin"}
     assert len({entry["excludeFiles"] for entry in functions.values()}) == 1
+
+
+def test_a_deploy_uploads_only_the_folders_of_the_build():
+    """The Vercel CLI does not read .gitignore, and data/raw holds the HCAD owner fields."""
+    lines = (paths.ROOT / ".vercelignore").read_text(encoding="utf-8").splitlines()
+    rules = [line for line in lines if line and not line.startswith("#")]
+    assert rules[0] == "/*"
+    assert {rule for rule in rules if rule.startswith("!")} == {
+        "!/api",
+        "!/site",
+        "!/src",
+        "!/.python-version",
+        "!/pyproject.toml",
+        "!/uv.lock",
+        "!/vercel.json",
+    }
+    assert "/site/data" in rules
