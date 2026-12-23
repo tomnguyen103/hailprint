@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url";
 import type { ComponentChild, VNode } from "preact";
 import { describe, expect, it } from "vitest";
 import { guardLive, guardReports, guardSwath, guardWarnings } from "../data/guard";
-import { FORBIDDEN_WORD } from "../method/prose";
+import { FORBIDDEN_WORD } from "../test/prose";
 import type { LiveData } from "../state/live";
 import { formatAge } from "./freshness";
 import { LiveViewContent, statusSentence } from "./live-view";

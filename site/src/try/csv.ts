@@ -91,3 +91,13 @@ export function pointCsvOf(
   return `${lines.join("\n")}\n`;
 }
 
+/** Download `csv` as a file named `name`. */
+export function saveCsv(name: string, csv: string): void {
+  const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = name;
+  a.click();
+  // Revoke after the click has started the download; 0 ms races the fetch in some browsers.
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}

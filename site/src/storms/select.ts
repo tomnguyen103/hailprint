@@ -81,33 +81,22 @@ export function availableCaseStudies(storms: readonly Storm[]): CaseStudy[] {
  */
 export function landingStorm(storms: readonly Storm[]): Storm | undefined {
   return (
-    storms.find(
-      (s) =>
-        Boolean(s.files) &&
-        s.files.power !== null &&
-        s.files.internet !== null &&
-        (s.report_count ?? 0) >= 5,
-    ) ??
-    storms.find((s) => Boolean(s.files) && s.files.power !== null && s.files.internet !== null) ??
-    storms.find((s) => Boolean(s.files) && s.files.power !== null) ??
-    storms.find((s) => Boolean(s.files) && hasImpactLayer(s)) ??
+    storms.find((s) => s.files.power !== null && s.files.internet !== null && (s.report_count ?? 0) >= 5) ??
+    storms.find((s) => s.files.power !== null && s.files.internet !== null) ??
+    storms.find((s) => s.files.power !== null) ??
+    storms.find(hasImpactLayer) ??
     storms[0]
   );
 }
 
-/** Years newest first; dates newest first inside each year. */
+/** The storms of each year, in the newest-first order that `guardIndex` requires. */
 export function groupByYear(storms: readonly Storm[]): { year: string; storms: Storm[] }[] {
   const byYear = new Map<string, Storm[]>();
   for (const storm of storms) {
     const year = storm.storm_date.slice(0, 4);
     byYear.set(year, [...(byYear.get(year) ?? []), storm]);
   }
-  return [...byYear.entries()]
-    .sort(([a], [b]) => b.localeCompare(a))
-    .map(([year, list]) => ({
-      year,
-      storms: [...list].sort((a, b) => b.storm_date.localeCompare(a.storm_date)),
-    }));
+  return [...byYear.entries()].map(([year, list]) => ({ year, storms: list }));
 }
 
 /** The ZIP rows of one class, largest count first, ZIP ascending on a tie, "unknown" last. */

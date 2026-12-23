@@ -9,7 +9,7 @@ import { ReceiptChip } from "../shell/receipt-chip";
 import { EmptyState, ErrorState, LoadingState } from "../shell/states";
 import { useLoad } from "../state/load";
 import { useSparseFiles } from "../state/pairs-all";
-import { zipCsvOf } from "../try/csv";
+import { saveCsv, zipCsvOf } from "../try/csv";
 import { crossStormZipLedger, zipRows } from "./select";
 
 const FILE = "zip-counts.json";
@@ -71,15 +71,8 @@ function ParcelsTable({
   const filteredRows =
     trimmed === "" ? rowsWithShare : rowsWithShare.filter((r) => r.zip.toLowerCase().includes(trimmed));
 
-  const downloadZipCsv = () => {
-    const csv = zipCsvOf(rowsWithShare, stormDate, selected);
-    const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `zip-counts-${stormDate}-${selected}mm.csv`;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-  };
+  const downloadZipCsv = () =>
+    saveCsv(`zip-counts-${stormDate}-${selected}mm.csv`, zipCsvOf(rowsWithShare, stormDate, selected));
 
   const ledgerItemError = allZipsLoad.itemErrors.find((e) => e !== null) ?? null;
   const zipStormCount = index ? index.storms.filter((s) => s.files.zip_counts !== null).length : 0;

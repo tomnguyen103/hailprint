@@ -6,7 +6,6 @@ import {
   type Receipt,
   type Source,
   type Storm,
-  type StormsIndex,
   type TableRow,
 } from "./data/types";
 import { rescore, skill } from "./rescore";
@@ -80,43 +79,15 @@ export function pooledRows(pairs: Pairs[], radius: number): { rows: PooledRow[];
 }
 
 /** Aggregate receipt over a set of pairs files: date range, deduplicated source list, and distinct run times and package versions. */
-export function pooledReceipt(
-  pairs: readonly Pairs[],
-  index?: Pick<StormsIndex, "confidence" | "run_time" | "package_version">,
-): Receipt | null {
+export function pooledReceipt(pairs: readonly Pairs[]): Receipt | null {
   if (pairs.length === 0) return null;
-  const first = pairs[0]!.receipt;
-  const dates = [...new Set(pairs.map((p) => p.receipt?.storm_date).filter((d): d is string => Boolean(d)))].sort();
-  const stormDate =
-    dates.length === 0 ? "" : dates.length === 1 ? dates[0]! : `${dates[0]} to ${dates[dates.length - 1]}`;
-  const runTimes = [...new Set(pairs.map((p) => p.receipt?.run_time).filter((t): t is string => Boolean(t)))].sort();
-  const runTime =
-    runTimes.length === 0
-      ? (index?.run_time ?? first?.run_time ?? "")
-      : runTimes.length === 1
-        ? runTimes[0]!
-        : runTimes.join(", ");
-  const versions = [
-    ...new Set(pairs.map((p) => p.receipt?.package_version).filter((v): v is string => Boolean(v))),
-  ].sort();
-  const packageVersion =
-    versions.length === 0
-      ? (index?.package_version ?? first?.package_version ?? "")
-      : versions.length === 1
-        ? versions[0]!
-        : versions.join(", ");
-  const confidences = [
-    ...new Set(pairs.map((p) => p.receipt?.confidence).filter((c): c is string => Boolean(c))),
+  const distinct = (key: "storm_date" | "run_time" | "package_version" | "confidence") => [
+    ...new Set(pairs.map((p) => p.receipt[key])),
   ];
-  const confidence =
-    confidences.length === 0
-      ? (index?.confidence ?? first?.confidence ?? "")
-      : confidences.length === 1
-        ? confidences[0]!
-        : confidences.join(" | ");
+  const dates = distinct("storm_date").sort();
   const byKey = new Map<string, { source: string; product: string; files: Set<string> }>();
   for (const p of pairs) {
-    for (const s of p.receipt?.sources ?? []) {
+    for (const s of p.receipt.sources) {
       const key = `${s.source}|${s.product}`;
       const existing = byKey.get(key);
       if (existing) existing.files.add(s.file);
@@ -132,11 +103,11 @@ export function pooledReceipt(
     return { source, product, file };
   });
   return {
-    storm_date: stormDate,
+    storm_date: dates.length === 1 ? dates[0]! : `${dates[0]} to ${dates[dates.length - 1]}`,
     sources,
-    confidence,
-    run_time: runTime,
-    package_version: packageVersion,
+    confidence: distinct("confidence").join(" | "),
+    run_time: distinct("run_time").sort().join(", "),
+    package_version: distinct("package_version").sort().join(", "),
   };
 }
 
@@ -165,10 +136,7 @@ export function filterCohort(
   const filteredPairs =
     cohort === "all"
       ? [...pairs]
-      : pairs.filter((p, idx) => {
-          const d = p.receipt?.storm_date ?? storms[idx]?.storm_date;
-          return d !== undefined && allowedDates.has(d);
-        });
+      : pairs.filter((p) => allowedDates.has(p.receipt.storm_date));
   return { storms: filteredStorms, pairs: filteredPairs };
 }
 

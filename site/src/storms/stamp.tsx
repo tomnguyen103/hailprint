@@ -26,30 +26,22 @@ export function sliderCell(step: number): number | null {
   return step < CELLS * STEPS_PER_HOUR ? Math.floor(step / STEPS_PER_HOUR) : null;
 }
 
+/** `Stamp` keys this button by storm date, so a new date starts with no copy result. */
 function StampCopyButton({ storm, receipt }: { storm: Storm; receipt: Receipt }) {
-  const [result, setResult] = useState<{ date: string; text: "Copied" | "Copy failed" } | null>(null);
+  const [shown, setShown] = useState<"Copied" | "Copy failed" | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const stormDateRef = useRef(storm.storm_date);
-  stormDateRef.current = storm.storm_date;
-  useEffect(() => {
-    clearTimeout(timer.current);
-    setResult(null);
-    return () => clearTimeout(timer.current);
-  }, [storm.storm_date]);
+  useEffect(() => () => clearTimeout(timer.current), []);
 
-  const shown = result !== null && result.date === storm.storm_date ? result.text : null;
   const copyFieldNote = async () => {
-    const date = storm.storm_date;
     let text: "Copied" | "Copy failed" = "Copied";
     try {
       await navigator.clipboard.writeText(formatStormFieldNote(storm, receipt));
     } catch {
       text = "Copy failed";
     }
-    if (stormDateRef.current !== date) return;
     clearTimeout(timer.current);
-    setResult({ date, text });
-    timer.current = setTimeout(() => setResult(null), COPIED_MS);
+    setShown(text);
+    timer.current = setTimeout(() => setShown(null), COPIED_MS);
   };
 
   return (

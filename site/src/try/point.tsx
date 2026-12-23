@@ -18,7 +18,7 @@ import { useSwathsAll } from "../state/swaths-all";
 import { useTheme } from "../state/theme";
 import { useMap } from "../storms/map/use-map";
 import "../styles/map.css";
-import { pointCsvOf } from "./csv";
+import { pointCsvOf, saveCsv } from "./csv";
 import {
   type StormPinRow,
   type StormPointDistances,
@@ -380,16 +380,12 @@ export function PointCheck({ index }: { index: StormsIndex }) {
                   <button
                     type="button"
                     class="button button-small"
-                    onClick={() => {
-                      const csv = pointCsvOf(visibleRows, activePoint, radiusKm);
-                      const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
-                      const url = URL.createObjectURL(blob);
-                      const a = document.createElement("a");
-                      a.href = url;
-                      a.download = `hailprint-point-${activePoint[1].toFixed(4)}_${activePoint[0].toFixed(4)}-r${radiusKm}km.csv`;
-                      a.click();
-                      setTimeout(() => URL.revokeObjectURL(url), 1000);
-                    }}
+                    onClick={() =>
+                      saveCsv(
+                        `hailprint-point-${activePoint[1].toFixed(4)}_${activePoint[0].toFixed(4)}-r${radiusKm}km.csv`,
+                        pointCsvOf(visibleRows, activePoint, radiusKm),
+                      )
+                    }
                   >
                     Download CSV ({visibleRows.length})
                   </button>

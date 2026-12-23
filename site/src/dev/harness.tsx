@@ -1,6 +1,7 @@
 import { render } from "preact";
 import { setFetch } from "../data/fetch";
 import { navigate } from "../router";
+import "./harness.css";
 
 // The harness keeps one scenario in sessionStorage and reloads the page, so the fake
 // fetch is in place before the first render. No production module imports this file.

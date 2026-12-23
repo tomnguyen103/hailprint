@@ -10,14 +10,11 @@ import { SubTabs } from "../shell/sub-tabs";
 import { useAllFiles } from "../state/pairs-all";
 import { clampRadiusKm, indexMaxRadiusKm } from "../state/radius";
 import { Compare } from "./compare";
-import { newestFirst } from "./compare-data";
 import { PointCheck } from "./point";
 import { Run } from "./run";
 import { Tune } from "./tune";
 
 export const ALL_SCOPE = "all";
-
-export { newestFirst };
 
 /** A labelled native select: "All storm dates" (when `withAll`) then every storm date newest first. */
 export function ScopeSelect({
@@ -39,7 +36,7 @@ export function ScopeSelect({
       <label for={id}>{label}</label>
       <select id={id} class="mono" value={value} onChange={(event) => onChange(event.currentTarget.value)}>
         {withAll ? <option value={ALL_SCOPE}>All storm dates</option> : null}
-        {newestFirst(storms).map((s) => (
+        {storms.map((s) => (
           <option key={s.storm_date} value={s.storm_date}>
             {s.storm_date}
           </option>
@@ -64,8 +61,8 @@ export function useScopeRows(index: StormsIndex, scope: string, radius: number) 
   const table = useMemo(() => (data === null ? null : pooledRows(data, activeRadius)), [data, activeRadius]);
   const first = data?.[0];
   const receipt = useMemo(
-    () => (data === null ? null : scope === ALL_SCOPE ? pooledReceipt(data, index) : (first?.receipt ?? null)),
-    [data, scope, index, first],
+    () => (data === null ? null : scope === ALL_SCOPE ? pooledReceipt(data) : (first?.receipt ?? null)),
+    [data, scope, first],
   );
   return {
     load,

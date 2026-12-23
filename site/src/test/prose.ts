@@ -1,10 +1,9 @@
 // The prose budget for the Method pages: the fold stays under 120 words, a sentence under 26,
 // no sentence opens with an -ing form, passive auxiliary forms are absent, and the forbidden word never appears.
-import type { Block, Page } from "./content";
+import type { Block, Page } from "../method/content";
 
 export const FOLD_WORDS = 120;
 export const SENTENCE_WORDS = 25;
-export const BLOCK_WORDS = 25;
 /** `swath.FORBIDDEN_WORD` in Python; joined here so the word itself stays out of the site source. */
 export const FORBIDDEN_WORD = ["dam", "age"].join("");
 const PASSIVE_VOICE =
@@ -70,12 +69,12 @@ export function proseFindings(content: Record<string, Page>): Finding[] {
   return findings;
 }
 
-/** Return findings for any prose paragraph block that exceeds BLOCK_WORDS (25 words). */
+/** Return findings for any prose paragraph block that exceeds SENTENCE_WORDS. */
 export function blockFindings(content: Record<string, Page>): Finding[] {
   const findings: Finding[] = [];
   for (const [page, body] of Object.entries(content)) {
     for (const block of body.blocks) {
-      if (block.kind === "prose" && wordCount(block.text) > BLOCK_WORDS) {
+      if (block.kind === "prose" && wordCount(block.text) > SENTENCE_WORDS) {
         findings.push({ page, rule: "block", text: block.text });
       }
     }

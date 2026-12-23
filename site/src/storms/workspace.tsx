@@ -121,7 +121,7 @@ export function Workspace({ index, storm, tab }: Props) {
         </button>
       </div>
       <ScopeSidebar storms={index.storms} current={storm} open={datesOpen} onClose={closeDates} />
-      <div class="workspace-main">
+      <div>
         <h1 class="visually-hidden">Storms, {storm.storm_date}</h1>
         {caseStudies.length > 0 ? (
           <div class="case-studies-bar" role="group" aria-label="Field-note case studies">

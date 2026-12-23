@@ -20,6 +20,7 @@ import { objectName } from "../../ruler";
 import { Link } from "../../shell/link";
 import { ReceiptChip, getActiveReceiptChipId } from "../../shell/receipt-chip";
 import { useModalFocusTrap } from "../../shell/modal-focus";
+import { useMedia } from "../../state/media";
 import { clearPin, getPinState, isMetroCoordinate, setPin, usePin } from "../../state/pin";
 import {
   type DirectWarning,
@@ -93,7 +94,7 @@ export function CountySection({ file, step, fips, onPick, onStep }: CountyProps)
               {onStep !== undefined ? (
                 <button
                   type="button"
-                  class="button button-small inspector-jump"
+                  class="button button-small"
                   onClick={() => onStep(peak.peakStep!)}
                 >
                   Jump to peak
@@ -153,7 +154,7 @@ export function InternetSection({ file, step, fips, onStep }: InternetProps) {
               {onStep !== undefined ? (
                 <button
                   type="button"
-                  class="button button-small inspector-jump"
+                  class="button button-small"
                   onClick={() => onStep(trough.troughStep!)}
                 >
                   Jump to trough
@@ -206,7 +207,7 @@ export function WarningsSection({ point, file, step, onStep }: WarningsSectionPr
                   {onStep !== undefined && w.firstStep !== null ? (
                     <button
                       type="button"
-                      class="button button-small inspector-jump"
+                      class="button button-small"
                       onClick={() => onStep(w.firstStep!)}
                     >
                       Jump
@@ -234,7 +235,7 @@ export function WarningsSection({ point, file, step, onStep }: WarningsSectionPr
                     {onStep !== undefined && w.firstStep !== null ? (
                       <button
                         type="button"
-                        class="button button-small inspector-jump"
+                        class="button button-small"
                         onClick={() => onStep(w.firstStep!)}
                       >
                         Jump
@@ -476,19 +477,7 @@ export function Inspector(props: InspectorProps) {
     setCopiedNote(true);
     copyTimerRef.current = setTimeout(() => setCopiedNote(false), 2000);
   };
-  const [isMobile, setIsMobile] = useState<boolean>(() =>
-    typeof window !== "undefined" && typeof window.matchMedia === "function"
-      ? window.matchMedia("(width < 768px)").matches
-      : false,
-  );
-  useEffect(() => {
-    if (typeof window === "undefined" || typeof window.matchMedia !== "function") return;
-    const mql = window.matchMedia("(width < 768px)");
-    setIsMobile(mql.matches);
-    const onChange = (event: { matches: boolean }) => setIsMobile(event.matches);
-    mql.addEventListener?.("change", onChange);
-    return () => mql.removeEventListener?.("change", onChange);
-  }, []);
+  const isMobile = useMedia("(width < 768px)");
   useModalFocusTrap(isMobile, panel);
   useEffect(() => {
     if (!isMobile || typeof document === "undefined" || typeof document.querySelector !== "function") return;
@@ -498,11 +487,7 @@ export function Inspector(props: InspectorProps) {
   }, [isMobile]);
 
   useEffect(() => {
-    const mobile =
-      typeof window !== "undefined" && typeof window.matchMedia === "function"
-        ? window.matchMedia("(width < 768px)").matches
-        : false;
-    if (!mobile) panel.current?.focus();
+    if (!isMobile) panel.current?.focus();
     const onKey = (event: KeyboardEvent) => {
       if (event.defaultPrevented || getActiveReceiptChipId() !== null) return;
       if (event.key === "Escape") props.onClose();

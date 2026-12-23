@@ -1,0 +1,9 @@
+.harness {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  padding: 8px var(--gutter);
+  border-top: 1px dashed var(--border);
+  background: var(--bg);
+}

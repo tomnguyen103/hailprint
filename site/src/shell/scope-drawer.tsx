@@ -1,11 +1,8 @@
 import type { ComponentChildren, RefObject } from "preact";
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useRef } from "preact/hooks";
 import "../styles/scope.css";
-import { trapDrawerTab, useModalFocusTrap } from "./modal-focus";
-
-export { trapDrawerTab, useModalFocusTrap };
-
-const DESKTOP_MEDIA = "(min-width: 1280px)";
+import { useMedia } from "../state/media";
+import { useModalFocusTrap } from "./modal-focus";
 
 /** Close on Escape while `open` is true and the event was not already handled by an inner or top-bar overlay. */
 function useEscape(open: boolean, onClose: () => void): void {
@@ -27,24 +24,11 @@ function useEscape(open: boolean, onClose: () => void): void {
 
 /** Track whether the viewport is below the 1280 px docked sidebar breakpoint, and close an open drawer when crossing to >= 1280 px. */
 function useDrawerViewport(open: boolean, onClose: () => void): boolean {
-  const readBelow = () =>
-    typeof window !== "undefined" && typeof window.matchMedia === "function"
-      ? !window.matchMedia(DESKTOP_MEDIA).matches
-      : true;
-  const [belowDesktop, setBelowDesktop] = useState<boolean>(readBelow);
+  const docked = useMedia("(min-width: 1280px)");
   useEffect(() => {
-    if (typeof window === "undefined" || typeof window.matchMedia !== "function") return;
-    const mql = window.matchMedia(DESKTOP_MEDIA);
-    setBelowDesktop(!mql.matches);
-    if (mql.matches && open) onClose();
-    const onChange = (event: { matches: boolean }) => {
-      setBelowDesktop(!event.matches);
-      if (event.matches && open) onClose();
-    };
-    mql.addEventListener?.("change", onChange);
-    return () => mql.removeEventListener?.("change", onChange);
-  }, [open, onClose]);
-  return belowDesktop;
+    if (docked && open) onClose();
+  }, [docked, open, onClose]);
+  return !docked;
 }
 
 interface Props {

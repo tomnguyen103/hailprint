@@ -595,10 +595,6 @@
     min-height: 44px;
   }
 
-  .legend-item {
-    font-size: 12px;
-  }
-
   .layer-row input,
   .map-frame .maplibregl-ctrl-group button,
   .map-frame .maplibregl-ctrl-attrib-button {

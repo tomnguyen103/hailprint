@@ -8,6 +8,11 @@ import { isMetroCoordinate, setPin } from "../state/pin";
 import { reportStep } from "../time/step";
 import { objectForSize } from "./select";
 
+function swathDistance(distM: number | null): string {
+  if (distM === null) return "no swath";
+  return distM === 0 ? "0.0 km (inside)" : `${(distM / 1000).toFixed(1)} km`;
+}
+
 type FilterOutcome = "all" | ReportOutcome;
 
 interface Props {
@@ -127,12 +132,7 @@ export function ReportClassifierTable({
               </tr>
             ) : (
               rows.map((r) => {
-                const distText =
-                  r.dist_m === null
-                    ? "no swath"
-                    : r.dist_m === 0
-                      ? "0.0 km (inside)"
-                      : `${(r.dist_m / 1000).toFixed(1)} km`;
+                const distText = swathDistance(r.dist_m);
                 return (
                   <tr key={r.id} data-outcome={r.outcome}>
                     <td>
@@ -190,11 +190,7 @@ export function ReportClassifierTable({
               <dd>{OUTCOME_LABELS[peekReport.outcome]}</dd>
               <dt>Nearest swath</dt>
               <dd class="mono">
-                {peekReport.dist_m === null
-                  ? "no swath"
-                  : peekReport.dist_m === 0
-                    ? "0.0 km (inside)"
-                    : `${(peekReport.dist_m / 1000).toFixed(1)} km`}
+                {swathDistance(peekReport.dist_m)}
               </dd>
               <dt>Crop edge distance</dt>
               <dd class="mono">{`${(peekReport.edge_m / 1000).toFixed(1)} km`}</dd>
