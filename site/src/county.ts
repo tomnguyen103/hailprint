@@ -8,9 +8,6 @@ import { type Bbox, HARRIS_BBOX, contains } from "./geometry";
 
 export { type Bbox, HARRIS_BBOX, contains };
 
-/** The pad the Python `county.bbox()` adds around the outline, in degrees. */
-export const PAD_DEG = 0.05;
-
 /** `uv run python -c "from hailprint.county import metro_bbox; print(metro_bbox())"`, already padded. */
 export const METRO_BBOX: Bbox = [-96.242208, 28.77556588, -94.303383, 30.680284];
 

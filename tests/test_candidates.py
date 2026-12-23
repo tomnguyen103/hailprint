@@ -27,6 +27,14 @@ def test_convective_day_shifts_cst_to_the_spc_day(day, clock, want):
     assert candidates.convective_day(day, clock) == want
 
 
+def _harris_days(path):
+    return candidates._harris_days_from_df(candidates._read_wcm(path, candidates.USECOLS))
+
+
+def _wcm_last_day(path):
+    return candidates._wcm_last_day_from_df(candidates._read_wcm(path, ["date", "time"]))
+
+
 def _wcm_csv(tmp_path, tz=None, drop_tz=False):
     rows = pd.DataFrame(
         {
@@ -53,7 +61,7 @@ def _wcm_csv(tmp_path, tz=None, drop_tz=False):
 
 
 def test_harris_days_keeps_tx_rows_with_201_in_any_f_column(tmp_path):
-    df = candidates.harris_days(_wcm_csv(tmp_path))
+    df = _harris_days(_wcm_csv(tmp_path))
 
     assert df["storm_date"].tolist() == [date(2024, 5, 28)]
     assert df["report_count"].tolist() == [3]
@@ -64,24 +72,24 @@ def test_harris_days_rejects_a_harris_row_with_another_time_zone(tmp_path):
     path = _wcm_csv(tmp_path, tz=[3, 9, 3, 3, 3])
 
     with pytest.raises(ValueError, match="9"):
-        candidates.harris_days(path)
+        _harris_days(path)
 
 
 def test_harris_days_ignores_the_time_zone_of_a_row_outside_harris(tmp_path):
     path = _wcm_csv(tmp_path, tz=[3, 3, 3, 9, 9])
 
-    assert candidates.harris_days(path)["report_count"].tolist() == [3]
+    assert _harris_days(path)["report_count"].tolist() == [3]
 
 
 def test_harris_days_is_the_same_on_a_second_call(tmp_path):
     path = _wcm_csv(tmp_path)
 
-    pd.testing.assert_frame_equal(candidates.harris_days(path), candidates.harris_days(path))
+    pd.testing.assert_frame_equal(_harris_days(path), _harris_days(path))
 
 
 def test_harris_days_without_a_tz_column_names_the_column(tmp_path):
     with pytest.raises(ValueError, match="tz"):
-        candidates.harris_days(_wcm_csv(tmp_path, drop_tz=True))
+        _harris_days(_wcm_csv(tmp_path, drop_tz=True))
 
 
 def test_rank_sorts_by_count_then_size_and_drops_days_before_the_archive():
@@ -166,7 +174,7 @@ def test_fetch_database_wraps_a_short_read(tmp_path, monkeypatch):
 
 @needs_wcm
 def test_wcm_database_counts_for_the_oracle_days():
-    df = candidates.harris_days(candidates.WCM_PATH).set_index("storm_date")
+    df = _harris_days(candidates.WCM_PATH).set_index("storm_date")
     assert df.loc[date(2024, 5, 28), "report_count"] == 9
     assert df.loc[date(2024, 5, 29), "report_count"] == 1
 
@@ -209,7 +217,7 @@ def _all_days(tmp_path, index, today=date(2026, 10, 26)):
 
 
 def test_wcm_last_day_is_the_last_convective_day_of_any_row(tmp_path):
-    assert candidates.wcm_last_day(_wcm_csv(tmp_path)) == WCM_END
+    assert _wcm_last_day(_wcm_csv(tmp_path)) == WCM_END
 
 
 def test_all_days_fills_a_day_after_the_wcm_end_from_the_daily_csv(tmp_path, monkeypatch):
@@ -587,7 +595,7 @@ def test_wcm_zip_rejects_oversized_uncompressed_entry(tmp_path, monkeypatch):
     path = _wcm_csv(tmp_path)
     monkeypatch.setattr(candidates, "MAX_WCM_UNCOMPRESSED_BYTES", 10)
     with pytest.raises(RuntimeError, match="zip uncompressed size exceeds 10 bytes"):
-        candidates.harris_days(path)
+        _harris_days(path)
 
 
 def test_wcm_chunk_selection_handles_unsorted_dates_midnight_rollovers_nulls_and_non_iso(
@@ -618,8 +626,8 @@ def test_wcm_chunk_selection_handles_unsorted_dates_midnight_rollovers_nulls_and
     iso_zip = tmp_path / "unsorted.csv.zip"
     rows.to_csv(iso_zip, index=False, compression={"method": "zip", "archive_name": "wcm.csv"})
 
-    assert candidates.wcm_last_day(iso_zip) == date(2025, 6, 10)
-    harris = candidates.harris_days(iso_zip)
+    assert _wcm_last_day(iso_zip) == date(2025, 6, 10)
+    harris = _harris_days(iso_zip)
     assert harris["storm_date"].tolist() == [date(2024, 5, 28)]
     assert harris["report_count"].tolist() == [2]
     assert harris["max_size_in"].tolist() == [2.25]
@@ -630,7 +638,7 @@ def test_wcm_chunk_selection_handles_unsorted_dates_midnight_rollovers_nulls_and
     slash_rows.to_csv(
         slash_zip, index=False, compression={"method": "zip", "archive_name": "wcm.csv"}
     )
-    assert candidates.wcm_last_day(slash_zip) == date(2025, 6, 9)
+    assert _wcm_last_day(slash_zip) == date(2025, 6, 9)
 
     for label, bad_date, bad_time in (
         ("bad_time", "2024-05-20", "BAD_TIME"),
@@ -646,7 +654,7 @@ def test_wcm_chunk_selection_handles_unsorted_dates_midnight_rollovers_nulls_and
             corrupt_zip, index=False, compression={"method": "zip", "archive_name": "wcm.csv"}
         )
         with pytest.raises(ValueError):
-            candidates.wcm_last_day(corrupt_zip)
+            _wcm_last_day(corrupt_zip)
 
 
 def test_all_days_leaves_out_a_malformed_day_and_ranks_the_others(tmp_path, monkeypatch, capsys):

@@ -159,7 +159,7 @@ The owner approved each recommendation on 2026-12-22. One pull request from `fix
 | 4 | Done | The schema and the browser guard require the same keys. |
 | 5 | Done | None. |
 | 6 | Part | Ticket 3 (P-19) waits for new secret variables, which only the owner can set. |
-| 7 | Part | Done: one S3 listing, the raster attributes, the warnings filter, the matrix on the Curve view, and the site code that only tests used. Also done: S-33, S-36, and U-22, one helper each for the age text and the point-in-polygon test. S-34, S-35, S-37, U-23 to U-25, U-27 to U-29, U-32, U-33, and D-15 are done too. Open: small Python helpers that tests use, and P-16. |
+| 7 | Part | Done: one S3 listing, the raster attributes, the warnings filter, the matrix on the Curve view, and the site code that only tests used. Also done: S-33, S-36, and U-22, one helper each for the age text and the point-in-polygon test. S-34, S-35, S-37, U-23 to U-25, U-27 to U-29, U-32, U-33, and D-15 are done too. `harris_days` and `wcm_last_day` moved to their tests. Three helpers stay: `convective_day` and `share_bin`, which the local branch `test/property-invariants` calls, and `metro_bbox`, the documented source of the basemap bounds. Open: P-16. |
 | 8 | Done | The rest of the captures stay in git (R-10). |
 
 One ticket is one reviewable change with one check. Each pull request can merge alone, except where "After" names another.

@@ -161,22 +161,12 @@ def _harris_days_from_df(df: pd.DataFrame) -> pd.DataFrame:
     return grouped.reset_index().assign(report_source="wcm")
 
 
-def harris_days(path: Path) -> pd.DataFrame:
-    """Return Harris County WCM rows grouped by convective day; public WCM reader."""
-    return _harris_days_from_df(_read_wcm(path, USECOLS))
-
-
 def _wcm_last_day_from_df(df: pd.DataFrame) -> date:
     return (
         (pd.to_datetime(df["date"] + " " + df["time"]) - pd.Timedelta(CST_TO_CONVECTIVE))
         .max()
         .date()
     )
-
-
-def wcm_last_day(path: Path) -> date:
-    """Return the last convective day in a WCM archive; public boundary helper."""
-    return _wcm_last_day_from_df(_read_wcm(path, ["date", "time"]))
 
 
 def _known_absent(marker: Path, today: date) -> bool:
