@@ -118,7 +118,7 @@ export function Stamp({ storm, reports, step, indexReceipt, datesOpen = false, o
       <ReceiptChip receipt={indexReceipt} file="storms.json" />
       <StampCopyButton key={storm.storm_date} storm={storm} receipt={indexReceipt} />
       {reports.status === "ready" ? (
-        <span class="visually-hidden">{times.map(cellFor).filter((c) => c !== null).length} reports placed, within 50 km of Harris County</span>
+        <span class="visually-hidden">{reportCountText(times.map(cellFor).filter((c) => c !== null).length)} placed, within 50 km of Harris County</span>
       ) : null}
     </div>
   );

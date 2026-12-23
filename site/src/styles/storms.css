@@ -193,6 +193,12 @@
   font-family: var(--font-sans);
 }
 
+/* The ZIP column is the narrow one of the parcel pane */
+.zip-table th,
+.zip-table td {
+  padding-inline: 8px;
+}
+
 .class-pick-item,
 .report-cell {
   display: inline-flex;
