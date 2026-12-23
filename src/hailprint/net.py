@@ -48,7 +48,7 @@ _deadline: float | None = None  # monotonic; `time_limit` sets it for every thre
 
 @contextlib.contextmanager
 def time_limit(seconds: float) -> Iterator[None]:
-    """No request of the block starts after `seconds`, and no socket wait passes that time.
+    """No request of the block starts after `seconds`; its socket timeout is at most the time left.
 
     The block replaces an outer limit, and its end restores that limit.
     """

@@ -196,6 +196,7 @@ def test_two_simultaneous_requests_make_one_build(live_url, upstream, monkeypatc
 def test_a_failed_build_after_an_old_answer_stores_nothing(live_url, upstream):
     call(live_url)
     kept = web._last
+    assert kept is not None
     upstream["client"] = FakeMrms({})
     upstream["now"] = NOW + timedelta(seconds=600)
 

@@ -93,7 +93,7 @@ cloud.py      Supabase S3 synchronization (sync_down, sync_up with SHA-256 diges
               run_scheduled runs one task with its tries, each in a new temporary root, inside net.time_limit(NET_LIMIT_S = 220 s), and the Supabase token request is outside that limit; the public key pattern keeps `live/` out of sync_down, sync_up, and the mirror delete; nightly and backfill return 3 when a step fails before a clean publish, mint a fresh S3 client before upload, sync state up on every exit code, and sync public up on publish exit 0 or 3; odin uploads only its own day keys
 live.py       the live view: newest_key (today or the previous UTC day folder) -> the newest MESH_Max_1440min_00.50 key (the live window [T-24 h, T]) and MESH_Max_60min_00.50 key ->
               build_swath (mesh.decode + swath.build_swaths); window_reports, window_warnings, power_now fill the optional layers (ok: false on a failure);
-              the four optional texts are read in parallel and share one deadline, SOURCE_WAIT_S = 25 s;
+              the six network reads run in threads and share one deadline, SOURCE_WAIT_S = 25 s;
               bundle validates every part (`now` follows live.schema.json) and joins them into one JSON document; a MESH failure raises, so no document exists
 web.py        the HTTP handlers of the files under api/: LiveHandler (GET /api/live, 502 on a failed build, no query string; a process keeps a good answer for LIVE_FRESH_S = 600 s and s-maxage is the rest of that time) and TaskHandler (POST from the schedule trigger only, one run per process);
               api/live.py, api/nightly.py, and api/odin.py are thin files that set the handler class, because Vercel finds a function by its file

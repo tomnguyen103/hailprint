@@ -1348,7 +1348,6 @@ def test_sync_down_rejects_dot_and_empty_segments_before_exclude_and_writes(
             ("derived/",),
             data_dir,
             public=False,
-            exclude_prefixes=("derived/odin/",),
         )
 
     assert not data_dir.exists() or list(data_dir.rglob("*")) == []

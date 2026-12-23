@@ -3,6 +3,7 @@
 import gzip
 import json
 import threading
+import time
 from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
@@ -549,21 +550,70 @@ def test_live_names_the_commit_of_a_deployed_build(monkeypatch):
     assert answer(NOW, mrms(), QUIET)["now"]["commit"] == "7ef0040abcde"
 
 
-def test_a_hanging_source_fails_alone_and_build_does_not_wait_for_it(monkeypatch):
+class HangingMrms(FakeMrms):
+    """The bucket accepts the key listing of `product` and sends nothing until `release`."""
+
+    def __init__(self, objects: dict[str, bytes], product: str, release: threading.Event) -> None:
+        super().__init__(objects)
+        self.product, self.release = product, release
+
+    def list_objects_v2(self, *, Bucket, Prefix="", ContinuationToken=None):
+        if self.product in Prefix:
+            self.release.wait(20)
+        return super().list_objects_v2(Bucket=Bucket, Prefix=Prefix)
+
+
+def test_hanging_sources_fail_alone_and_share_one_wait(monkeypatch):
     release = threading.Event()
 
-    def hang(start, end):
-        release.wait(10)
-        return QUIET.warnings(start, end)
+    def hang(*_window):
+        release.wait(20)
+        return ""
 
-    monkeypatch.setattr(live, "SOURCE_WAIT_S", 0.5, raising=False)
+    monkeypatch.setattr(live, "SOURCE_WAIT_S", 2)
+    client = HangingMrms(mrms().objects, live.HOUR_PRODUCT, release)
+    began = time.monotonic()
     try:
-        docs = live.build(NOW, mrms(), replace(QUIET, warnings=hang)).docs
+        docs = live.build(NOW, client, replace(QUIET, warnings=hang, odin=hang)).docs
+        waited = time.monotonic() - began
+    finally:
+        release.set()
+
+    assert waited < 5  # one wait for each of the three sources takes 6 s
+    rows = docs["now"]["sources"]
+    assert [(row["product"], row["message"]) for row in rows if not row["ok"]] == [
+        (product, "TimeoutError: no answer in 2 s")
+        for product in (
+            live.HOUR_PRODUCT,
+            live.sbw.METADATA["product"],
+            live.odin.METADATA["product"],
+        )
+    ]
+    assert docs["now"]["mesh"]["max_mesh_mm"] == pytest.approx(30.0)
+    assert docs["now"]["last_hour"] is None
+    assert docs["now"]["power"] is None
+
+
+def test_a_hanging_mesh_day_file_ends_the_build(monkeypatch):
+    release = threading.Event()
+    monkeypatch.setattr(live, "SOURCE_WAIT_S", 0.2)
+    try:
+        with pytest.raises(RuntimeError, match="no answer in 0.2 s"):
+            live.build(NOW, HangingMrms(mrms().objects, live.mesh.PRODUCT, release), QUIET)
         assert not release.is_set()
     finally:
         release.set()
 
-    failed = [row for row in docs["now"]["sources"] if not row["ok"]]
-    assert [row["message"] for row in failed] == ["TimeoutError: no answer in 0.5 s"]
-    assert failed[0]["source"] == live.sbw.METADATA["source"]
-    assert docs["now"]["power"] is not None
+
+def test_the_two_mesh_files_share_no_folder():
+    """Two threads that make one folder can fail the path check of `mesh.local_path`."""
+    folders: list[Path] = []
+
+    class Recorder(FakeMrms):
+        def download_file(self, Bucket, Key, Filename):
+            folders.append(Path(Filename).parent)
+            super().download_file(Bucket, Key, Filename)
+
+    live.build(NOW, Recorder(mrms().objects), QUIET)
+
+    assert len(set(folders)) == 2

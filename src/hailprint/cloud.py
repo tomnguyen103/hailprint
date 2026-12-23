@@ -169,13 +169,11 @@ def sync_down(
     *,
     max_bytes: int = MAX_BYTES,
     public: bool = False,
-    exclude_prefixes: Iterable[str] = (),
     prior_state: SyncState | None = None,
 ) -> SyncState:
     state = SyncState()
     seen: set[str] = set()
     prefix_tuple = tuple(prefixes)
-    exclude_tuple = tuple(exclude_prefixes)
     to_fetch: list[tuple[str, Path]] = []
     for prefix in prefix_tuple:
         for key, etag, size in mesh.list_objects(client, bucket, prefix):
@@ -185,8 +183,6 @@ def sync_down(
             if not _matches_prefix(key, prefix_tuple):
                 raise ValueError("unsafe S3 key")
             _validate_key(key, local_base, public=False)
-            if any(key.startswith(ex) for ex in exclude_tuple):
-                continue
             if public and not _PUBLIC_KEY_RE.fullmatch(key):
                 continue
             if size is not None and size > max_bytes:

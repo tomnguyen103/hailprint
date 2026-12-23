@@ -67,7 +67,7 @@ class LiveHandler(_JsonHandler):
             traceback.print_exc()
             self.send_json(502, json.dumps({"error": "live data is not available"}))
             return
-        # process age plus CDN age stays at LIVE_FRESH_S
+        # process age plus CDN age stays near LIVE_FRESH_S; a slow build adds its own time
         self.send_json(
             200, body, LIVE_CACHE.format(int(LIVE_FRESH_S - (now - built).total_seconds()))
         )

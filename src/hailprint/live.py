@@ -29,7 +29,7 @@ SPC_URL = "https://www.spc.noaa.gov/climo/reports/{day}_hail.csv"
 SPC_FILES = ("yesterday_hail.csv", "today_hail.csv")
 SBW_FILE = "sbw_interval.geojson"
 SHARE_DECIMALS = 4
-# The function stops at 60 s, and one source with its retries can take 91 s.
+# The function stops at 60 s, and one source with its retries can take 91 s. All reads share this.
 SOURCE_WAIT_S = 25
 # A failed optional source raises one of these; the source gets ok: false and the run goes on.
 SOURCE_ERRORS = (RuntimeError, ValueError, OSError, http.client.HTTPException)
@@ -119,8 +119,18 @@ def build_swath(path: Path, storm_date: date) -> tuple[gpd.GeoDataFrame, float |
     return swath.build_swaths(da, storm_date), swath.max_mesh_mm(da)
 
 
-def _fetch(client, key: str, raw_dir: Path) -> Path:
-    return mesh.download_many([key], raw_dir, client=client)[0]
+def _newest_file(client, product: str, now: datetime, raw_dir: Path) -> tuple[str, Path]:
+    """The newest key of the product and its downloaded file."""
+    key = newest_key(client, product, now)
+    # its own folder: on Windows the path check of mesh can fail while a thread makes the folder
+    return key, mesh.download_many([key], raw_dir / product, client=client)[0]
+
+
+def _read[T](future: Future[T], deadline: float) -> T:
+    """The answer of one network read; TimeoutError when the shared deadline passes first."""
+    if not wait([future], timeout=max(0.0, deadline - time.monotonic())).done:
+        raise TimeoutError(f"no answer in {SOURCE_WAIT_S} s")
+    return future.result()
 
 
 def _clean_message(message: str) -> str:
@@ -162,12 +172,14 @@ def _failed(source: str, product: str, exc: Exception, *, fetched_at: datetime) 
     )
 
 
-def _last_hour(client, now: datetime, raw_dir: Path) -> tuple[Doc | None, Doc]:
+def _last_hour(
+    hour_file: Future[tuple[str, Path]], deadline: float, now: datetime
+) -> tuple[Doc | None, Doc]:
     """The last-hour block and its source row. A failure gives None and an `ok: false` row."""
     try:
-        key = newest_key(client, HOUR_PRODUCT, now)
+        key, path = _read(hour_file, deadline)
         valid = valid_time(key)
-        max_mm = swath.max_mesh_mm(mesh.decode(_fetch(client, key, raw_dir)))
+        max_mm = swath.max_mesh_mm(mesh.decode(path))
     except SOURCE_ERRORS as exc:
         return None, _failed(mesh.BUCKET, HOUR_PRODUCT, exc, fetched_at=now)
     block = {"key": key, "valid_time": publish.utc_text(valid), "max_mesh_mm": max_mm}
@@ -250,13 +262,6 @@ def power_now(text: str, run_time: datetime) -> tuple[Doc, datetime]:
     return {"customers_out": sum(sums.values()), "counties": counties}, slot
 
 
-def _read(future: Future[str], deadline: float) -> str:
-    """The text of one optional source; TimeoutError when the shared deadline passes first."""
-    if not wait([future], timeout=max(0.0, deadline - time.monotonic())).done:
-        raise TimeoutError(f"no answer in {SOURCE_WAIT_S} s")
-    return future.result()
-
-
 def build(now: datetime, client, fetchers: Fetchers) -> LiveResult:
     """The live parts for `now`. A missing or broken 1440-minute file raises RuntimeError.
 
@@ -264,17 +269,27 @@ def build(now: datetime, client, fetchers: Fetchers) -> LiveResult:
     empty layer or a null `power`, and the other sources stay. The layer receipts carry the
     window end as their run time, so a rerun on the same inputs gives the same layer bytes.
     """
-    with tempfile.TemporaryDirectory(prefix="hailprint-live-") as tmp:
+    deadline = time.monotonic() + SOURCE_WAIT_S
+    pool = ThreadPoolExecutor(max_workers=6)  # one for each read
+    # a read that hangs can still hold a file here
+    with tempfile.TemporaryDirectory(prefix="hailprint-live-", ignore_cleanup_errors=True) as tmp:
         raw_dir = Path(tmp)
-        key = newest_key(client, mesh.PRODUCT, now)
-        end = valid_time(key)
-        start = end - WINDOW
-        storm_date = storm_date_of(end)
+        day_file = pool.submit(_newest_file, client, mesh.PRODUCT, now, raw_dir)
+        hour_file = pool.submit(_newest_file, client, HOUR_PRODUCT, now, raw_dir)
         try:
-            swaths, max_mm = build_swath(_fetch(client, key, raw_dir), storm_date)
-        except (ValueError, RuntimeError) as exc:
-            raise RuntimeError(_clean_message(f"{key}: {exc}")) from exc
-        last_hour, hour_source = _last_hour(client, now, raw_dir)
+            key, path = _read(day_file, deadline)
+            end = valid_time(key)
+            start = end - WINDOW
+            storm_date = storm_date_of(end)
+            swaths, max_mm = build_swath(path, storm_date)
+        except SOURCE_ERRORS as exc:
+            raise RuntimeError(_clean_message(f"{mesh.PRODUCT}: {exc}")) from exc
+        spc_today = pool.submit(fetchers.spc_today)
+        spc_yesterday = pool.submit(fetchers.spc_yesterday)
+        warnings_text = pool.submit(fetchers.warnings, start, now)
+        odin_text = pool.submit(fetchers.odin)
+        pool.shutdown(wait=False)  # a hanging read ends later on its own
+        last_hour, hour_source = _last_hour(hour_file, deadline, now)
     name = key.rsplit("/", 1)[1]
     sources = [_source(mesh.BUCKET, mesh.PRODUCT, True, end, None, fetched_at=now), hour_source]
 
@@ -283,14 +298,6 @@ def build(now: datetime, client, fetchers: Fetchers) -> LiveResult:
 
     def empty(origins: list[dict[str, str]]) -> Doc:
         return {"type": "FeatureCollection", "receipt": rcpt(origins), "features": []}
-
-    pool = ThreadPoolExecutor(max_workers=4)
-    deadline = time.monotonic() + SOURCE_WAIT_S
-    spc_today = pool.submit(fetchers.spc_today)
-    spc_yesterday = pool.submit(fetchers.spc_yesterday)
-    warnings_text = pool.submit(fetchers.warnings, start, now)
-    odin_text = pool.submit(fetchers.odin)
-    pool.shutdown(wait=False)  # a hanging read ends later on its own
 
     spc_origins = [
         {"source": REPORT_SOURCE, "product": publish.SPC_PRODUCT, "file": f} for f in SPC_FILES
