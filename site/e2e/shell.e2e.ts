@@ -467,21 +467,26 @@ test.describe("Compare with failed reports", () => {
   });
 });
 
+/** Open the storm map and pick a point, so the inspector shows. */
+async function openInspector(page: Page) {
+  await page.goto("/storms/2026-08-28/map");
+  const canvas = page.locator(".map-frame .maplibregl-canvas").first();
+  await expect(canvas).toBeVisible();
+  // A click before the style loads picks nothing, so the click repeats until the inspector opens.
+  await expect(async () => {
+    const box = (await canvas.boundingBox())!;
+    await page.mouse.click(box.x + box.width * 0.42, box.y + box.height * 0.36);
+    await expect(page.locator(".inspector")).toBeVisible({ timeout: 1000 });
+  }).toPass();
+}
+
 test.describe("Point inspector receipt", () => {
   test.use({ viewport: { width: 1280, height: 900 } });
 
   test("the receipt button of the first list holds one line of text", async ({ page }) => {
     test.skip(!existsSync("public/basemap.pmtiles"), "the map draws its canvas only with a basemap file");
-    await page.goto("/storms/2026-08-28/map");
-    const canvas = page.locator(".map-frame .maplibregl-canvas").first();
-    await expect(canvas).toBeVisible();
+    await openInspector(page);
     const chip = page.locator(".inspector > .receipt-list .chip").first();
-    // A click before the style loads picks nothing, so the click repeats until the inspector opens.
-    await expect(async () => {
-      const box = (await canvas.boundingBox())!;
-      await page.mouse.click(box.x + box.width * 0.42, box.y + box.height * 0.36);
-      await expect(chip).toBeVisible({ timeout: 1000 });
-    }).toPass();
     await expect(chip).toHaveText("swath.geojson");
     await page.evaluate(() => document.fonts.ready);
     const lines = await chip.evaluate((el) => {
@@ -515,7 +520,6 @@ for (const [width, height] of [
           await expect(credit).toBeVisible();
           if (failed) await expect(page.locator(".map-note")).toContainText("County lines off.");
           await page.waitForLoadState("networkidle");
-          // Compare stacks one credit per side, so the hit can be the credit of the other side.
           const hit = await credit.evaluate((el) => {
             el.scrollIntoView({ block: "center", behavior: "instant" });
             const box = el.getBoundingClientRect();
@@ -532,3 +536,75 @@ for (const [width, height] of [
     }
   });
 }
+
+for (const [width, height] of [
+  [1280, 720],
+  [1920, 1080],
+] as const) {
+  test.describe(`Map panels with the inspector open (${width}x${height})`, () => {
+    test.use({ viewport: { width, height } });
+
+    test("the panels over the map stay in the frame and clear of the credit", async ({ page }) => {
+      test.skip(!existsSync("public/basemap.pmtiles"), "the map draws a credit only with a basemap file");
+      await openInspector(page);
+      // The fixture has no power file, so the style gives the inspector the height that real data gives it.
+      await page.addStyleTag({ content: ".inspector { min-height: 75rem; }" });
+      const credit = page.locator(".map-frame .maplibregl-ctrl-attrib");
+      const hit = await credit.evaluate((el) => {
+        el.scrollIntoView({ block: "center", behavior: "instant" });
+        const box = el.getBoundingClientRect();
+        const top = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+        return top !== null && el.contains(top) ? "credit" : (top?.outerHTML.slice(0, 80) ?? "nothing");
+      });
+      expect(hit).toBe("credit");
+      const past = await page.locator(".map-stage").evaluate((stage) => {
+        const frame = stage.querySelector(".map-frame")!.getBoundingClientRect();
+        return [...stage.querySelectorAll(".map-controls, .map-legends")]
+          .filter((el) => getComputedStyle(el).position === "absolute")
+          .filter((el) => el.getBoundingClientRect().bottom > frame.bottom)
+          .map((el) => el.className);
+      });
+      expect(past).toEqual([]);
+      const empty = await page.locator(".map-stage").evaluate((stage) => {
+        const last = Math.max(...[...stage.children].map((el) => el.getBoundingClientRect().bottom));
+        return stage.getBoundingClientRect().bottom - last;
+      });
+      expect(empty).toBeLessThan(1);
+    });
+  });
+}
+
+test.describe("Map panel width", () => {
+  test.use({ viewport: { width: 1280, height: 900 } });
+
+  test("a control panel over the map is 224 px wide and 12 px from the frame", async ({ page }) => {
+    await page.goto("/storms/2026-08-28/map");
+    await expect(page.locator(".map-controls .layers")).toBeVisible();
+    const box = await page.locator(".map-stage").evaluate((stage) => {
+      const frame = stage.querySelector(".map-frame")!.getBoundingClientRect();
+      const panel = stage.querySelector(".map-pin-controls")!.getBoundingClientRect();
+      return { width: panel.width, right: frame.right - panel.right, top: panel.top - frame.top };
+    });
+    expect(box).toEqual({ width: 224, right: 12, top: 12 });
+  });
+});
+
+test("Compare has one credit that opens and shuts at each swipe position", async ({ page }) => {
+  test.skip(!existsSync("public/basemap.pmtiles"), "the map draws a credit only with a basemap file");
+  await page.goto("/try/compare");
+  await expect(page.locator(".compare-map .maplibregl-canvas")).toHaveCount(2);
+  await page.waitForLoadState("networkidle");
+  const credit = page.locator(".maplibregl-ctrl-attrib");
+  await expect(credit).toHaveCount(1);
+  for (const swipe of ["0", "50", "100"]) {
+    await page.locator(".compare-swipe").fill(swipe);
+    await expect(credit).toBeVisible();
+    const button = credit.locator(".maplibregl-ctrl-attrib-button");
+    const open = () => credit.evaluate((el) => el.classList.contains("maplibregl-compact-show"));
+    const before = await open();
+    await button.click();
+    expect(await open()).toBe(!before);
+    await button.click();
+    expect(await open()).toBe(before);
+  }
+});

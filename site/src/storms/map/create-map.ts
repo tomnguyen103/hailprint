@@ -154,7 +154,8 @@ export async function createMap(
     style: style(theme, basemap),
     bounds: HARRIS_BBOX as LngLatBoundsLike,
     fitBoundsOptions: { padding: FIT_PADDING },
-    attributionControl: basemap ? { compact: true } : false,
+    // A map with no controls is the second side of Compare; the credit of the first side is above it.
+    attributionControl: basemap && options?.navigation !== false ? { compact: true } : false,
     // On touch, one finger scrolls the page and two fingers move the map; a mouse keeps wheel zoom.
     cooperativeGestures: window.matchMedia("(pointer: coarse)").matches,
   });
