@@ -157,7 +157,7 @@ describe("useLive", () => {
     expect(last().data?.now.run_time).toBe("2024-05-29T12:16:00Z");
     expect(last().data?.swath).toBeNull();
     expect(last().data?.notes).toHaveLength(1);
-    expect(last().data?.notes[0]).toMatch(/^swath\.geojson: /);
+    expect(last().data?.notes[0]).toMatch(/^swath: /);
   });
 
   it("keeps the shown run time when a refresh has an older one (US-02.4)", async () => {
@@ -176,7 +176,7 @@ describe("useLive", () => {
     expect(last().data?.warnings).toBeNull();
     expect(last().data?.swath?.features).toHaveLength(6);
     expect(last().data?.reports?.features).toHaveLength(10);
-    expect(last().data?.notes).toEqual(["warnings.geojson: receipt is not an object"]);
+    expect(last().data?.notes).toEqual(["warnings: receipt is not an object"]);
   });
 
   it.each([

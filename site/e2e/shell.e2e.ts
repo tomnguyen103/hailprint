@@ -23,6 +23,9 @@ test.beforeEach(async ({ page }) => {
 test("/live makes one request to /api/live, none to live/now.json, and shows the freshness dot (US-02.1)", async ({ page }) => {
   const paths: string[] = [];
   page.on("request", (request) => paths.push(new URL(request.url()).pathname));
+  // a new answer gets no early refresh, so a slow machine counts the same requests
+  const answer = JSON.parse(await readFile(join(FIXTURES, "api", "live.json"), "utf8"));
+  await page.clock.setFixedTime(answer.now.run_time);
 
   await page.goto("/live");
   await expect(page.locator(".live-freshness .dot")).toBeVisible();

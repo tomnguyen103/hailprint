@@ -141,7 +141,7 @@ it("waits for the given timeout instead of the default one (US-02.5)", async () 
           });
         }),
     );
-    const pending = fetchUrlJson("/api/live", "api/live", (v) => v, undefined, 60_000);
+    const pending = fetchUrlJson("/api/live", "api/live", (v) => v, 60_000);
     const assertion = expect(pending).rejects.toThrow(/api\/live: network error/);
     await vi.advanceTimersByTimeAsync(59_999);
     expect(aborted).toBe(false);

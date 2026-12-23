@@ -7,6 +7,25 @@ import { type Load, useLoad } from "./load";
 const INDEX_FILE = "storms.json";
 export const REFRESH_MS = 3_600_000;
 
+type FollowUp = { oldMs: number; delayMs: number };
+
+/** One `refresh` after `delayMs` for a checked run time that is `oldMs` old or more. */
+function earlyRefresh(refresh: () => void, followUp: FollowUp | undefined) {
+  let timer: number | null = null;
+  const cancel = () => {
+    if (timer !== null) window.clearTimeout(timer);
+    timer = null;
+  };
+  const check = (runTime: string) => {
+    if (!followUp) return;
+    cancel();
+    if (Date.now() - Date.parse(runTime) >= followUp.oldMs) {
+      timer = window.setTimeout(refresh, followUp.delayMs);
+    }
+  };
+  return { check, cancel };
+}
+
 /**
  * Load one resource with `useLoad` and refresh it in the background on `refreshMs`
  * while the tab is visible and whenever the tab returns to visible.
@@ -19,7 +38,7 @@ export function usePolledLoad<T>(
   start: () => Promise<T>,
   refreshMs: number,
   runTimeOf: (data: T) => string,
-  followUp?: { oldMs: number; delayMs: number },
+  followUp?: FollowUp,
 ): Load<T> & { showLoading: boolean; retry: () => void; now: Date } {
   const initial = useLoad<T>(key, start);
   const [fresh, setFresh] = useState<{ key: string; data: T } | null>(null);
@@ -52,19 +71,8 @@ export function usePolledLoad<T>(
     }
     let live = true;
     const isVisible = () => (document.visibilityState ?? "visible") === "visible";
-    let early: number | null = null;
-    const disarm = () => {
-      if (early !== null) window.clearTimeout(early);
-      early = null;
-    };
-    const arm = (data: T) => {
-      const { followUp: rule, runTimeOf: curRunTimeOf } = currentRef.current;
-      if (!rule) return;
-      disarm();
-      if (Date.now() - Date.parse(curRunTimeOf(data)) >= rule.oldMs) {
-        early = window.setTimeout(() => refresh(false), rule.delayMs);
-      }
-    };
+    const early = earlyRefresh(() => refresh(false), currentRef.current.followUp);
+    const arm = (data: T) => early.check(currentRef.current.runTimeOf(data));
     armRef.current = arm;
     // `mayArm` is false for a timer refresh, so an early refresh never starts another one.
     const refresh = (mayArm: boolean) => {
@@ -96,7 +104,7 @@ export function usePolledLoad<T>(
     let timer = window.setInterval(tick, refreshMs);
     const onVisibility = () => {
       window.clearInterval(timer);
-      disarm();
+      early.cancel();
       if (isVisible()) {
         refresh(true);
         timer = window.setInterval(tick, refreshMs);
@@ -106,13 +114,12 @@ export function usePolledLoad<T>(
     return () => {
       live = false;
       window.clearInterval(timer);
-      disarm();
+      early.cancel();
       armRef.current = null;
       document.removeEventListener("visibilitychange", onVisibility);
     };
   }, [key, refreshMs]);
 
-  // After the effect above, so `armRef` is set when the first answer is already there.
   useEffect(() => {
     if (initial.data) armRef.current?.(initial.data);
   }, [initial.data, key]);

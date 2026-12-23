@@ -172,7 +172,7 @@ describe("LiveViewContent", () => {
     const data: LiveData = {
       ...base,
       warnings: null,
-      notes: ["warnings.geojson: receipt is not an object"],
+      notes: ["warnings: receipt is not an object"],
       now: {
         ...base.now,
         sources: base.now.sources.map((s, i) => (i === 4 ? { ...s, ok: false, message: "HTTP 503" } : s)),
@@ -184,7 +184,7 @@ describe("LiveViewContent", () => {
     });
     const text = textOf(tree);
 
-    expect(text).toContain("warnings.geojson: receipt is not an object");
+    expect(text).toContain("warnings: receipt is not an object");
     expect(text).toContain("HTTP 503");
   });
 

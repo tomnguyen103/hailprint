@@ -1,6 +1,6 @@
 import { fetchUrlJson } from "../data/fetch";
 import { guardLive, guardReports, guardSwath, guardWarnings } from "../data/guard";
-import type { LiveFile, ReportsFile, SwathFile, WarningsFile } from "../data/types";
+import { DataError, type LiveFile, type ReportsFile, type SwathFile, type WarningsFile } from "../data/types";
 import { usePolledLoad } from "./index";
 import type { Load } from "./load";
 
@@ -8,7 +8,10 @@ const LIVE_URL = "/api/live";
 export const LIVE_REFRESH_MS = 120_000;
 /** A cold function builds the answer on request, so this one request may take longer. */
 export const LIVE_TIMEOUT_MS = 60_000;
-/** The CDN serves an answer of this age while it builds the next one. */
+/**
+ * The CDN serves an answer of this age while it builds the next one.
+ * `LIVE_FRESH_S` in src/hailprint/web.py is the pair of this value.
+ */
 export const LIVE_OLD_MS = 600_000;
 export const LIVE_FOLLOW_UP_MS = 10_000;
 
@@ -30,7 +33,7 @@ function guardAnswer(value: unknown): LiveData {
     try {
       return guard(doc[part]);
     } catch (error) {
-      notes.push(error instanceof Error ? error.message : String(error));
+      notes.push(`${part}: ${error instanceof DataError ? error.reason : String(error)}`);
       return null;
     }
   };
@@ -44,7 +47,7 @@ function guardAnswer(value: unknown): LiveData {
 }
 
 export function loadLive(): Promise<LiveData> {
-  return fetchUrlJson(LIVE_URL, "api/live", guardAnswer, undefined, LIVE_TIMEOUT_MS);
+  return fetchUrlJson(LIVE_URL, "api/live", guardAnswer, LIVE_TIMEOUT_MS);
 }
 
 /**

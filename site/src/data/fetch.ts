@@ -77,7 +77,6 @@ export async function fetchUrlJson<T>(
   url: string,
   label: string,
   guard: (value: unknown) => T,
-  headers?: HeadersInit,
   timeoutMs = FETCH_TIMEOUT_MS,
 ): Promise<T> {
   const run = impl ?? fetch;
@@ -92,7 +91,7 @@ export async function fetchUrlJson<T>(
   try {
     let response: Response;
     try {
-      response = await run(url, headers ? { signal: controller.signal, headers } : { signal: controller.signal });
+      response = await run(url, { signal: controller.signal });
     } catch (error) {
       throw new DataError(label, `network error, ${String(error)}`);
     }
