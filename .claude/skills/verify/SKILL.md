@@ -25,6 +25,6 @@ Each line reads `<scenario> — <route or command> — <expected result>`.
 - Remediation US-07.3 — `/pipeline/runs` — each service reads present or missing, and one line shows the last publish age.
 - Remediation US-08.2 — `/storms/2024-05-28/score` at 375 px, open a report — the drawer dims the page, Tab stays inside, and Escape returns the focus.
 - Remediation US-02.1 — `GET /api/live` — `now.commit` names the deployed commit.
-- In-app API US-01.1 — `GET /api/live` — 200 with `now`, `swath`, `reports`, and `warnings`, and an `s-maxage` of 600.
+- In-app API US-01.1 — `GET /api/live` — 200 with the four parts; a second request gives `x-vercel-cache: HIT`.
 - In-app API US-01.3 — `GET /api/live?x=1` — 400 and `no-store`.
 - In-app API US-03.6 — `GET` and `POST /api/odin` on the public site — no run starts.

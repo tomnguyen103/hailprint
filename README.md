@@ -46,7 +46,7 @@ Site: https://hailprint.tomnguyen.me
 | Cloud sync | `hailprint cloud` | Syncs state and public files with Supabase Storage and runs `nightly`, `odin`, `backfill`, or `parcels` |
 | Live | `GET /api/live` | The live view on request: the rolling 24 h radar-estimated hail size over the Harris bbox, the SPC reports, the HGX warnings, and the ODIN power |
 
-Vercel builds the site and the functions under `api/` from git. Vercel Schedules runs `hailprint cloud nightly` at 14:00 UTC and `hailprint cloud odin` every hour, and `hailprint cloud backfill` runs by hand. Published files upload to the public Supabase Storage bucket.
+Vercel builds the site and the functions under `api/` from git. Vercel Schedules runs `hailprint cloud nightly` at 15:00 UTC and `hailprint cloud odin` every hour, and `hailprint cloud backfill` runs by hand. Published files upload to the public Supabase Storage bucket.
 
 ## Documentation
 

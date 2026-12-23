@@ -6,6 +6,7 @@ requires-python = ">=3.12,<3.13"
 dependencies = [
     "botocore",
     "eccodes",
+    # shortcut: the Python bundle needs the large functions beta of Vercel, replace eccodes with the GRIB reader of rasterio when the beta ends
     "eccodeslib; sys_platform == 'linux'",
     "xarray",
     "numpy",

@@ -9,14 +9,18 @@ The Vercel project holds the site and the server code. Each file under `api/` is
 | Function | Start | Limit | Tries | What it does |
 |---|---|---|---|---|
 | `api/live.py` | `GET /api/live` | 60 s | 1 | Builds the live view. It writes nothing and reads no storage variable. |
-| `api/nightly.py` | Vercel Schedules, `0 14 * * *` UTC | 300 s | 2, 20 seconds apart | Runs `cloud nightly`. |
+| `api/nightly.py` | Vercel Schedules, `0 15 * * *` UTC | 300 s | 2, 20 seconds apart | Runs `cloud nightly`. |
 | `api/odin.py` | Vercel Schedules, `0 * * * *` UTC | 300 s | 3, 20 seconds apart | Runs `cloud odin`. |
 
 The free plan starts a scheduled run up to 15 minutes after its time.
 
 `GET /api/live` answers one JSON object with `now`, `swath`, `reports`, and `warnings`. The `Cache-Control` header tells the CDN to keep a good answer for 10 minutes. For 10 minutes more, the CDN serves the old answer and builds the next one. After that, a request waits for a new build. When the build fails, the CDN can serve the last good answer for 1 day. A query string gets 400. A MESH failure gets 502. An SPC, IEM, or ODIN failure gets 200 with `ok: false` on that source.
 
+One process also keeps a good answer for 10 minutes, because a request can skip the CDN cache. The CDN time of that answer is the rest of the 10 minutes. The four reads of the optional sources (SPC today, SPC yesterday, warnings, ODIN) run in parallel and share 25 s.
+
 The two other functions have only the schedule trigger, so they have no public URL. A public request for `/api/nightly` or `/api/odin` gets the site page and starts no run. Each try uses a new empty folder. Exit 0 and exit 3 end the run with status 200, and exit 3 reads `"partial": true`. Status 500 means that the last try failed, or that a storage variable is missing. A missing variable stops the run before the first try, and the log names it. In one process, a second request gets 409 while a run works.
+
+The network reads of a scheduled run stop after 220 s, so that publish and upload still run. All tries share that time. The limit does not cover the S3 transfers or the Supabase token request.
 
 `hailprint cloud` (`src/hailprint/cloud.py`) synchronizes state and public files with Supabase Storage over the S3 protocol and runs the CLI steps.
 
@@ -35,7 +39,7 @@ The two other functions have only the schedule trigger, so they have no public U
 2. Runs `odin` to add one snapshot to the file under its 15-minute slot. A second run in the same slot replaces the rows of that slot. The schedule runs hourly, so an ODIN-sourced power file is null at three steps of each hour.
 3. Uploads only the slot, post-slot, and next-day ODIN keys. `nightly` never uploads `derived/odin/`, so the two schedules never race.
 
-`nightly` and `backfill` exclude `live/` from the public download, the upload, and the mirror delete.
+`nightly` and `backfill` read, write, and delete only the published file names, so they leave `live/` alone.
 
 Outbound HTTP requests in `hailprint.net` send `User-Agent: hailprint/<version> (+https://hailprint.tomnguyen.me)` and retry HTTP 408, 429 (honouring numeric `Retry-After` up to 30 s), and 5xx.
 
@@ -45,7 +49,7 @@ Run these commands on a machine that holds the storage variables.
 
 ### Backfill
 
-`backfill` uploads the files of its root folder. Set `HAILPRINT_ROOT` to a new empty folder first, so that no old local file goes up. Nothing locks `backfill` against `nightly`, so do not run it from 14:00 to 14:20 UTC.
+`backfill` uploads the files of its root folder. Set `HAILPRINT_ROOT` to a new empty folder first, so that no old local file goes up. Nothing locks `backfill` against `nightly`, so do not run it from 15:00 to 15:20 UTC.
 
 ```bash
 uv run hailprint cloud backfill
@@ -135,4 +139,4 @@ First setup, in this order:
 
 ## Change from Trigger.dev
 
-The old Trigger.dev jobs of version `20261223.1` run until one ODIN run and one nightly run pass on Vercel. Then the owner deletes the Trigger.dev project. A later change removes the `live/` objects of the public bucket and `LIVE_PREFIX` in `cloud.py`.
+The old Trigger.dev jobs of version `20261223.1` run until one ODIN run and one nightly run pass on Vercel. Then the owner deletes the Trigger.dev project. A later change removes the `live/` objects of the public bucket, the local `.trigger/` folder, and its `.gitignore` line.

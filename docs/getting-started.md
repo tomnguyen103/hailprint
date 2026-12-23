@@ -57,7 +57,7 @@ A first run for one storm date:
 3. Run `uv run hailprint ingest 2024-05-28`.
 4. Run `uv run hailprint score`. This step is optional: `publish` does not read the score files.
 5. Run `uv run hailprint publish`. A storm date with no SPC daily CSV prints `no SPC daily CSV, skipped` and gets no site files.
-6. Run `cd site && npm run dev` and open http://localhost:5173.
+6. Run `cd site && npm run dev` and open http://localhost:5173. For `/live`, start `uv run python api/live.py` in a second terminal first.
 
 ## Checks
 

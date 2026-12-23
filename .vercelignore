@@ -11,4 +11,6 @@
 /site/data
 /site/dist
 /site/node_modules
+/site/test-results
+.env*
 __pycache__
