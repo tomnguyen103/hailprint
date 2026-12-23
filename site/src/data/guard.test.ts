@@ -335,7 +335,7 @@ describe("each key that a schema requires", () => {
   const counties = (values: object) => METRO_FIPS.map((fips) => ({ fips, name: "County", ...values }));
   const window = { start: "2024-05-28T12:00:00Z", step_minutes: 15, steps: STEPS };
   const nulls = Array.from({ length: STEPS }, () => null);
-  const live = JSON.parse(readFileSync(fileURLToPath(new URL("../live/fixtures/hail/now.json", import.meta.url)), "utf8"));
+  const live = JSON.parse(readFileSync(fileURLToPath(new URL("../live/fixtures/hail.json", import.meta.url)), "utf8")).now;
   const docs: [string, (value: unknown) => unknown, unknown][] = [
     ["storms", guardIndex, { ...index, storms: [{ ...storm, table: [row] }] }],
     ["pairs", guardPairs, pairs],
@@ -1009,25 +1009,31 @@ describe("guardInternet", () => {
 });
 
 describe("guardLive", () => {
-  const fixture = (state: "quiet" | "hail", name: string): Record<string, unknown> =>
-    JSON.parse(readFileSync(fileURLToPath(new URL(`../live/fixtures/${state}/${name}`, import.meta.url)), "utf8"));
+  const fixture = (state: "quiet" | "hail", part: "now" | "swath" | "reports" | "warnings"): Record<string, unknown> =>
+    (
+      JSON.parse(readFileSync(fileURLToPath(new URL(`../live/fixtures/${state}.json`, import.meta.url)), "utf8")) as Record<
+        string,
+        Record<string, unknown>
+      >
+    )[part]!;
 
-  it("passes the now.json of a real hailprint live run and of the 2024-05-28 fixture", () => {
-    const quiet = fixture("quiet", "now.json");
+  it("passes the now part of a real live run and of the 2024-05-28 fixture, neither with a files key", () => {
+    const quiet = fixture("quiet", "now");
     expect(guardLive(quiet)).toBe(quiet);
-    const hail = guardLive(fixture("hail", "now.json"));
+    const hail = guardLive(fixture("hail", "now"));
     expect(hail.mesh.class_count).toBe(6);
-    expect(hail.files).toEqual({ swath: "swath.geojson", reports: "reports.geojson", warnings: "warnings.geojson" });
+    expect(hail).not.toHaveProperty("files");
+    expect(quiet).not.toHaveProperty("files");
   });
 
-  it("passes the layer files of the fixture through the existing guards", () => {
-    expect(guardSwath(fixture("hail", "swath.geojson")).features).toHaveLength(6);
-    expect(guardReports(fixture("hail", "reports.geojson")).features).toHaveLength(10);
-    expect(guardWarnings(fixture("hail", "warnings.geojson")).features).toHaveLength(5);
+  it("passes the layers of the fixture through the existing guards", () => {
+    expect(guardSwath(fixture("hail", "swath")).features).toHaveLength(6);
+    expect(guardReports(fixture("hail", "reports")).features).toHaveLength(10);
+    expect(guardWarnings(fixture("hail", "warnings")).features).toHaveLength(5);
   });
 
   it("accepts a null last_hour and a null power", () => {
-    const doc = { ...fixture("hail", "now.json"), last_hour: null, power: null };
+    const doc = { ...fixture("hail", "now"), last_hour: null, power: null };
     expect(guardLive(doc).power).toBeNull();
   });
 
@@ -1045,12 +1051,11 @@ describe("guardLive", () => {
     ["warnings.active>count", (d) => ((d["warnings"] as Record<string, unknown>)["active"] = 99), "warnings.active exceeds warnings.count"],
     ["power.share_out", (d) => ((((d["power"] as Record<string, unknown>)["counties"] as Record<string, unknown>[])[0]!)["share_out"] = 1.5), "power.counties[0].share_out is not in [0, 1]"],
     ["power.fips", (d) => ((((d["power"] as Record<string, unknown>)["counties"] as Record<string, unknown>[])[0]!)["fips"] = "201"), "power.counties[0].fips is not a 5-digit FIPS"],
-    ["files", (d) => ((d["files"] as Record<string, unknown>)["swath"] = "../storms.json"), "files.swath is not swath.geojson"],
     ["power", (d) => ((d["power"] as Record<string, unknown>)["counties"] = {}), "power.counties is not an array"],
   ];
   it.each(broken)("names the bad key: %s", (_, mutate, reason) => {
-    const doc = structuredClone(fixture("hail", "now.json"));
+    const doc = structuredClone(fixture("hail", "now"));
     mutate(doc);
-    expect(() => guardLive(doc)).toThrow(new DataError("now.json", reason));
+    expect(() => guardLive(doc)).toThrow(new DataError("now", reason));
   });
 });

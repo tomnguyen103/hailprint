@@ -37,15 +37,15 @@ function textOf(node: ComponentChild): string {
 }
 
 function loadFixture(kind: "hail" | "quiet"): LiveData {
-  const read = (name: string): unknown =>
-    JSON.parse(readFileSync(fileURLToPath(new URL(`./fixtures/${kind}/${name}`, import.meta.url)), "utf8"));
+  const doc = JSON.parse(
+    readFileSync(fileURLToPath(new URL(`./fixtures/${kind}.json`, import.meta.url)), "utf8"),
+  ) as Record<string, unknown>;
   return {
-    now: guardLive(read("now.json")),
-    swath: guardSwath(read("swath.geojson")),
-    reports: guardReports(read("reports.geojson")),
-    warnings: guardWarnings(read("warnings.geojson")),
+    now: guardLive(doc["now"]),
+    swath: guardSwath(doc["swath"]),
+    reports: guardReports(doc["reports"]),
+    warnings: guardWarnings(doc["warnings"]),
     notes: [],
-    layerNotes: { swath: null, reports: null, warnings: null },
   };
 }
 
@@ -173,7 +173,6 @@ describe("LiveViewContent", () => {
       ...base,
       warnings: null,
       notes: ["warnings.geojson: receipt is not an object"],
-      layerNotes: { swath: null, reports: null, warnings: "warnings.geojson: receipt is not an object" },
       now: {
         ...base.now,
         sources: base.now.sources.map((s, i) => (i === 4 ? { ...s, ok: false, message: "HTTP 503" } : s)),

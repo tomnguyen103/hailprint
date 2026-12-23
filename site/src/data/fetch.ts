@@ -72,12 +72,13 @@ export function resolveDataBase(envBase: string | undefined): string {
 
 export const DATA_BASE = resolveDataBase(import.meta.env.VITE_DATA_BASE);
 
-/** Fetch `url` with a 15-second timeout, map network/HTTP/JSON errors to `DataError(label, ...)`, and validate with `guard`. */
+/** Fetch `url` with a timeout of `timeoutMs` (15 s by default), map network/HTTP/JSON errors to `DataError(label, ...)`, and validate with `guard`. */
 export async function fetchUrlJson<T>(
   url: string,
   label: string,
   guard: (value: unknown) => T,
   headers?: HeadersInit,
+  timeoutMs = FETCH_TIMEOUT_MS,
 ): Promise<T> {
   const run = impl ?? fetch;
   if (inFlight < MAX_IN_FLIGHT) {
@@ -86,7 +87,7 @@ export async function fetchUrlJson<T>(
     await waitForSlot();
   }
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
   let body: unknown;
   try {
     let response: Response;

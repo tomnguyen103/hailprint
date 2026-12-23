@@ -249,7 +249,7 @@ export interface LiveCounty {
   share_out: number;
 }
 
-/** `live/now.json`: the live window, the MESH summary, the layer counts, the power now, and the sources (live.schema.json). */
+/** The `now` part of `/api/live`: the live window, the MESH summary, the layer counts, the power now, and the sources (live.schema.json). */
 export interface LiveFile {
   kind: "live";
   run_time: string;
@@ -261,6 +261,5 @@ export interface LiveFile {
   warnings: { count: number; active: number };
   power: { customers_out: number; counties: LiveCounty[] } | null;
   sources: LiveSource[];
-  files: { swath: "swath.geojson"; reports: "reports.geojson"; warnings: "warnings.geojson" };
   confidence: string;
 }

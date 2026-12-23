@@ -9,5 +9,7 @@ export default defineConfig({
     preact(),
     viteStaticCopy({ targets: [{ src: "data/**/*", dest: "." }], silent: true }),
   ],
+  // `uv run python api/live.py` serves the endpoint on this port.
+  server: { proxy: { "/api": "http://127.0.0.1:8787" } },
   build: { target: "es2022", chunkSizeWarningLimit: 1200 },
 });

@@ -5,10 +5,20 @@ import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { setFetch } from "../data/fetch";
 import { ageMinutes, freshness } from "../live/freshness";
-import { LIVE_REFRESH_MS, type LiveData, useLive } from "./live";
+import { LIVE_FOLLOW_UP_MS, LIVE_OLD_MS, LIVE_REFRESH_MS, LIVE_TIMEOUT_MS, type LiveData, useLive } from "./live";
 
-const fixture = (name: string): Record<string, unknown> =>
-  JSON.parse(readFileSync(fileURLToPath(new URL(`../live/fixtures/hail/${name}`, import.meta.url)), "utf8"));
+type Doc = Record<"now" | "swath" | "reports" | "warnings", Record<string, unknown>>;
+
+/** The hail answer of `/api/live`, with `change` applied to a fresh copy. */
+function document_(change: (doc: Doc) => void = () => {}): Doc {
+  const doc = JSON.parse(
+    readFileSync(fileURLToPath(new URL("../live/fixtures/hail.json", import.meta.url)), "utf8"),
+  ) as Doc;
+  change(doc);
+  return doc;
+}
+
+const ranAt = (time: string) => () => jsonResponse(document_((doc) => (doc.now["run_time"] = time)));
 
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
@@ -19,12 +29,12 @@ describe("useLive", () => {
   let listeners: Map<string, Set<() => void>>;
   let host: HTMLElement;
   let urls: string[];
-  let answer: (url: string, call: number) => Response;
-  let states: { status: string; data: LiveData | undefined; showLoading: boolean; now: Date }[];
+  let answer: (call: number, init?: RequestInit) => Response | Promise<Response>;
+  let states: { status: string; error: Error | undefined; data: LiveData | undefined; showLoading: boolean; now: Date }[];
 
   function Probe() {
     const live = useLive();
-    states.push({ status: live.status, data: live.data, showLoading: live.showLoading, now: live.now });
+    states.push({ status: live.status, error: live.error, data: live.data, showLoading: live.showLoading, now: live.now });
     return null;
   }
 
@@ -53,13 +63,12 @@ describe("useLive", () => {
       clearInterval: (id: number) => clearInterval(id),
     });
     host = { firstChild: null, childNodes: [], namespaceURI: "http://www.w3.org/1999/xhtml" } as unknown as HTMLElement;
-    answer = (url) => jsonResponse(fixture(url.slice(url.lastIndexOf("/") + 1)));
-    let nowCalls = 0;
-    setFetch(async (url) => {
-      const text = String(url);
-      urls.push(text);
-      if (text.endsWith("now.json")) nowCalls += 1;
-      return answer(text, nowCalls);
+    // two minutes after the fixture run, so no early refresh starts unless a test moves the clock
+    vi.setSystemTime(new Date("2024-05-29T12:16:00Z"));
+    answer = () => jsonResponse(document_());
+    setFetch(async (url, init) => {
+      urls.push(String(url));
+      return answer(urls.length, init);
     });
   });
 
@@ -74,161 +83,201 @@ describe("useLive", () => {
     for (const fn of listeners.get("visibilitychange") ?? []) fn();
   };
 
-  it("loads live/now.json, then the three files it names under live/", async () => {
+  const mount = async () => {
     await act(() => render(h(Probe, null), host));
     await settle();
+  };
+  const pass = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)));
+  const last = () => states.at(-1)!;
 
-    expect(urls.map((u) => u.replace(/^.*\/data\//, ""))).toEqual([
-      "live/now.json",
-      "live/swath.geojson",
-      "live/reports.geojson",
-      "live/warnings.geojson",
-    ]);
-    const last = states.at(-1)!;
-    expect(last.status).toBe("ready");
-    expect(last.data?.now.run_time).toBe("2024-05-29T12:14:00Z");
-    expect(last.data?.swath?.features).toHaveLength(6);
-    expect(last.data?.reports?.features).toHaveLength(10);
-    expect(last.data?.warnings?.features).toHaveLength(5);
-    expect(last.data?.notes).toEqual([]);
+  it("makes one request to /api/live and reads every part from it (US-02.1)", async () => {
+    await mount();
+
+    expect(urls).toEqual(["/api/live"]);
+    expect(last().status).toBe("ready");
+    expect(last().data?.now.run_time).toBe("2024-05-29T12:14:00Z");
+    expect(last().data?.swath?.features).toHaveLength(6);
+    expect(last().data?.reports?.features).toHaveLength(10);
+    expect(last().data?.warnings?.features).toHaveLength(5);
+    expect(last().data?.notes).toEqual([]);
   });
 
   it("refreshes every 2 min while visible, pauses while hidden, and refreshes on return", async () => {
     expect(LIVE_REFRESH_MS).toBe(120_000);
-    answer = (url, call) => {
-      const name = url.slice(url.lastIndexOf("/") + 1);
-      const body = fixture(name);
-      if (name === "now.json") body["run_time"] = `2024-05-29T12:${String(14 + call).padStart(2, "0")}:00Z`;
-      return jsonResponse(body);
-    };
-    await act(() => render(h(Probe, null), host));
-    await settle();
-    expect(states.at(-1)?.data?.now.run_time).toBe("2024-05-29T12:15:00Z");
+    answer = (call) => ranAt(`2024-05-29T12:${14 + call}:00Z`)();
+    await mount();
+    expect(last().data?.now.run_time).toBe("2024-05-29T12:15:00Z");
 
-    await act(async () => void (await vi.advanceTimersByTimeAsync(LIVE_REFRESH_MS)));
-    expect(states.at(-1)?.data?.now.run_time).toBe("2024-05-29T12:16:00Z");
+    await pass(LIVE_REFRESH_MS);
+    expect(last().data?.now.run_time).toBe("2024-05-29T12:16:00Z");
 
     visibilityState = "hidden";
     await act(async () => emitVisibility());
     const before = urls.length;
-    await act(async () => void (await vi.advanceTimersByTimeAsync(LIVE_REFRESH_MS * 3)));
+    await pass(LIVE_REFRESH_MS * 3);
     expect(urls.length).toBe(before);
 
     visibilityState = "visible";
     await act(async () => emitVisibility());
     await settle();
-    expect(states.at(-1)?.data?.now.run_time).toBe("2024-05-29T12:17:00Z");
+    expect(last().data?.now.run_time).toBe("2024-05-29T12:17:00Z");
     expect(states.some((s) => s.showLoading)).toBe(false);
   });
 
-  it("keeps the last good data when a background refresh fails and advances now into aging and stale", async () => {
+  it("keeps the shown data when a refresh fails and advances now into aging and stale (US-02.5)", async () => {
     vi.setSystemTime(new Date("2024-05-29T12:14:00Z"));
-    await act(() => render(h(Probe, null), host));
-    await settle();
-    expect(freshness(states.at(-1)!.data!.now.run_time, states.at(-1)!.now)).toBe("fresh");
+    await mount();
+    expect(freshness(last().data!.now.run_time, last().now)).toBe("fresh");
 
-    answer = () => jsonResponse(null, 500);
+    answer = () => jsonResponse({ error: "live data is not available" }, 502);
 
-    await act(async () => void (await vi.advanceTimersByTimeAsync(LIVE_REFRESH_MS * 10)));
-    expect(states.at(-1)?.status).toBe("ready");
-    expect(states.at(-1)?.data?.now.run_time).toBe("2024-05-29T12:14:00Z");
-    expect(ageMinutes(states.at(-1)!.data!.now.run_time, states.at(-1)!.now)).toBe(20);
-    expect(freshness(states.at(-1)!.data!.now.run_time, states.at(-1)!.now)).toBe("aging");
+    await pass(LIVE_REFRESH_MS * 10);
+    expect(last().status).toBe("ready");
+    expect(last().data?.now.run_time).toBe("2024-05-29T12:14:00Z");
+    expect(ageMinutes(last().data!.now.run_time, last().now)).toBe(20);
+    expect(freshness(last().data!.now.run_time, last().now)).toBe("aging");
 
-    await act(async () => void (await vi.advanceTimersByTimeAsync(LIVE_REFRESH_MS * 20)));
-    expect(ageMinutes(states.at(-1)!.data!.now.run_time, states.at(-1)!.now)).toBe(60);
-    expect(freshness(states.at(-1)!.data!.now.run_time, states.at(-1)!.now)).toBe("stale");
+    await pass(LIVE_REFRESH_MS * 20);
+    expect(ageMinutes(last().data!.now.run_time, last().now)).toBe(60);
+    expect(freshness(last().data!.now.run_time, last().now)).toBe("stale");
   });
 
   it("replaces the data on refresh: a failed layer is null with its note", async () => {
-    await act(() => render(h(Probe, null), host));
-    await settle();
-    expect(states.at(-1)?.data?.swath?.features).toHaveLength(6);
+    await mount();
 
-    answer = (url) => {
-      if (url.endsWith("swath.geojson")) return jsonResponse(null, 500);
-      const name = url.slice(url.lastIndexOf("/") + 1);
-      const body = fixture(name);
-      if (name === "now.json") body["run_time"] = "2024-05-29T12:16:00Z";
-      return jsonResponse(body);
-    };
+    answer = () =>
+      jsonResponse(
+        document_((doc) => {
+          doc.now["run_time"] = "2024-05-29T12:16:00Z";
+          doc.swath["features"] = "no";
+        }),
+      );
+    await pass(LIVE_REFRESH_MS);
 
-    await act(async () => void (await vi.advanceTimersByTimeAsync(LIVE_REFRESH_MS)));
-    const latest = states.at(-1)?.data;
-    expect(latest?.now.run_time).toBe("2024-05-29T12:16:00Z");
-    expect(latest?.swath).toBeNull();
-    expect(latest?.notes).toEqual(["swath.geojson: HTTP 500"]);
+    expect(last().data?.now.run_time).toBe("2024-05-29T12:16:00Z");
+    expect(last().data?.swath).toBeNull();
+    expect(last().data?.notes).toHaveLength(1);
+    expect(last().data?.notes[0]).toMatch(/^swath\.geojson: /);
   });
 
-  it("keeps the last good layer when a refresh of the same run fails a layer", async () => {
-    await act(() => render(h(Probe, null), host));
-    await settle();
+  it("keeps the shown run time when a refresh has an older one (US-02.4)", async () => {
+    await mount();
 
-    answer = (url) =>
-      url.endsWith("swath.geojson")
-        ? jsonResponse(null, 500)
-        : jsonResponse(fixture(url.slice(url.lastIndexOf("/") + 1)));
+    answer = ranAt("2024-05-29T12:10:00Z");
+    await pass(LIVE_REFRESH_MS);
 
-    await act(async () => void (await vi.advanceTimersByTimeAsync(LIVE_REFRESH_MS)));
-    const latest = states.at(-1)?.data;
-    expect(latest?.now.run_time).toBe("2024-05-29T12:14:00Z");
-    expect(latest?.swath?.features).toHaveLength(6);
-    expect(latest?.notes).toEqual([]);
+    expect(last().data?.now.run_time).toBe("2024-05-29T12:14:00Z");
   });
 
-  it("keeps the swath note when a same-run refresh fails the swath again", async () => {
-    answer = (url) =>
-      url.endsWith("swath.geojson")
-        ? jsonResponse(null, 500)
-        : jsonResponse(fixture(url.slice(url.lastIndexOf("/") + 1)));
-    await act(() => render(h(Probe, null), host));
-    await settle();
-    expect(states.at(-1)?.data?.notes).toEqual(["swath.geojson: HTTP 500"]);
+  it("skips a layer that fails its guard with one note that names it (US-02.3)", async () => {
+    answer = () => jsonResponse(document_((doc) => (doc.warnings = { type: "FeatureCollection", features: "no" })));
+    await mount();
 
-    await act(async () => void (await vi.advanceTimersByTimeAsync(LIVE_REFRESH_MS)));
-    const latest = states.at(-1)?.data;
-    expect(latest?.swath).toBeNull();
-    expect(latest?.notes).toEqual(["swath.geojson: HTTP 500"]);
+    expect(last().data?.warnings).toBeNull();
+    expect(last().data?.swath?.features).toHaveLength(6);
+    expect(last().data?.reports?.features).toHaveLength(10);
+    expect(last().data?.notes).toEqual(["warnings.geojson: receipt is not an object"]);
   });
 
-  it("keeps the current data when a refresh has an older run_time", async () => {
-    await act(() => render(h(Probe, null), host));
-    await settle();
+  it.each([
+    ["a 502 answer", () => jsonResponse({ error: "live data is not available" }, 502), "api/live: HTTP 502"],
+    ["an answer with no now part", () => jsonResponse(null), "now: now is not an object"],
+  ])("gives the error state for %s (US-02.5)", async (_, reply, message) => {
+    answer = reply;
+    await mount();
 
-    answer = (url) => {
-      const name = url.slice(url.lastIndexOf("/") + 1);
-      const body = fixture(name);
-      if (name === "now.json") body["run_time"] = "2024-05-29T12:10:00Z";
-      return jsonResponse(body);
-    };
-
-    await act(async () => void (await vi.advanceTimersByTimeAsync(LIVE_REFRESH_MS)));
-    const latest = states.at(-1)?.data;
-    expect(latest?.now.run_time).toBe("2024-05-29T12:14:00Z");
-    expect(latest?.swath?.features).toHaveLength(6);
+    expect(last().status).toBe("error");
+    expect(last().error?.message).toBe(message);
   });
 
-  it("skips a layer file that fails its guard with one note, and keeps the others", async () => {
-    answer = (url) =>
-      url.endsWith("warnings.geojson")
-        ? jsonResponse({ type: "FeatureCollection", features: "no" })
-        : jsonResponse(fixture(url.slice(url.lastIndexOf("/") + 1)));
+  /** A reply after `ms`, unless the request is aborted first. */
+  const slow = (ms: number) => (_call: number, init?: RequestInit) =>
+    new Promise<Response>((resolve, reject) => {
+      setTimeout(() => resolve(jsonResponse(document_())), ms);
+      init?.signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")));
+    });
 
-    await act(() => render(h(Probe, null), host));
-    await settle();
+  it("waits for an answer that takes 40 seconds, and stops after 60 (US-02.5)", async () => {
+    expect(LIVE_TIMEOUT_MS).toBe(60_000);
+    answer = slow(40_000);
+    await mount();
+    await pass(40_000);
+    expect(last().status).toBe("ready");
 
-    const data = states.at(-1)?.data;
-    expect(data?.warnings).toBeNull();
-    expect(data?.swath?.features).toHaveLength(6);
-    expect(data?.notes).toEqual(["warnings.geojson: receipt is not an object"]);
+    await act(() => render(null, host));
+    states = [];
+    answer = slow(90_000);
+    await mount();
+    await pass(LIVE_TIMEOUT_MS);
+    await pass(1_000);
+    expect(last().status).toBe("error");
   });
 
-  it("gives the error state when now.json fails", async () => {
-    answer = (url) => (url.endsWith("now.json") ? jsonResponse({ kind: "storms" }) : jsonResponse(null, 500));
+  describe("an old answer (US-02.2)", () => {
+    const old = "2024-05-29T12:06:00Z"; // 10 minutes before the clock of the test
 
-    await act(() => render(h(Probe, null), host));
-    await settle();
+    it("asks once more after 20 seconds, then goes back to the 2-minute refresh", async () => {
+      expect([LIVE_OLD_MS, LIVE_FOLLOW_UP_MS]).toEqual([600_000, 20_000]);
+      answer = ranAt(old);
+      await mount();
 
-    expect(states.at(-1)?.status).toBe("error");
+      await pass(LIVE_FOLLOW_UP_MS - 100);
+      expect(urls).toHaveLength(1);
+      await pass(200);
+      expect(urls).toHaveLength(2);
+
+      await pass(LIVE_REFRESH_MS - LIVE_FOLLOW_UP_MS - 1_000);
+      expect(urls).toHaveLength(2);
+      await pass(1_000);
+      expect(urls).toHaveLength(3);
+      await pass(LIVE_FOLLOW_UP_MS * 2);
+      expect(urls).toHaveLength(3);
+    });
+
+    it("makes no early request for a run under 10 minutes old", async () => {
+      answer = ranAt("2024-05-29T12:06:01Z");
+      await mount();
+      await pass(LIVE_FOLLOW_UP_MS * 2);
+
+      expect(urls).toHaveLength(1);
+    });
+
+    it("asks once more after a return to the tab with an old answer", async () => {
+      await mount();
+      answer = ranAt(old);
+
+      visibilityState = "hidden";
+      await act(async () => emitVisibility());
+      visibilityState = "visible";
+      await act(async () => emitVisibility());
+      await settle();
+      expect(urls).toHaveLength(2);
+
+      await pass(LIVE_FOLLOW_UP_MS);
+      expect(urls).toHaveLength(3);
+      await pass(LIVE_FOLLOW_UP_MS * 2);
+      expect(urls).toHaveLength(3);
+    });
+
+    it("drops the early request while the tab is hidden", async () => {
+      answer = ranAt(old);
+      await mount();
+
+      visibilityState = "hidden";
+      await act(async () => emitVisibility());
+      await pass(LIVE_FOLLOW_UP_MS * 2);
+
+      expect(urls).toHaveLength(1);
+    });
+
+    it("drops the early request on unmount", async () => {
+      answer = ranAt(old);
+      await mount();
+
+      await act(() => render(null, host));
+      await pass(LIVE_FOLLOW_UP_MS * 2);
+
+      expect(urls).toHaveLength(1);
+    });
   });
 });

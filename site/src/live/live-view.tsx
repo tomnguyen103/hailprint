@@ -12,7 +12,7 @@ import { type LiveData, useLive } from "../state/live";
 import { LiveMap } from "../storms/map/live-map";
 import { ageMinutes, formatAge, freshness } from "./freshness";
 
-const LIVE_FILE = "live/now.json";
+const LIVE_SOURCE = "api/live";
 /** The raster holds no value over the county, so no size exists to print. */
 const NO_VALUE = "no radar value in the raster";
 
@@ -191,11 +191,11 @@ export function LiveViewContent({
   );
 }
 
-/** The `/live` page: loads `live/now.json` and its three layer files, and renders the monitoring view. */
+/** The `/live` page: loads `/api/live` and renders the monitoring view. */
 export function LiveView({ newest = null }: { newest?: string | null }) {
   const live = useLive();
   if (live.status === "error") return <><h1 class="visually-hidden">Live</h1><ErrorState error={live.error} onRetry={live.retry} /></>;
-  if (live.status === "loading") return live.showLoading ? <><h1 class="visually-hidden">Live</h1><LoadingState file={LIVE_FILE} shape="stats" /></> : null;
+  if (live.status === "loading") return live.showLoading ? <><h1 class="visually-hidden">Live</h1><LoadingState file={LIVE_SOURCE} shape="stats" /></> : null;
   return <LiveViewContent data={live.data} newest={newest} now={live.now} />;
 }
 
