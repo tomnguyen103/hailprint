@@ -5,7 +5,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DataError, type ReportsFile, type WarningsFile } from "../../data/types";
 import { RULER } from "../../ruler";
 import type { Load } from "../../state/load";
-import { fakeElement } from "../../test/fake-element";
 import { LayersControl } from "../layers-control";
 import { sliderCell } from "../stamp";
 import { makeHandle } from "./create-map";
@@ -58,7 +57,7 @@ beforeEach(() => {
   stub.list.length = 0;
   vi.stubGlobal("document", {
     documentElement: {},
-    createElement: fakeElement,
+    createElement: () => ({ className: "", textContent: "", title: "", hidden: false }),
   });
   vi.stubGlobal("getComputedStyle", () => ({
     getPropertyValue: (name: string) => (KNOWN[THEME.now] as Record<string, string>)[name] ?? `${THEME.now}${name}`,

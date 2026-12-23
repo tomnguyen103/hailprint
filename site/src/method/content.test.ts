@@ -2,7 +2,7 @@ import { expect, it } from "vitest";
 import { METHOD_PAGES } from "../router";
 import { CAVEAT } from "../shell/caveat";
 import { METHOD_CONTENT } from "./content";
-import { SENTENCE_WORDS, blockFindings, proseFindings, sentences, wordCount } from "../test/prose";
+import { BLOCK_WORDS, blockFindings, proseFindings, sentences, wordCount } from "./prose";
 
 
 it("keeps every Method page inside the prose budget", () => {
@@ -119,7 +119,7 @@ it("keeps every prose block at or under 25 words (30-ui.md paragraph ceiling)", 
   for (const page of METHOD_PAGES) {
     for (const block of METHOD_CONTENT[page].blocks) {
       if (block.kind === "prose") {
-        expect(wordCount(block.text)).toBeLessThanOrEqual(SENTENCE_WORDS);
+        expect(wordCount(block.text)).toBeLessThanOrEqual(BLOCK_WORDS);
       }
     }
   }

@@ -3,7 +3,7 @@ import type { ComponentChild, VNode } from "preact";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { HARRIS_FIPS } from "../data/constants";
 import type { InternetFile, Phenomena, PowerFile, ReportProps, ReportsFile, Receipt, WarningProps, WarningsFile } from "../data/types";
-import { FORBIDDEN_WORD } from "../test/prose";
+import { FORBIDDEN_WORD } from "../method/prose";
 import { ReceiptChip } from "../shell/receipt-chip";
 import { FileItem } from "../storms/data-pane";
 import { CountySection, InternetSection, countyRows } from "../storms/map/inspector";

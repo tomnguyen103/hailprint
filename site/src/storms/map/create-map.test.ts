@@ -1,7 +1,6 @@
 import { validateStyleMin, type StyleSpecification } from "@maplibre/maplibre-gl-style-spec";
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest";
 import { hexRgb } from "../../impact/power";
-import { fakeElement } from "../../test/fake-element";
 import { GLYPHS_URL, basemapLabelLayers, basemapLayers, spriteUrl } from "./basemap";
 import { createMap } from "./create-map";
 import { oklchToHex, token } from "./layers";
@@ -535,7 +534,7 @@ describe("createMap", () => {
     stub.FakeMarker.removeCalls = 0;
     vi.stubGlobal("document", {
       documentElement: {},
-      createElement: fakeElement,
+      createElement: () => ({ className: "", textContent: "", hidden: false }),
     });
     vi.stubGlobal("getComputedStyle", () => ({
       getPropertyValue: () => "#5f6b7a",

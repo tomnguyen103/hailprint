@@ -304,7 +304,7 @@ describe("RouteSidebar and sidebar-header hamburger (US-01.1, US-01.2, US-01.5)"
     const onCloseMobile = vi.fn();
     const host = makeFakeElement("div");
     await act(() =>
-      render(h(RouteSidebar, { active: "live", isDesktop: false, mobileOpen: true, onCloseMobile }), host as unknown as HTMLElement),
+      render(h(RouteSidebar, { active: "live", mobileOpen: true, onCloseMobile }), host as unknown as HTMLElement),
     );
 
     await act(() => {

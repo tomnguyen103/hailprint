@@ -393,8 +393,6 @@ describe("Scorecard empty cohort and ThresholdCurve roving Tab stop (US-12.1, US
           radiusKm: 5,
           thresholdMm: 25.4,
           thresholdIn: 1.0,
-          peekId: null,
-          onPeek: () => {},
         }),
         host2 as unknown as HTMLElement,
       ),

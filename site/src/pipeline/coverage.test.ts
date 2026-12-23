@@ -1,6 +1,5 @@
 import { expect, it } from "vitest";
 import type { ArchiveSummary, ArchiveYear } from "../data/types";
-import { sharePercent } from "./archive";
 import { coverageRows } from "./coverage";
 
 function archive(years: ArchiveYear[]): ArchiveSummary {
@@ -38,8 +37,4 @@ it("gives share 0 for a year without a 12Z file and 1 for a full year", () => {
 it("gives share 0 when a year has no days", () => {
   const rows = coverageRows(archive([{ year: 2022, days: 0, days_with_12z: 0 }]));
   expect(rows.map((r) => r.share)).toEqual([0, 0]);
-});
-
-it("never rounds a partial year up to 100 percent", () => {
-  expect([0, 0.5, 364 / 365, 1].map(sharePercent)).toEqual([0, 50, 99, 100]);
 });

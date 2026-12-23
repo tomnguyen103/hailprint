@@ -30,7 +30,7 @@ function storm(date: string, files: Partial<StormFiles> = {}, reportCount = 0): 
 }
 
 it("groups storm dates by year, newest year first and newest date first", () => {
-  const groups = groupByYear([storm("2026-08-28"), storm("2024-05-28"), storm("2024-01-08"), storm("2021-03-17")]);
+  const groups = groupByYear([storm("2024-05-28"), storm("2026-08-28"), storm("2024-01-08"), storm("2021-03-17")]);
   expect(groups.map((g) => g.year)).toEqual(["2026", "2024", "2021"]);
   expect(groups[1]!.storms.map((s) => s.storm_date)).toEqual(["2024-05-28", "2024-01-08"]);
 });

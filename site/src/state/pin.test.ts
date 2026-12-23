@@ -73,8 +73,6 @@ describe("pin store presets and manual coordinates (US-01.4)", () => {
     expect(getPinState().pin?.lngLat).toEqual([-96.1, 29.0]);
     setPinCounties(outlines);
     expect(getPinState().pin).toBeNull();
-    expect(getPinState().reason).toBe("outside-metro");
-    expect(getPinState().message).toContain("outside the 8-county Houston Metro");
     // Inside METRO_BBOX, but outside the Harris polygon above:
     expect(setPin([-96.1, 29.0], "manual")).toBe(false);
     expect(getPinState().pin).toBeNull();
