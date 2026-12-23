@@ -8,10 +8,10 @@ import { useLoad } from "../../state/load";
 import { useTheme } from "../../state/theme";
 import "../../styles/map.css";
 import { boundsOf } from "./geo";
+import { MapNote } from "./map-note";
 import { RulerLegend } from "./ruler-legend";
 import { useMap } from "./use-map";
 
-const NO_BASEMAP = "No basemap file.";
 
 interface Props {
   swath: SwathFile | null;
@@ -83,20 +83,7 @@ export function LiveMap({ swath, reports, warnings }: Props) {
       <div class="map-legends">
         <RulerLegend hidden={hidden} onToggle={toggleClass} />
       </div>
-      {ready && (!basemap || metro.status === "error") ? (
-        <p class="map-note">
-          {!basemap ? NO_BASEMAP : null}
-          {metro.status === "error" ? (
-            <>
-              {" "}
-              County lines off.{" "}
-              <button type="button" class="button button-small" onClick={metro.retry}>
-                Retry
-              </button>
-            </>
-          ) : null}
-        </p>
-      ) : null}
+      <MapNote basemap={!ready || basemap} parts={{ "County lines": metro }} />
     </div>
   );
 }

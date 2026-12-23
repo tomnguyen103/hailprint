@@ -37,6 +37,6 @@ export function formatStormFieldNote(storm: Storm, receipt: Receipt): string {
   const reportCount = storm.report_count === null ? "no" : storm.report_count;
   const reportNoun = storm.report_count === null ? "report count" : storm.report_count === 1 ? "report" : "reports";
   const reportSource = storm.report_source ?? "none";
-  return `Hailprint field note — ${storm.storm_date}: ${reportCount} SPC hail ${reportNoun} (${maxPart}), report source ${reportSource}${maxMeshPart}${parcelPart}. Source: ${sources} (run ${receipt.run_time}, v${receipt.package_version}). ${receipt.confidence}`;
+  return `Hailprint field note — ${storm.storm_date}: ${reportCount} SPC hail ${reportNoun} in Harris County (${maxPart}), report source ${reportSource}${maxMeshPart}${parcelPart}. Source: ${sources} (run ${receipt.run_time}, v${receipt.package_version}). ${receipt.confidence}`;
 }
 

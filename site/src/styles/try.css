@@ -221,7 +221,8 @@
   inset: 0;
 }
 
-.compare-error {
+.compare-error,
+.compare-frame .map-note {
   z-index: 3;
 }
 

@@ -331,3 +331,26 @@ test.describe("Tune max radius and Pipeline states", () => {
     expect(pageErrors).toEqual([]);
   });
 });
+
+test("a failed report file and county file leave the storm map and Compare in use", async ({ page }) => {
+  const fail = (route: { fulfill: (o: { status: number }) => Promise<void> }) => route.fulfill({ status: 500 });
+  await page.route("**/counties.geojson", fail);
+  await page.route("**/reports.geojson", fail);
+
+  await page.goto("/storms/2026-08-28/map");
+  const note = page.locator(".map-note");
+  await expect(note).toContainText("Reports off.");
+  await expect(note).toContainText("County lines off.");
+  await expect(page.locator(".map-overlay")).toHaveCount(0);
+  await page.getByRole("checkbox", { name: "Hail swath" }).click();
+  await expect(page.getByRole("checkbox", { name: "Hail swath" })).not.toBeChecked();
+
+  await page.unroute("**/counties.geojson");
+  await note.getByRole("button", { name: "Retry" }).last().click();
+  await expect(note).not.toContainText("County lines off.");
+
+  await page.route("**/counties.geojson", fail);
+  await page.goto("/try/compare");
+  await expect(note).toContainText("County lines off.");
+  await expect(page.locator(".map-overlay")).toHaveCount(0);
+});

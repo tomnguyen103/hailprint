@@ -67,7 +67,7 @@ export function ReportClassifierTable({
     return (
       <section class="report-classifier-section">
         <h2>Report outcomes</h2>
-        <div class="pane-note">Zero SPC reports on {stormDate}.</div>
+        <div class="pane-note">Zero SPC reports within 50 km of Harris County on {stormDate}.</div>
       </section>
     );
   }
