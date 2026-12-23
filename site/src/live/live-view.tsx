@@ -2,8 +2,8 @@ import "../styles/storms.css";
 import "../styles/pipeline.css";
 import "../styles/live.css";
 import type { LiveFile } from "../data/types";
-import { BELOW_FIRST_CLASS, formatCount, formatInches } from "../format";
-import { ODIN_LABEL } from "../impact/power";
+import { formatCount, formatInches } from "../format";
+import { ODIN_LABEL, percentText } from "../impact/power";
 import { href } from "../router";
 import { RULER } from "../ruler";
 import { Link } from "../shell/link";
@@ -13,6 +13,8 @@ import { LiveMap } from "../storms/map/live-map";
 import { ageMinutes, formatAge, freshness } from "./freshness";
 
 const LIVE_FILE = "live/now.json";
+/** The raster holds no value over the county, so no size exists to print. */
+const NO_VALUE = "no radar value in the raster";
 
 /** One status sentence for the 24 h live window: largest size class when present, else the quiet finding. */
 export function statusSentence(now: LiveFile): string {
@@ -44,26 +46,26 @@ export function LiveViewContent({
   const runAge = ageText(live.run_time, now);
   const isQuiet = live.mesh.class_count === 0 && live.reports.count === 0;
 
-  const max24Value = live.mesh.max_mesh_mm !== null ? formatInches(live.mesh.max_mesh_mm / 25.4) : "0.00 in";
+  const max24Value = live.mesh.max_mesh_mm !== null ? formatInches(live.mesh.max_mesh_mm / 25.4) : "none";
   const max24Note =
     live.mesh.max_mesh_mm !== null
       ? `${live.mesh.max_mesh_mm.toFixed(1)} mm \u00b7 ${live.mesh.class_count} ${live.mesh.class_count === 1 ? "class" : "classes"}`
-      : BELOW_FIRST_CLASS;
+      : NO_VALUE;
 
   const lastHourValue =
     live.last_hour === null
       ? "\u2014"
       : live.last_hour.max_mesh_mm !== null
         ? formatInches(live.last_hour.max_mesh_mm / 25.4)
-        : "0.00 in";
+        : "none";
   const lastHourNote =
     live.last_hour === null
       ? "unavailable"
       : live.last_hour.max_mesh_mm !== null
         ? `${live.last_hour.max_mesh_mm.toFixed(1)} mm`
-        : BELOW_FIRST_CLASS;
+        : NO_VALUE;
 
-  const reportsNote = live.reports.max_size_in !== null ? `max ${formatInches(live.reports.max_size_in)}` : "50 km buffer";
+  const reportsNote = live.reports.max_size_in !== null ? `50 km buffer, max ${formatInches(live.reports.max_size_in)}` : "50 km buffer";
   const powerValue = live.power === null ? "\u2014" : formatCount(live.power.customers_out);
   const powerNote = live.power === null ? "unavailable" : ODIN_LABEL;
 
@@ -139,7 +141,7 @@ export function LiveViewContent({
           {live.power.counties.map((county) => (
             <div key={county.fips} class="live-county">
               <dt>{county.name}</dt>
-              <dd>{`${formatCount(county.customers_out)} (${(county.share_out * 100).toFixed(1)}%)`}</dd>
+              <dd>{`${formatCount(county.customers_out)} (${percentText(county.share_out)})`}</dd>
             </div>
           ))}
         </dl>
@@ -192,8 +194,8 @@ export function LiveViewContent({
 /** The `/live` page: loads `live/now.json` and its three layer files, and renders the monitoring view. */
 export function LiveView({ newest = null }: { newest?: string | null }) {
   const live = useLive();
-  if (live.status === "error") return <ErrorState error={live.error} onRetry={live.retry} />;
-  if (live.status === "loading") return live.showLoading ? <LoadingState file={LIVE_FILE} shape="stats" /> : null;
+  if (live.status === "error") return <><h1 class="visually-hidden">Live</h1><ErrorState error={live.error} onRetry={live.retry} /></>;
+  if (live.status === "loading") return live.showLoading ? <><h1 class="visually-hidden">Live</h1><LoadingState file={LIVE_FILE} shape="stats" /></> : null;
   return <LiveViewContent data={live.data} newest={newest} now={live.now} />;
 }
 

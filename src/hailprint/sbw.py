@@ -80,6 +80,17 @@ def parse(text: str, storm_date: date) -> gpd.GeoDataFrame:
         props = feature.get("properties") or {}
         if props.get("phenomena") not in PHENOMENA or props.get("significance") != SIGNIFICANCE:
             continue
+        begins, ends = pd.to_datetime(
+            pd.Series(
+                [props.get(FEED_KEY.get(key, key)) for key in ("polygon_begin", "polygon_end")]
+            ),
+            utc=True,
+            errors="coerce",
+            format="mixed",
+        )
+        # NaT compares false, so a row without a readable time still reaches the checks below
+        if begins >= end or ends <= start:
+            continue
         eventid = props.get("eventid")
         for key in ALLOWED:
             if FEED_KEY.get(key, key) not in props:
@@ -117,7 +128,7 @@ def parse(text: str, storm_date: date) -> gpd.GeoDataFrame:
             raise ValueError(
                 f"warning {_show(eventid)} has a malformed value: {_clip(str(exc))}"
             ) from exc
-        if reaches and row["polygon_begin"] < end and row["polygon_end"] > start:
+        if reaches:
             rows.append(row)
     frame = pd.DataFrame(rows, columns=[*ALLOWED, "geometry"])
     frame["eventid"] = frame["eventid"].astype("int64")

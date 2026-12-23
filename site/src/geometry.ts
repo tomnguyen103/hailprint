@@ -34,16 +34,6 @@ function inPolygon(rings: Position[][], point: [number, number]): boolean {
   return !holes.some((hole) => inRing(hole, point));
 }
 
-/** True when the point lies inside the ring. */
-export function pointInRing(point: [number, number], ring: Position[]): boolean {
-  return inRing(ring, point);
-}
-
-/** True when the point lies inside the outer ring and inside no hole of any polygon in a MultiPolygon. */
-export function pointInMultiPolygon(point: [number, number], geometry: MultiPolygon): boolean {
-  return geometry.coordinates.some((rings) => inPolygon(rings, point));
-}
-
 /** True when the point lies inside the outer ring and inside no hole of any polygon. */
 export function containsPoint(geometry: Polygon | MultiPolygon, point: [number, number]): boolean {
   if (geometry.type === "Polygon") return inPolygon(geometry.coordinates, point);
@@ -111,7 +101,7 @@ export function pointToMultiPolygonDistanceM(p: [number, number], geometry: Mult
     }
   }
   if (!hasRing) return null;
-  if (pointInMultiPolygon(p, geometry)) return 0;
+  if (containsPoint(geometry, p)) return 0;
   let min = Number.POSITIVE_INFINITY;
   for (const poly of geometry.coordinates) {
     for (const ring of poly) {

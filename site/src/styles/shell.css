@@ -227,7 +227,7 @@
   justify-content: center;
   align-items: flex-start;
   padding: calc(var(--bar-height) + 12px) 12px 12px;
-  background: rgb(16 24 40 / 0.35);
+  background: var(--backdrop);
 }
 
 .search-dialog {
@@ -849,19 +849,14 @@
   font-size: 12px;
 }
 
-/* Dev harness */
-
-.harness {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  align-items: center;
-  padding: 8px var(--gutter);
-  border-top: 1px dashed var(--border);
-  background: var(--bg);
-}
-
 /* Peek drawer */
+
+.peek-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 44;
+  background: var(--backdrop);
+}
 
 .peek-drawer {
   position: fixed;
@@ -909,8 +904,18 @@
   border-top: 1px solid var(--border);
 }
 
-.peek-drawer-receipt h4 {
+.peek-drawer-receipt h3 {
   margin: 0 0 10px;
+}
+
+.stale-note {
+  margin: 0 0 16px;
+  padding: 10px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--note-bg);
+  color: var(--note-ink);
+  font-size: 13px;
 }
 
 /* Tablet (768–1023px): centered search + tools without overflow */
@@ -1015,7 +1020,7 @@
     position: fixed;
     inset: var(--bar-height) 0 0 0;
     z-index: 45;
-    background: rgb(16 24 40 / 0.35);
+    background: var(--backdrop);
   }
 
   .search-backdrop {
@@ -1039,6 +1044,11 @@
     overflow-x: auto;
     overflow-y: hidden;
     gap: 16px;
+  }
+
+  /* The scroll box clips anything below its edge. */
+  .sub-tabs a[aria-current="page"]::after {
+    bottom: 0;
   }
 
   .sub-tabs a {

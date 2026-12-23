@@ -8,9 +8,9 @@ This guide covers the Trigger.dev tasks, the Supabase Storage buckets, and the e
 
 - `hailprint cloud nightly` (`trigger/nightly.ts`, cron `30 13 * * *` UTC on `medium-1x`, queue `pipeline` with concurrency 1):
   1. Downloads `raw/spc/` and `derived/` from `HAILPRINT_STATE_BUCKET` and all published files from `HAILPRINT_PUBLIC_BUCKET`.
-  2. Runs `index` and `candidates --missing --top $MAX_INGEST` (default `5`). A failed `index` or `candidates` step stops the run at once: the task uploads the state files and returns that exit code, and it runs no `publish`.
+  2. Runs `index` and `candidates --missing --top $MAX_INGEST` (default `5`). A failed `index` or `candidates` step stops the run at once: the task uploads the state files and returns that exit code, and it runs no `publish`. A `candidates` exit 3 is not such a failure: a day whose SPC file failed is left out, and the run goes on.
   3. Runs `ingest` for each missing candidate day (and `parcels` when `data/raw/hcad/extracted/Parcels.gdb` exists). A failed ingest logs one line and skips to the next date.
-  4. Runs `score`, `warnings --missing`, `power --missing`, and `internet --missing`. A failed score or layer step logs `<step> failed; publish goes on`. A failed ingest, parcels, score, or layer step makes the task return 3 when `publish` exits 0.
+  4. Runs `score`, `warnings --missing`, `power --missing`, and `internet --missing`. A failed score or layer step logs `<step> failed; publish goes on`. A `candidates` exit 3, or a failed ingest, parcels, score, or layer step, makes the task return 3 when `publish` exits 0.
   5. Runs `publish` (adding `--with-internet` only when `PUBLISH_INTERNET=1`, per `docs/DECISIONS.md` row 14). Per-date files whose content changes only in `receipt.run_time` keep their existing bytes on disk, so unchanged files are not re-uploaded. A `publish` that fails some dates and builds at least one exits 3 (`PartialPublish`); the task still runs step 6 and then returns 3. Any other non-zero `publish` exit wins over a failed step, uploads the state files, and uploads no public file.
   6. Mints a fresh S3 client, uploads changed state files for every exit code (excluding `derived/odin/`) to `HAILPRINT_STATE_BUCKET`, and then, on exit 0 or 3 only, uploads changed per-date files to `HAILPRINT_PUBLIC_BUCKET` before `storms.json` and `pipeline.json` with `Cache-Control: max-age=60` and deletes stale remote public objects last.
 - `hailprint cloud odin` (`trigger/odin.ts`, cron `0 * * * *` UTC on `small-1x`, queue `odin` with concurrency 1):
@@ -29,9 +29,52 @@ This guide covers the Trigger.dev tasks, the Supabase Storage buckets, and the e
 - `nightly` and `backfill` exclude `live/` from the public download, the upload, and the mirror delete. The `live` task never touches `storms/`, `storms.json`, or `pipeline.json`. The tasks never delete or overwrite a key of the other.
 - Outbound HTTP requests in `hailprint.net` send `User-Agent: hailprint/<version> (+https://hailprint.tomnguyen.me)` and retry HTTP 408, 429 (honouring numeric `Retry-After` up to 30 s), and 5xx.
 
+## Deploy
+
+A merge to `main` deploys the site on Vercel. It does not deploy the pipeline. The Trigger.dev tasks run the code of the last `trigger.dev deploy`, so deploy after each merge that changes `src/`, `trigger/`, `trigger.config.ts`, `package.json`, `package-lock.json`, `pyproject.toml`, or `requirements.txt`:
+
+```bash
+npx trigger.dev deploy
+```
+
+Each run entry of `pipeline.json` and each `live/now.json` holds `commit`, the git commit that the deploy built. A `-dirty` suffix means that one of these paths had uncommitted changes at the deploy. Compare `commit` with `main` to find an old deploy. The live task runs every 10 minutes, so `live/now.json` shows a new deploy first.
+
+Merge the site before the deploy, because an older browser guard ignores `commit` but an older pipeline rejects a `pipeline.json` that holds it. To roll back past the commit stamp:
+
+1. Pause the `pipeline` queue in the Trigger.dev dashboard, and wait until no `nightly` or `backfill` run is active. A run that ends later writes the stamp again.
+2. Remove the `commit` keys from the public `pipeline.json`.
+3. Run `npx trigger.dev promote <version>`.
+4. Resume the queue.
+
+## Parcel counts for a new date
+
+The nightly run cannot count parcels, because the HCAD file stays off the cloud. Run these commands on a machine that holds the HCAD geodatabase and the storage variables:
+
+```bash
+uv run hailprint ingest <storm-date>
+uv run hailprint parcels <storm-date>
+uv run hailprint cloud parcels <storm-date>
+```
+
+The last command uploads the two parcel files of each date to the state bucket. The next nightly run publishes the counts when the cloud already has the swath of that date. If it has none, the counts wait until a nightly run ingests the date.
+
+Use the commit that the cloud runs (`commit` in `live/now.json`), because the counts come from the local swath. The command fails when a symlink in the path keeps a file out of the upload.
+
+## Failed steps
+
+- A malformed SPC daily file leaves its day out of the ranking. `candidates` prints the date and exits 3, and `nightly` still publishes.
+- `nightly` records each date whose ingest failed in `derived/index/ingest-failures.json`. A recorded date ranks after the dates without a failure.
+- A 404 day older than 3 days gets a marker (`raw/spc/daily/<yymmdd>.404`) once a later day has a file. The marker stops the request for 7 days.
+- Each cloud step prints its name, seconds, and exit code to the task log. Read these lines before a change to the run time.
+- The repository sends no alert. Turn on failure alerts for the project in the Trigger.dev dashboard. The site shows a notice when `storms.json` is older than 36 hours.
+
+## Limits
+
+- The cloud holds no HCAD geodatabase, so a storm date that `nightly` ingests gets no ZIP counts and no parcel total until the upload above.
+
 ## Environment variables
 
-Configure these variables in the Trigger.dev environment. Never commit a value to the repository. `trigger.config.ts` syncs every variable in this list except `HAILPRINT_ROOT` from the deploy environment; set `HAILPRINT_ROOT` in the Trigger.dev dashboard when a task needs it.
+Configure these variables in the Trigger.dev environment. Never commit a value to the repository. The deploy copies no variable from the local machine, so the Trigger.dev dashboard is the one place that holds the values.
 
 - `SUPABASE_S3_ENDPOINT`: Supabase Storage S3 endpoint URL.
 - `SUPABASE_S3_REGION`: Supabase region string.

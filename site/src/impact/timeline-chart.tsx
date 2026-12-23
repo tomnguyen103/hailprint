@@ -106,7 +106,7 @@ function chartTitle({ date, warnings, reports, bars, ticks, series, net, withInt
   // A null file reads as unavailable, never as a count of zero.
   const counts = [
     warnings === null ? "warnings unavailable" : plural(bars.length, "warning"),
-    reports === null ? "reports unavailable" : plural(ticks.length, "report"),
+    reports === null ? "reports unavailable" : `${plural(ticks.length, "report")} within 50 km of Harris County`,
     ...(series === null ? [] : [`${series.county.name} power ${series.peak === null ? "unavailable" : `peak ${percentText(series.peak)}`}`]),
     ...(!withInternet
       ? []

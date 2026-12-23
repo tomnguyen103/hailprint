@@ -17,6 +17,9 @@ import { ReportClassifierTable } from "./report-classifier-table";
 
 const FILE = "pairs.json";
 
+/** The one open detail drawer of the pane: a size class or a report of one version of the pairs file. */
+type Peek = { key: string } & ({ kind: "class"; mm: number } | { kind: "report"; id: number });
+
 /** Render the single-storm verification scorecard and radius slider. */
 export function ScorePane({
   storm,
@@ -34,7 +37,8 @@ export function ScorePane({
   const pairsKey = runTime ? `${runTime}:${storm.files.pairs}` : storm.files.pairs;
   const pairs = useLoad(pairsKey, () => fetchJson(storm.files.pairs, guardPairs));
   const [selected, setSelected] = useState(RULER[0]!.threshold_mm);
-  const [peekMm, setPeekMm] = useState<number | null>(null);
+  const [openPeek, setPeek] = useState<Peek | null>(null);
+  const peek = openPeek?.key === pairsKey ? openPeek : null;
   const data = pairs.status === "ready" ? pairs.data : null;
   const fallbackRadius = data?.radius_km_default ?? defaultRadiusKm ?? 5;
   const [radiusKm, setRadiusKm] = useRadiusKm(fallbackRadius);
@@ -57,7 +61,7 @@ export function ScorePane({
 
   const receipt = pairs.data.receipt;
   const row = table.rows.find((r) => r.threshold_mm === selected) ?? table.rows[0];
-  const peekRow = peekMm !== null ? (table.rows.find((r) => r.threshold_mm === peekMm) ?? null) : null;
+  const peekRow = peek?.kind === "class" ? (table.rows.find((r) => r.threshold_mm === peek.mm) ?? null) : null;
   const scored = scoredCount(pairs.data, activeRadiusKm);
   const reportsGeo = reports.status === "ready" ? reports.data : null;
   return (
@@ -66,7 +70,7 @@ export function ScorePane({
         <h2>Per-class table</h2>
         <RadiusSlider value={activeRadiusKm} max={maxRadiusKm} onChange={(next) => setRadiusKm(next, maxRadiusKm)} />
         <div class="pane-note">
-          Radius <span class="mono">{activeRadiusKm} km</span> &middot; <span class="mono">{scored}</span> scored reports &middot;{" "}
+          Radius <span class="mono">{activeRadiusKm} km</span> &middot; <span class="mono">{scored}</span> scored {scored === 1 ? "report" : "reports"} &middot;{" "}
           <span class="mono">{pairs.data.reports.length - scored}</span> near crop edge &middot;{" "}
           <ReceiptChip receipt={receipt} file={FILE} />
         </div>
@@ -94,7 +98,7 @@ export function ScorePane({
                       aria-pressed={r.threshold_mm === selected}
                       onClick={() => {
                         setSelected(r.threshold_mm);
-                        setPeekMm(r.threshold_mm);
+                        setPeek({ key: pairsKey, kind: "class", mm: r.threshold_mm });
                       }}
                     >
                       &ge; {formatInches(r.threshold_in)}
@@ -120,6 +124,8 @@ export function ScorePane({
           radiusKm={activeRadiusKm}
           thresholdMm={row.threshold_mm}
           thresholdIn={row.threshold_in}
+          peekId={peek?.kind === "report" ? peek.id : null}
+          onPeek={(id) => setPeek(id === null ? null : { key: pairsKey, kind: "report", id })}
         />
       ) : null}
       <ThresholdDrawer
@@ -128,7 +134,7 @@ export function ScorePane({
         subtitle={peekRow ? `${peekRow.threshold_mm} mm · ${activeRadiusKm} km radius` : undefined}
         receipt={receipt}
         file={FILE}
-        onClose={() => setPeekMm(null)}
+        onClose={() => setPeek(null)}
       />
     </>
   );

@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url";
 import type { ComponentChild, VNode } from "preact";
 import { describe, expect, it } from "vitest";
 import { guardLive, guardReports, guardSwath, guardWarnings } from "../data/guard";
-import { FORBIDDEN_WORD } from "../method/prose";
+import { FORBIDDEN_WORD } from "../test/prose";
 import type { LiveData } from "../state/live";
 import { formatAge } from "./freshness";
 import { LiveViewContent, statusSentence } from "./live-view";
@@ -99,9 +99,9 @@ describe("LiveViewContent", () => {
     expect(text).toContain("735");
     expect(text).toContain("CenterPoint customers only");
     expect(text).toContain("Harris");
-    expect(text).toContain("714 (0.0%)");
+    expect(text).toContain("714 (<0.1%)");
     expect(text).toContain("Brazoria");
-    expect(text).toContain("13 (0.0%)");
+    expect(text).toContain("13 (<0.1%)");
 
     const mapNode = findAll(tree, (v) => typeof v.type === "function" && v.type.name === "LiveMap")[0]!;
     expect(mapNode.props).toEqual({
@@ -153,6 +153,18 @@ describe("LiveViewContent", () => {
       now: new Date("2026-11-03T14:15:00Z"),
     });
     expect(findAll(withoutNewest, (v) => v.type === "a" && typeof v.props["href"] === "string")).toHaveLength(0);
+  });
+
+  it("prints no size for a raster that holds no value", () => {
+    const data = loadFixture("quiet");
+    const now = {
+      ...data.now,
+      mesh: { ...data.now.mesh, max_mesh_mm: null, class_count: 0 },
+      last_hour: { key: "k", valid_time: data.now.run_time, max_mesh_mm: null },
+    };
+    const text = textOf(LiveViewContent({ data: { ...data, now }, now: new Date(data.now.run_time) }));
+    expect(text).not.toContain("0.00 in");
+    expect(text.match(/no radar value in the raster/g)).toHaveLength(2);
   });
 
   it("shows layer notes and source failure messages without hiding the page (US-03.3)", () => {

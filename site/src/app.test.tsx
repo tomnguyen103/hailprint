@@ -19,7 +19,7 @@ const stub = vi.hoisted(() => ({
   headers: [] as string[],
   empties: [] as { sentence: string; link?: { href: string } }[],
   loadingCalls: [] as { file: string; shape?: string }[],
-  storms: [{ storm_date: "2024-05-28" }] as Record<string, unknown>[],
+  storms: [{ storm_date: "2024-05-28", files: { warnings: null, power: null, internet: null } }] as Record<string, unknown>[],
   index: null as Record<string, unknown> | null,
   liveProps: [] as { newest?: string | null }[],
   // The Layout stub provides it, the ErrorState stub reads it: true when the error state renders under the layout.
@@ -74,7 +74,7 @@ vi.mock("./shell/states", async () => {
 });
 vi.mock("./state/route", () => ({ useRoute: () => stub.current }));
 vi.mock("./state/index", () => ({
-  useIndex: () => stub.index ?? { status: "ready", data: { storms: stub.storms }, showLoading: false, retry() {} },
+  useIndex: () => stub.index ?? { status: "ready", data: { storms: stub.storms }, showLoading: false, retry() {}, now: new Date() },
 }));
 vi.mock("./state/live", () => ({
   useLive: () => {
@@ -233,7 +233,7 @@ describe("primary region (US-06.1)", () => {
     stub.real = true;
     stub.armed = false;
     stub.storms = [STORM];
-    stub.index = { status: "ready", data: INDEX, showLoading: false, retry() {} };
+    stub.index = { status: "ready", data: INDEX, showLoading: false, retry() {}, now: new Date(Date.parse(INDEX.run_time) + 3_600_000) };
     stub.live = {
       status: "ready",
       data: { now: HAIL_NOW, swath: null, reports: null, warnings: null, notes: [], layerNotes: { swath: null, reports: null, warnings: null } },
@@ -245,6 +245,7 @@ describe("primary region (US-06.1)", () => {
       data: { confidence: "c", run_time: "2024-06-01T00:00:00Z", package_version: "0.1.0", runs: [], archive: null, sources: [] },
       showLoading: false,
       retry() {},
+      now: new Date("2024-06-01T01:00:00Z"),
     };
   });
   afterEach(async () => {
@@ -252,7 +253,7 @@ describe("primary region (US-06.1)", () => {
     setFetch(null);
     stub.real = false;
     stub.armed = true;
-    stub.storms = [{ storm_date: "2024-05-28" }];
+    stub.storms = [{ storm_date: "2024-05-28", files: { warnings: null, power: null, internet: null } }];
     stub.index = null;
     stub.live = null;
     stub.pipeline = null;
@@ -288,7 +289,7 @@ describe("App", () => {
     stub.headers.length = 0;
     stub.empties.length = 0;
     stub.loadingCalls.length = 0;
-    stub.storms = [{ storm_date: "2024-05-28" }];
+    stub.storms = [{ storm_date: "2024-05-28", files: { warnings: null, power: null, internet: null } }];
     stub.index = null;
     stub.liveProps.length = 0;
     stub.armed = true;
@@ -331,6 +332,37 @@ describe("App", () => {
     await mount();
 
     expect(stub.log.at(-1)).toBe("pipeline");
+  });
+
+  it("warns about old storm data after 36 h, and not before or on a page without it", async () => {
+    const at = (hours: number) => ({
+      status: "ready",
+      data: { ...INDEX, run_time: "2026-12-20T14:00:00Z" },
+      showLoading: false,
+      retry() {},
+      now: new Date(Date.parse("2026-12-20T14:00:00Z") + hours * 3_600_000),
+    });
+    vi.stubGlobal("document", {
+      createElementNS: (_ns: string, tag: string) => makeFakeNode(tag),
+      createTextNode: () => makeFakeNode("#text"),
+    });
+    host = makeFakeNode("div") as unknown as HTMLElement;
+    const note = () => {
+      const body = stub.layouts.at(-1)?.children as VNode<{ children: unknown[] }>;
+      const shown = body.props.children[0] as VNode<{ children: unknown }> | null;
+      return shown === null ? null : [shown.props.children].flat().join("");
+    };
+    stub.current = { path: "/scorecard/table", route: { kind: "scorecard", view: "table" } };
+    stub.index = at(36);
+    await mount();
+    expect(note()).toBeNull();
+    stub.index = at(49);
+    await mount();
+    expect(note()).toContain("2 d ago");
+    stub.current = { path: "/method/data", route: { kind: "method", page: "data" } };
+    await mount();
+    expect(note()).toBeNull();
+    stub.index = null;
   });
 
   it("redirects bare /storms to the newest storm date that has an impact layer", async () => {
@@ -382,7 +414,7 @@ describe("App", () => {
     stub.index = null;
     await mount();
     expect(stub.liveProps.at(-1)?.newest).toBe("2024-05-28");
-    expect((stub.layouts.at(-1) as unknown as { storms?: unknown }).storms).toEqual([{ storm_date: "2024-05-28" }]);
+    expect((stub.layouts.at(-1) as unknown as { storms?: unknown }).storms).toEqual(stub.storms);
   });
 
   it("passes explicit table shape to LoadingState in ScorePane", async () => {
@@ -464,7 +496,7 @@ describe("ReceiptChip & ScopeDrawer accessibility", () => {
   });
 
   it("wraps Tab focus inside ScopeDrawer when open", async () => {
-    const { trapDrawerTab } = await import("./shell/scope-drawer");
+    const { trapDrawerTab } = await import("./shell/modal-focus");
     const focused: string[] = [];
     const first = { tagName: "BUTTON", closest: () => null, focus: () => focused.push("first") };
     const last = { tagName: "A", closest: () => null, focus: () => focused.push("last") };
@@ -660,9 +692,16 @@ describe("ReceiptChip & ScopeDrawer accessibility", () => {
     function DataProbe() {
       const vnode = DataPane({
         storm,
+        runTime: sampleReceipt.run_time,
+        reports: {
+          status: "ready",
+          data: { type: "FeatureCollection", receipt: sampleReceipt, features: [] },
+          retry: () => {},
+        },
         power: { status: "ready", data: null, retry: () => {} },
         internet: { status: "ready", data: null, retry: () => {} },
         fips: "48201",
+        onCounty: () => {},
       }) as VNode;
       const walk = (node: unknown) => {
         if (!node || typeof node !== "object") return;
@@ -708,6 +747,8 @@ describe("ReceiptChip & ScopeDrawer accessibility", () => {
       internet: true,
       power: "eaglei",
     });
+    // publish stops on a fresh clone without the candidate CSV
+    expect(cliLines.slice(0, 2)).toEqual(["uv run hailprint index", "uv run hailprint candidates"]);
     expect(cliLines).toContain("uv run hailprint score 2024-05-28 --radius-km 5");
     expect(cliLines).toContain("uv run hailprint warnings 2024-05-28");
     expect(cliLines).toContain("uv run hailprint eaglei 2024");

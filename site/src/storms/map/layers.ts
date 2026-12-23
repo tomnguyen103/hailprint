@@ -9,6 +9,8 @@ import { RULER } from "../../ruler";
 import type { Load } from "../../state/load";
 import { reportStep, stepTime } from "../../time/step";
 
+export const BASEMAP_CREDIT = "Protomaps, OpenStreetMap";
+
 export type Theme = "light" | "dark";
 
 export const SWATH_SOURCE = "swath";

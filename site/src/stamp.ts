@@ -34,8 +34,9 @@ export function formatStormFieldNote(storm: Storm, receipt: Receipt): string {
     receipt.sources.length > 0
       ? receipt.sources.map((s) => `${s.source} ${s.product}`).join(", ")
       : "NOAA MRMS MESH_Max_1440min, SPC hail";
-  const reportCount = storm.report_count ?? 0;
-  const reportSource = storm.report_source ?? "spc-daily";
-  return `Hailprint field note — ${storm.storm_date}: ${reportCount} SPC hail reports (${maxPart}), report source ${reportSource}${maxMeshPart}${parcelPart}. Source: ${sources} (run ${receipt.run_time}, v${receipt.package_version}). ${receipt.confidence}`;
+  const reportCount = storm.report_count === null ? "no" : storm.report_count;
+  const reportNoun = storm.report_count === null ? "report count" : storm.report_count === 1 ? "report" : "reports";
+  const reportSource = storm.report_source ?? "none";
+  return `Hailprint field note — ${storm.storm_date}: ${reportCount} SPC hail ${reportNoun} in Harris County (${maxPart}), report source ${reportSource}${maxMeshPart}${parcelPart}. Source: ${sources} (run ${receipt.run_time}, v${receipt.package_version}). ${receipt.confidence}`;
 }
 

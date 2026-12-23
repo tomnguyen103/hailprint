@@ -66,15 +66,20 @@ A first run for one storm date:
 make lint                                   # ruff check . && ruff format --check . && pyright
 make test                                   # uv run pytest -q
 make site                                   # cd site && npm ci && npx playwright install chromium && npm run check && npm run test:e2e
+make trigger                                # npm ci && npm run check: type check of trigger/ and trigger.config.ts
 ```
 
-`npm run check` in `site/` runs the two type checks (`src` and `e2e`), the Vitest suite, and the production build. `npm run test:e2e` runs the Playwright browser tests in `site/e2e/` in Chromium. Playwright starts a Vite dev server on port 4174 with `VITE_DATA_BASE=/data/`, and the test serves the fixture files under `site/e2e/fixtures/`. Run `npx playwright install chromium` once before the first run.
+`npm run check` in `site/` runs the three type checks (`src`, the Vite config, and `e2e`), the Vitest suite, and the production build. `npm run test:e2e` runs the Playwright browser tests in `site/e2e/` in Chromium. Playwright starts a Vite dev server on port 4174 with `VITE_DATA_BASE=/data/`, and the test serves the fixture files under `site/e2e/fixtures/`. Run `npx playwright install chromium` once before the first run. `npm run test:e2e:prod` runs the same tests against the production build.
 
 Tests that need downloaded data skip when the data is absent. The markers live in `tests/conftest.py`:
 
 - `needs_raw_mesh` needs the 12Z GRIB2 file under `data/raw/mesh/`.
 - `needs_wcm` needs the SPC WCM zip under `data/raw/spc/`.
 - `needs_hcad` needs the HCAD gdb and the 2024-05-28 swath file.
+- `needs_eaglei` needs the EAGLE-I 2024 Parquet under `data/derived/eaglei/`.
+- `needs_network` runs only with `HAILPRINT_NETWORK=1`.
+
+The wall-clock benchmark in `tests/test_parcels.py` runs only with `HAILPRINT_RUN_BENCHMARKS=1`.
 
 `tests/test_parcels.py` uses the committed fixture `tests/fixtures/parcels_sample.gpkg`, so the parcel logic runs without HCAD data.
 

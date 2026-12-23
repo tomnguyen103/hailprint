@@ -1,4 +1,4 @@
-import type { Feature, Point } from "geojson";
+import type { Feature, FeatureCollection, MultiPolygon, Point } from "geojson";
 import { useEffect, useRef, useState } from "preact/hooks";
 
 import type {
@@ -10,8 +10,8 @@ import type {
   SwathFile,
   WarningsFile,
 } from "../../data/types";
-import { BELOW_FIRST_CLASS, formatCount, formatInches } from "../../format";
-import { pointInMultiPolygon } from "../../geometry";
+import { BELOW_FIRST_CLASS, OUTSIDE_CROP, formatCount, formatInches } from "../../format";
+import { containsPoint, cropStatusAt } from "../../geometry";
 import { dropOf } from "../../impact/internet";
 import { ODIN_LABEL, percentText, shareOut } from "../../impact/power";
 import { internetSeriesTrough, powerSeriesPeak } from "../../impact/series";
@@ -20,11 +20,14 @@ import { objectName } from "../../ruler";
 import { Link } from "../../shell/link";
 import { ReceiptChip, getActiveReceiptChipId } from "../../shell/receipt-chip";
 import { useModalFocusTrap } from "../../shell/modal-focus";
+import { useMedia } from "../../state/media";
 import { clearPin, getPinState, isMetroCoordinate, setPin, usePin } from "../../state/pin";
 import {
   type DirectWarning,
   type NearbyWarning,
   type SwathDistance,
+  REPORT_AREA_NOTE,
+  reportsEdgeKm,
   reportsWithinRadius,
   swathExposureAt,
   warningsAtPoint,
@@ -93,7 +96,7 @@ export function CountySection({ file, step, fips, onPick, onStep }: CountyProps)
               {onStep !== undefined ? (
                 <button
                   type="button"
-                  class="button button-small inspector-jump"
+                  class="button button-small"
                   onClick={() => onStep(peak.peakStep!)}
                 >
                   Jump to peak
@@ -153,7 +156,7 @@ export function InternetSection({ file, step, fips, onStep }: InternetProps) {
               {onStep !== undefined ? (
                 <button
                   type="button"
-                  class="button button-small inspector-jump"
+                  class="button button-small"
                   onClick={() => onStep(trough.troughStep!)}
                 >
                   Jump to trough
@@ -180,7 +183,7 @@ interface WarningsSectionProps {
 
 export function WarningsSection({ point, file, step, onStep }: WarningsSectionProps) {
   const stormDate = file.receipt.storm_date;
-  const activeAtStep = activeWarnings(file, stormDate, step).filter((f) => pointInMultiPolygon(point, f.geometry));
+  const activeAtStep = activeWarnings(file, stormDate, step).filter((f) => containsPoint(f.geometry, point));
   const stormWide = warningsAtPoint(point, file, stormDate, 5);
   return (
     <section class="inspector-county" aria-labelledby="inspector-warnings-title">
@@ -206,7 +209,7 @@ export function WarningsSection({ point, file, step, onStep }: WarningsSectionPr
                   {onStep !== undefined && w.firstStep !== null ? (
                     <button
                       type="button"
-                      class="button button-small inspector-jump"
+                      class="button button-small"
                       onClick={() => onStep(w.firstStep!)}
                     >
                       Jump
@@ -234,7 +237,7 @@ export function WarningsSection({ point, file, step, onStep }: WarningsSectionPr
                     {onStep !== undefined && w.firstStep !== null ? (
                       <button
                         type="button"
-                        class="button button-small inspector-jump"
+                        class="button button-small"
                         onClick={() => onStep(w.firstStep!)}
                       >
                         Jump
@@ -261,6 +264,7 @@ export interface InspectorProps {
   swath?: SwathFile | null;
   reports?: ReportsFile | null;
   warnings?: WarningsFile | null;
+  harris?: FeatureCollection<MultiPolygon> | null;
   power: PowerFile | null;
   internet: InternetFile | null;
   step: number;
@@ -268,6 +272,11 @@ export interface InspectorProps {
   fips: string;
   onCounty: (fips: string) => void;
   onClose: () => void;
+}
+
+/** The text for a point without a size class: no radar value exists outside the crop, so "below" is wrong there. */
+function uncoveredText(point: [number, number]): string {
+  return cropStatusAt(point, 0) === "outside-crop" ? OUTSIDE_CROP : BELOW_FIRST_CLASS;
 }
 
 /** Plain-text field note citation for a picked coordinate on a storm map. */
@@ -279,11 +288,14 @@ export function formatPointFieldNote(
   const [lon, lat] = pick.lngLat;
   const covering =
     pick.coveringMm === null
-      ? BELOW_FIRST_CLASS
+      ? uncoveredText(pick.lngLat)
       : `${objectName(pick.coveringMm)} (${(pick.coveringMm / 25.4).toFixed(2)} in)`;
+  // without a reports receipt the file did not load, so "none" would claim too much
   const nearReport =
     pick.nearest === null
-      ? "none"
+      ? reportsReceipt
+        ? "none"
+        : "no data"
       : `${pick.nearest.feature.properties.location} (${pick.nearest.feature.properties.size_in.toFixed(2)} in, ${pick.nearest.km.toFixed(1)} km)`;
   const baseSources =
     receipt.sources.length > 0
@@ -299,6 +311,8 @@ export function formatPointFieldNote(
   return `Hailprint point note — ${receipt.storm_date} at (${lat.toFixed(4)}, ${lon.toFixed(4)}): radar-estimated hail size ${covering}; nearest SPC report ${nearReport}. Source: ${sources} (run ${receipt.run_time}, v${receipt.package_version}). ${receipt.confidence}`;
 }
 
+const NEAR_KM = 5;
+
 /** Pure view of the point inspector, usable in node unit tests without a DOM host. */
 export function InspectorView({
   pick,
@@ -306,6 +320,7 @@ export function InspectorView({
   swath = null,
   reports = null,
   warnings = null,
+  harris = null,
   power,
   internet,
   step,
@@ -332,13 +347,16 @@ export function InspectorView({
     activePin !== null && Math.abs(activePin[0] - lon) < 1e-5 && Math.abs(activePin[1] - lat) < 1e-5;
   const covering =
     pick.coveringMm === null
-      ? BELOW_FIRST_CLASS
+      ? uncoveredText(pick.lngLat)
       : `${objectName(pick.coveringMm)}, ${(pick.coveringMm / 25.4).toFixed(2)} in`;
   const nearestSwath =
     pick.coveringMm === null
       ? (pick.nearestSwath ?? (swath ? swathExposureAt(swath, pick.lngLat, 20).nearest : null))
       : null;
-  const reportsWithin5Km = reports !== null ? reportsWithinRadius(pick.lngLat, reports, 5).count : null;
+  const reportsWithin5Km = reports !== null ? reportsWithinRadius(pick.lngLat, reports, NEAR_KM).count : null;
+  const reportsEdge = harris !== null ? reportsEdgeKm(pick.lngLat, harris) : null;
+  // without the outline the edge is unknown, so a count of 0 proves nothing
+  const near = reportsWithin5Km === 0 && (reportsEdge === null || reportsEdge < NEAR_KM) ? "no data" : reportsWithin5Km;
 
   return (
     <div ref={panelRef as never} class="inspector" role="dialog" aria-modal={isModalSheet ? "true" : undefined} aria-labelledby="inspector-title" tabIndex={-1}>
@@ -406,10 +424,10 @@ export function InspectorView({
             reportsWithin5Km !== null ? (
               <>
                 none {"\u00b7 "}
-                <span class="mono">{reportsWithin5Km}</span> within 5 km
+                <span class="mono">{near}</span> {`within ${NEAR_KM} km`}
               </>
             ) : (
-              "none"
+              "no data"
             )
           ) : (
             <>
@@ -419,11 +437,12 @@ export function InspectorView({
               {reportsWithin5Km !== null ? (
                 <>
                   {" \u00b7 "}
-                  <span class="mono">{reportsWithin5Km}</span> within 5 km
+                  <span class="mono">{near}</span> {`within ${NEAR_KM} km`}
                 </>
               ) : null}
             </>
           )}
+          {reportsWithin5Km !== null && reportsEdge !== null && reportsEdge < NEAR_KM ? <p>{REPORT_AREA_NOTE}</p> : null}
         </dd>
         <dt>Archive analyzer</dt>
         <dd>
@@ -460,7 +479,6 @@ export function InspectorView({
 }
 
 /** The point inspector. Escape and Close call `onClose`; the caller returns focus. */
-/** Render the map point inspector drawer with radar, report, warning, and impact sections. */
 export function Inspector(props: InspectorProps) {
   const panel = useRef<HTMLDivElement>(null);
   const { pin } = usePin();
@@ -472,19 +490,7 @@ export function Inspector(props: InspectorProps) {
     setCopiedNote(true);
     copyTimerRef.current = setTimeout(() => setCopiedNote(false), 2000);
   };
-  const [isMobile, setIsMobile] = useState<boolean>(() =>
-    typeof window !== "undefined" && typeof window.matchMedia === "function"
-      ? window.matchMedia("(width < 768px)").matches
-      : false,
-  );
-  useEffect(() => {
-    if (typeof window === "undefined" || typeof window.matchMedia !== "function") return;
-    const mql = window.matchMedia("(width < 768px)");
-    setIsMobile(mql.matches);
-    const onChange = (event: { matches: boolean }) => setIsMobile(event.matches);
-    mql.addEventListener?.("change", onChange);
-    return () => mql.removeEventListener?.("change", onChange);
-  }, []);
+  const isMobile = useMedia("(width < 768px)");
   useModalFocusTrap(isMobile, panel);
   useEffect(() => {
     if (!isMobile || typeof document === "undefined" || typeof document.querySelector !== "function") return;
@@ -494,11 +500,7 @@ export function Inspector(props: InspectorProps) {
   }, [isMobile]);
 
   useEffect(() => {
-    const mobile =
-      typeof window !== "undefined" && typeof window.matchMedia === "function"
-        ? window.matchMedia("(width < 768px)").matches
-        : false;
-    if (!mobile) panel.current?.focus();
+    if (!isMobile) panel.current?.focus();
     const onKey = (event: KeyboardEvent) => {
       if (event.defaultPrevented || getActiveReceiptChipId() !== null) return;
       if (event.key === "Escape") props.onClose();

@@ -20,7 +20,7 @@ uv run pytest tests/test_swath.py -q        # one file
 uv run pytest tests/test_swath.py::test_name -q   # one test
 uv run hailprint ingest 2024-05-28          # swath file for one or more storm dates; add --plot for the PNG
 uv run hailprint index                      # archive index from one S3 bucket listing
-uv run hailprint candidates --top 20        # needs `index` first
+uv run hailprint candidates --top 20        # needs `index` first; exits 3 when an SPC daily CSV fails and its day is left out
 uv run hailprint parcels 2024-05-28         # needs `ingest` for that date and the HCAD gdb
 uv run hailprint score --radius-km 5        # needs `ingest`; scores every swath file against SPC daily CSVs
 uv run hailprint warnings --missing         # IEM storm-based warnings for each swath date with a closed impact window
@@ -33,17 +33,21 @@ uv run hailprint publish --with-internet    # also writes internet.json where `i
 uv run hailprint cloud nightly              # syncs Supabase S3 state/public down, runs nightly pipeline, syncs state up on every exit and public up on publish exit 0 or 3; exits 3 when a step failed before a clean publish
 uv run hailprint cloud odin                 # syncs today's ODIN day file down, runs `odin`, syncs that file up
 uv run hailprint cloud backfill             # syncs state/public down, runs warnings/eaglei/power/internet/publish, syncs state up on every exit and public up on publish exit 0 or 3
+uv run hailprint cloud parcels 2024-05-28    # uploads the parcel files of the dates to the state bucket; needs `parcels` for each date
 uv run hailprint live                       # live files under site/data/live/ (rolling 24 h MESH, SPC, HGX warnings, ODIN), now.json last
 uv run hailprint cloud live                 # syncs public live/ down, runs `live`, syncs changed live/ keys up with now.json last
 make site                                   # cd site && npm ci && npx playwright install chromium && npm run check && npm run test:e2e
+make trigger                                # npm ci && npm run check at the repo root: type check of trigger/ and trigger.config.ts
 cd site && npm run dev                      # Vite dev server at http://localhost:5173
-cd site && npm run check                    # tsc --noEmit && tsc --noEmit -p tsconfig.e2e.json && vitest run && vite build
+cd site && npm run check                    # tsc --noEmit && tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.e2e.json && vitest run && vite build
 cd site && npm run test:e2e                 # Playwright (Chromium) against a Vite dev server on port 4174 with the fixture under site/e2e/fixtures/; run `npx playwright install chromium` once first
+cd site && npm run test:e2e:prod            # the same tests against the production build
 ```
 
 Tests that need downloaded data self-skip: `needs_raw_mesh` (the 12Z GRIB2 under
 `data/raw/mesh/`), `needs_wcm` (the SPC WCM zip under `data/raw/spc/`), and `needs_hcad` (the
-HCAD gdb and the 2024-05-28 swath file), all in `tests/conftest.py`. `tests/test_parcels.py` uses the committed fixture
+HCAD gdb and the 2024-05-28 swath file), all in `tests/conftest.py`. `needs_eaglei` needs the EAGLE-I 2024 Parquet. Live
+network checks run with `HAILPRINT_NETWORK=1`, and the wall-clock benchmark runs with `HAILPRINT_RUN_BENCHMARKS=1`. `tests/test_parcels.py` uses the committed fixture
 `tests/fixtures/parcels_sample.gpkg`, so parcel logic is testable without HCAD data.
 `tests/test_outputs_clean.py` scans every file in `out/`, `data/derived/`, and `site/data/` for owner
 fields and the word "damage", and every published file for `NaN` and `Infinity`.
@@ -54,7 +58,7 @@ Data flow, one module per step (`src/hailprint/`):
 
 ```
 mesh.py       S3 (noaa-mrms-pds, anonymous) -> gz GRIB2 -> eccodes decode -> xarray cropped to Harris bbox
-   |          key_for(storm_date) picks the single D+1 12:00 UTC MESH_Max_1440min file; sentinels -3/-1 masked to NaN
+   |          key_for(storm_date) picks the single D+1 12:00 UTC MESH_Max_1440min file; sentinels -3/-1 masked to NaN; list_objects() is the one S3 listing (archive.py and cloud.py use it)
 swath.py      daily max raster -> one dissolved polygon per size class (7 nested thresholds) -> GeoParquet
 reports.py    SPC preliminary hail CSV for the day -> points with county and state; nearby_reports keeps BUFFER_KM = 50 km around the outline (buffer only), harris_reports keeps
               Harris, TX by county and state name (name only, as the WCM count does)
@@ -138,10 +142,11 @@ Conventions that span modules:
   file share `threshold_mm`, `threshold_in`, `label`.
 - **CRS**: parcels arrive in EPSG:2278 (US survey feet) and `load_parcels` keeps that CRS. Use it
   for the parcel join and square-feet area. Reproject to EPSG:32615 before any metre distance, as
-  `reports.nearby_reports` does. See `docs/solutions/geo/`.
+  `reports.nearby_reports` does. See `docs/solutions/geo/` (local only).
 - **Report frames** carry `time, location, county, state, size_in, geometry`. `reports.BUFFER_KM`
   is the neighbourhood buffer. `candidates.all_days` caches each daily CSV older than
-  `FRESH_DAYS` at `data/raw/spc/daily/<yymmdd>.csv`. `candidate-days.csv` columns are
+  `FRESH_DAYS` at `data/raw/spc/daily/<yymmdd>.csv`. `skipped-days.json` beside
+  `candidate-days.csv` names the days whose CSV failed, and `publish` keeps the known report facts of those days only. `candidate-days.csv` columns are
   `storm_date, report_count, max_size_in, has_12z, report_source`.
 - **Published files**: every file under `site/data/` goes through `publish.validate`, which checks the
   schema in `src/hailprint/schemas/`, then `publish.dumps`, which scans the text. The receipt copies
@@ -170,11 +175,11 @@ Conventions that span modules:
 
 ## Documents
 
-- `docs/plans/plan-vN.md` plans, newest first (v6 shipped, v5 plan of record, v4 week-1 plan); `docs/DECISIONS.md` adopted
+- `docs/plans/plan-vN.md` plans, newest first (v6 and v5 shipped, v4 week-1 plan); `docs/DECISIONS.md` adopted
   answers and standing constraints.
 - `docs/reports/week-NN.md` per-week evidence reports; the week-1 prompt is the appendix of `docs/plans/plan-v4.md`.
 - `docs/plans/consolidated-roadmap.md` the one ledger of every phase; `docs/plans/research.md` the research before v4;
   `docs/audits/` audits; `docs/design/` the design direction record and the UI evidence; `docs/README.md` the index.
-- `docs/solutions/<category>/` learn-loop entries. Read before debugging; the Parquet metadata,
+- `docs/solutions/<category>/` learn-loop entries, local only and ignored by git. Read before debugging; the Parquet metadata,
   EPSG:2278 feet, and Windows file-write lessons live there.
 - `.scratch/<feature>/` holds specs and tickets for pipeline runs (gitignored).

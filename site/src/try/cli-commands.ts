@@ -48,6 +48,8 @@ export function cliSequence(o: {
         ? [`uv run hailprint eaglei ${eagleiYearsFor(o.date).join(" ")}`, `uv run hailprint power ${o.date}`]
         : [];
   return [
+    "uv run hailprint index",
+    "uv run hailprint candidates",
     `uv run hailprint ingest ${o.date}`,
     ...(o.parcels ? [`uv run hailprint parcels ${o.date}`] : []),
     `uv run hailprint score ${o.date} --radius-km ${o.radius}`,

@@ -27,7 +27,7 @@ function cell(value: string | number | null): string {
   return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
 }
 
-/** The pooled table as CSV: the seventeen columns of the scored file, in order, with `\n` line endings. */
+/** The pooled table as CSV: the columns of the scored file, in order, with `\n` line endings. */
 export function csvOf(rows: readonly PooledRow[]): string {
   const lines = [CSV_HEADER, ...rows.map((row) => COLUMNS.map((col) => cell(row[col])).join(","))];
   return `${lines.join("\n")}\n`;
@@ -76,12 +76,12 @@ export function pointCsvOf(
         cell(latCell),
         cell(lonCell),
         cell(radiusKm),
-        cell(r.cropStatus),
+        cell(r.swathReceipt === null ? "no data" : r.cropStatus),
         cell(r.covering?.threshold_mm ?? null),
         cell(r.withinRadius?.threshold_mm ?? null),
         cell(r.nearest !== null ? Number(r.nearest.distanceKm.toFixed(2)) : null),
-        cell(r.reportsWithinRadius.count),
-        cell(r.directWarnings.length),
+        cell(r.reportsLoaded ? r.reportsWithinRadius.count : null),
+        cell(r.warningsLoaded ? r.directWarnings.length : null),
         cell(r.powerPeak?.peakShare !== null && r.powerPeak?.peakShare !== undefined ? Number(r.powerPeak.peakShare.toFixed(4)) : null),
         cell(r.powerPeak?.peakOut ?? null),
         cell(r.internetTrough?.maxDrop !== null && r.internetTrough?.maxDrop !== undefined ? Number(r.internetTrough.maxDrop.toFixed(4)) : null),
@@ -91,3 +91,13 @@ export function pointCsvOf(
   return `${lines.join("\n")}\n`;
 }
 
+/** Download `csv` as a file named `name`. */
+export function saveCsv(name: string, csv: string): void {
+  const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = name;
+  a.click();
+  // Revoke after the click has started the download; 0 ms races the fetch in some browsers.
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}

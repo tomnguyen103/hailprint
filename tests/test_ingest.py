@@ -14,7 +14,7 @@ from hailprint.__main__ import main
 from tests.conftest import needs_raw_mesh
 from tests.test_mesh import KEY_12Z, FakeS3
 
-GOLDEN_SPC_CSV = Path(__file__).parent / "fixtures" / "spc_240528_rpts_hail.csv"
+GOLDEN_SPC_CSV = Path(__file__).parent / "fixtures" / "score_spc_240528.csv"
 
 
 @pytest.mark.parametrize("bad", ["2024-5-28", "20240528", "yesterday", "2024-13-01"])

@@ -1,4 +1,4 @@
-import { useState } from "preact/hooks";
+import { useCallback, useState } from "preact/hooks";
 import "../styles/storms.css";
 import { fetchJson } from "../data/fetch";
 import { guardInternet, guardPower, guardReports } from "../data/guard";
@@ -18,6 +18,9 @@ import { ScorePane } from "./score-pane";
 import { availableCaseStudies } from "./select";
 import { Stamp } from "./stamp";
 
+// candidates.WCM_URL in the pipeline names the same file
+const WCM_FILE = "1955-2025_hail.csv.zip";
+
 interface Props {
   index: StormsIndex;
   storm: Storm;
@@ -34,6 +37,7 @@ export function stormTabItems(stormDate: string, step: number) {
 
 export function Workspace({ index, storm, tab }: Props) {
   const [datesOpen, setDatesOpen] = useState(false);
+  const closeDates = useCallback(() => setDatesOpen(false), []);
   // The county of the power strip lives in the shared county store, apart from the step and the play state: a pick moves neither.
   const [fips, setFips] = useSelectedCounty();
   const powerFile = storm.files.power;
@@ -64,7 +68,7 @@ export function Workspace({ index, storm, tab }: Props) {
       {
         source: "SPC",
         product: storm.report_source === "wcm" ? "WCM hail (wcm)" : "daily hail (spc-daily)",
-        file: spcCsv,
+        file: storm.report_source === "wcm" ? WCM_FILE : spcCsv,
       },
     ],
     confidence: index.confidence,
@@ -116,8 +120,8 @@ export function Workspace({ index, storm, tab }: Props) {
           Dates
         </button>
       </div>
-      <ScopeSidebar storms={index.storms} current={storm} open={datesOpen} onClose={() => setDatesOpen(false)} />
-      <div class="workspace-main">
+      <ScopeSidebar storms={index.storms} current={storm} open={datesOpen} onClose={closeDates} />
+      <div>
         <h1 class="visually-hidden">Storms, {storm.storm_date}</h1>
         {caseStudies.length > 0 ? (
           <div class="case-studies-bar" role="group" aria-label="Field-note case studies">
@@ -136,7 +140,7 @@ export function Workspace({ index, storm, tab }: Props) {
                       go(href({ area: "storms", date: cs.storm_date, tab: cs.defaultTab }));
                     }}
                   >
-                    <span class="mono">{cs.title}</span>
+                    <span class="mono">{cs.storm_date}</span>{cs.title.slice(cs.storm_date.length)}
                   </button>
                 );
               })}

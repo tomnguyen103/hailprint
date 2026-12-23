@@ -1,5 +1,7 @@
 # Week 8 — Ship preparation (PR H)
 
+> Superseded: the scripts and the owner steps in this report are gone. [../operations.md](../operations.md) holds the current runbook.
+
 Goal: the last PR of plan v5. `hailprint candidates --missing` prints the missing candidate days. `scripts/deploy.sh` builds and uploads the site from a machine that holds `site/data/`; `--dry-run` builds `site/dist` and stops before any `vercel` call. `scripts/nightly.sh` runs index, missing candidate days, ingest, parcels, score, publish, and deploy under one lock. `scripts/hailprint.cron` holds the cron entry. The README describes the shipped site, plan v5 lands under `docs/`, and the site data path is a decision (`docs/DECISIONS.md` row 10).
 
 Oracle: `tests/test_candidates.py` runs `candidates --missing` against a monkeypatched archive index and swath folder and reads stdout. `tests/test_scripts.py` runs a copy of each script under Git Bash with stub `npm`, `vercel`, `uv`, and `deploy.sh` first on PATH, and asserts the call log, the exit code, and the lock. `tests/test_readme.py` reads the choice set from `build_parser().format_help()` and the week reports from `docs/`. The dry run on this host is the manual oracle: exit 0, the log lines in order, `site/dist/index.html` and `site/dist/data/storms.json` on disk, and the same storm count in `site/dist/data/storms.json` and `site/data/storms.json`.

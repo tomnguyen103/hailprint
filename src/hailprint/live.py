@@ -348,6 +348,9 @@ def build(now: datetime, client, fetchers: Fetchers) -> LiveResult:
         },
         "confidence": swath.CONFIDENCE,
     }
+    commit = publish.code_commit()
+    if commit is not None:
+        now_doc["commit"] = commit
     swath_origin = {"source": mesh.BUCKET, "product": mesh.PRODUCT, "file": name}
     return LiveResult(
         {

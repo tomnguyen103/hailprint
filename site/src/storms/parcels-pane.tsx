@@ -9,7 +9,7 @@ import { ReceiptChip } from "../shell/receipt-chip";
 import { EmptyState, ErrorState, LoadingState } from "../shell/states";
 import { useLoad } from "../state/load";
 import { useSparseFiles } from "../state/pairs-all";
-import { zipCsvOf } from "../try/csv";
+import { saveCsv, zipCsvOf } from "../try/csv";
 import { crossStormZipLedger, zipRows } from "./select";
 
 const FILE = "zip-counts.json";
@@ -71,15 +71,8 @@ function ParcelsTable({
   const filteredRows =
     trimmed === "" ? rowsWithShare : rowsWithShare.filter((r) => r.zip.toLowerCase().includes(trimmed));
 
-  const downloadZipCsv = () => {
-    const csv = zipCsvOf(rowsWithShare, stormDate, selected);
-    const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `zip-counts-${stormDate}-${selected}mm.csv`;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-  };
+  const downloadZipCsv = () =>
+    saveCsv(`zip-counts-${stormDate}-${selected}mm.csv`, zipCsvOf(rowsWithShare, stormDate, selected));
 
   const ledgerItemError = allZipsLoad.itemErrors.find((e) => e !== null) ?? null;
   const zipStormCount = index ? index.storms.filter((s) => s.files.zip_counts !== null).length : 0;
@@ -167,7 +160,7 @@ function ParcelsTable({
                 </button>
               </div>
               <div class="table-scroll">
-                <table class="table">
+                <table class="table zip-table">
                   <thead>
                     <tr>
                       <th scope="col">ZIP</th>
@@ -175,7 +168,7 @@ function ParcelsTable({
                         Parcels
                       </th>
                       <th scope="col" class="num">
-                        % of storm parcels
+                        % of class parcels
                       </th>
                     </tr>
                   </thead>
@@ -213,7 +206,7 @@ function ParcelsTable({
                             )}
                           </td>
                           <td class="num">{formatCount(row.parcel_count)}</td>
-                          <td class="num mono">{(row.share * 100).toFixed(1)}%</td>
+                          <td class="num">{(row.share * 100).toFixed(1)}%</td>
                         </tr>
                       ))
                     )}
@@ -263,7 +256,7 @@ function ParcelsTable({
                         Storm class total
                       </th>
                       <th scope="col" class="num">
-                        % of storm parcels
+                        % of class parcels
                       </th>
                       <th scope="col" class="num">
                         Peak MESH (mm)
@@ -285,8 +278,8 @@ function ParcelsTable({
                         </td>
                         <td class="num">{formatCount(entry.parcel_count)}</td>
                         <td class="num">{formatCount(entry.storm_total)}</td>
-                        <td class="num mono">{(entry.share * 100).toFixed(1)}%</td>
-                        <td class="num mono">
+                        <td class="num">{(entry.share * 100).toFixed(1)}%</td>
+                        <td class="num">
                           {entry.max_mesh_mm !== null ? entry.max_mesh_mm.toFixed(1) : "–"}
                         </td>
                       </tr>

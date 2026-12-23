@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
@@ -207,6 +208,11 @@ for (const [width, height] of [
       await expect(searchDialog).toBeVisible();
       await searchDialog.locator('input[role="combobox"]').fill("2026-08-28");
       await expect(searchDialog.locator('[role="option"]').first()).toContainText("2026-08-28");
+      // The options stay out of the Tab order, so Tab wraps between the input and Close.
+      await page.keyboard.press("Shift+Tab");
+      await expect(searchDialog.getByRole("button", { name: "Close" })).toBeFocused();
+      await page.keyboard.press("Tab");
+      await expect(searchDialog.locator('input[role="combobox"]')).toBeFocused();
       await page.keyboard.press("Escape");
       await expect(searchDialog).toBeHidden();
 
@@ -284,7 +290,7 @@ test.describe("Tune max radius and Pipeline states", () => {
     expect(pageErrors).toEqual([]);
   });
 
-  test("Pipeline displays fresh/aging/stale/missing service dots and skipped_layers on /pipeline/runs", async ({
+  test("Pipeline names each service present or missing, shows the publish age, and lists skipped_layers on /pipeline/runs", async ({
     page,
   }) => {
     const { consoleErrors, pageErrors } = trackErrors(page);
@@ -300,9 +306,9 @@ test.describe("Tune max radius and Pipeline states", () => {
     }));
     expect(runLogMetrics.scrollWidth).toBeLessThanOrEqual(runLogMetrics.clientWidth);
     await expect(page.locator("table[aria-label='Run log'] tbody tr").first().locator("td").last()).toHaveText("3");
-    await expect(page.locator('section[aria-live="polite"]')).toContainText("Skipped layers: warnings 1, internet 2");
+    await expect(page.locator(".pane-note", { hasText: "Skipped layers" })).toContainText("Skipped layers: warnings 1, internet 2");
 
-    // 2) Verify fresh (1h ago), aging (30h ago), stale (60h ago), and missing dot states
+    // 2) Verify fresh (1h ago), aging (30h ago), stale (60h ago), and stale on the publish line, never on a service
     const isoOffset = (hoursAgo: number) =>
       new Date(Date.now() - hoursAgo * 3_600_000).toISOString().replace(/\.\d{3}Z$/, "Z");
 
@@ -316,11 +322,315 @@ test.describe("Tune max radius and Pipeline states", () => {
         route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(doc) }),
       );
       await page.goto("/pipeline/runs");
-      await expect(page.locator(`.service-list .dot[data-state="${expectedState}"]`).first()).toBeVisible();
-      await expect(page.locator('.service-list .dot[data-state="missing"]').first()).toBeVisible();
+      await expect(page.locator(`.service-publish .dot[data-state="${expectedState}"]`)).toBeVisible();
+      await expect(page.locator(".service-publish")).toContainText(expectedState);
+      await expect(page.locator(".service-list .service-state")).toContainText(["present", "missing"]);
+      await expect(page.locator('.service-list .dot[data-state="stale"]')).toHaveCount(0);
     }
 
     expect(consoleErrors).toEqual([]);
     expect(pageErrors).toEqual([]);
   });
+});
+
+test("a failed report file and county file leave the storm map and Compare in use", async ({ page }) => {
+  const fail = (route: { fulfill: (o: { status: number }) => Promise<void> }) => route.fulfill({ status: 500 });
+  await page.route("**/counties.geojson", fail);
+  await page.route("**/reports.geojson", fail);
+
+  await page.goto("/storms/2026-08-28/map");
+  const note = page.locator(".map-note");
+  await expect(note).toContainText("Reports off.");
+  await expect(note).toContainText("County lines off.");
+  await expect(page.locator(".map-overlay")).toHaveCount(0);
+  await page.getByRole("checkbox", { name: "Hail swath" }).click();
+  await expect(page.getByRole("checkbox", { name: "Hail swath" })).not.toBeChecked();
+
+  await page.unroute("**/counties.geojson");
+  await note.getByRole("button", { name: "Retry" }).last().click();
+  await expect(note).not.toContainText("County lines off.");
+
+  await page.route("**/counties.geojson", fail);
+  await page.goto("/try/compare");
+  await expect(note).toContainText("County lines off.");
+  await expect(page.locator(".map-overlay")).toHaveCount(0);
+});
+
+test("each report count names its area, in visible and in hidden text", async ({ page }) => {
+  const seen: string[] = [];
+  for (const path of ["/live", "/storms/2026-08-28/map", "/storms/2026-08-28/score", "/storms/2026-08-28/data", "/scorecard/table", "/try/point", "/try/compare"]) {
+    await page.goto(path);
+    await expect(page.locator("h1")).toBeVisible();
+    await page.waitForLoadState("networkidle");
+    seen.push(
+      ...(await page.evaluate(() =>
+        [...document.body.querySelectorAll("*")]
+          .flatMap((el) => [
+            [...el.childNodes].some((n) => n.nodeType === Node.TEXT_NODE) ? el.textContent : null,
+            el.getAttribute("aria-label"),
+            el.getAttribute("title"),
+          ])
+          .filter((text): text is string => text !== null && /\d reports?\b/.test(text)),
+      )),
+    );
+  }
+  // The stamp and the timeline both print a count, so an empty list means that the search broke.
+  expect(seen.length).toBeGreaterThan(1);
+  expect(seen.filter((text) => !/Harris County|within \d+ km/.test(text))).toEqual([]);
+});
+
+test.describe("Map credit and ZIP table", () => {
+  test.use({ viewport: { width: 1280, height: 800 } });
+
+  const openCredit = async (page: Page) => {
+    test.skip(!existsSync("public/basemap.pmtiles"), "the map draws a credit only with a basemap file");
+    await page.goto("/storms/2026-08-28/map");
+    const button = page.locator(".map-frame .maplibregl-ctrl-attrib-button");
+    await expect(button).toBeVisible();
+    return button;
+  };
+
+  test("the map credit button shows one icon", async ({ page }) => {
+    const button = await openCredit(page);
+    const icons = await button.evaluate((el) =>
+      [getComputedStyle(el), getComputedStyle(el, "::before")]
+        .filter((s) => s.backgroundImage !== "none" && !s.backgroundSize.startsWith("0px"))
+        .map((s) => `${s.backgroundRepeat} ${s.backgroundPosition}`),
+    );
+    expect(icons).toEqual(["no-repeat 50% 50%"]);
+  });
+
+  for (const [scheme, surface, muted, filter] of [
+    ["light", "rgb(255, 255, 255)", "rgb(71, 84, 103)", "none"],
+    ["dark", "rgb(22, 27, 38)", "rgb(148, 150, 156)", "invert(1)"],
+  ] as const) {
+    test(`the map credit uses the tokens in the ${scheme} theme`, async ({ page }) => {
+      await page.addInitScript((theme) => localStorage.setItem("theme", theme), scheme);
+      const button = await openCredit(page);
+      await expect(page.locator("html")).toHaveAttribute("data-theme", scheme);
+      const credit = page.locator(".map-frame .maplibregl-ctrl-attrib");
+      await expect(credit).toHaveCSS("background-color", surface);
+      await expect(credit).toHaveCSS("color", muted);
+      expect(await button.evaluate((el) => getComputedStyle(el, "::before").filter)).toBe(filter);
+    });
+  }
+
+  for (const width of [1024, 1280]) {
+    test(`the ZIP table fits its column at ${width} px`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 800 });
+      await page.goto("/storms/2026-08-28/parcels");
+      const scroll = page.locator(".table-scroll", { has: page.getByRole("columnheader", { name: "ZIP" }) });
+      await expect(scroll).toBeVisible();
+      await page.evaluate(() => document.fonts.ready);
+      const { scrollWidth, clientWidth } = await scroll.evaluate((el) => ({
+        scrollWidth: el.scrollWidth,
+        clientWidth: el.clientWidth,
+      }));
+      expect(scrollWidth).toBeLessThanOrEqual(clientWidth);
+    });
+  }
+});
+
+test.describe("Compare with failed reports", () => {
+  test.use({ viewport: { width: 375, height: 812 } });
+
+  const failReports = async (page: Page) => {
+    await page.route("**/reports.geojson", (route) => route.fulfill({ status: 500 }));
+    await page.goto("/try/compare");
+    await page.getByRole("button", { name: "SPC: Off" }).click();
+    return page.locator(".map-note");
+  };
+
+  test("one reports part names both dates beside the county part", async ({ page }) => {
+    await page.route("**/counties.geojson", (route) => route.fulfill({ status: 500 }));
+    const note = await failReports(page);
+    const a = await page.getByLabel("Storm date A").inputValue();
+    const b = await page.getByLabel("Storm date B").inputValue();
+    await expect(note.locator("span")).toHaveText([`${a} and ${b} reports off. Retry `, "County lines off. Retry "]);
+  });
+
+  test("with one date on both sides, one Retry loads both sides", async ({ page }) => {
+    const note = await failReports(page);
+    const a = await page.getByLabel("Storm date A").inputValue();
+    await page.getByLabel("Storm date B").selectOption(a);
+    await expect(note.locator("span")).toHaveText([`${a} reports off. Retry `]);
+
+    await page.unroute("**/reports.geojson");
+    await note.getByRole("button", { name: "Retry" }).click();
+    await expect(note).toHaveCount(0);
+    // Side A keeps the date. A new date on side B shows whether side A got its reports.
+    const options = await page.getByLabel("Storm date B").locator("option").evaluateAll((all) =>
+      all.map((o) => (o as HTMLOptionElement).value),
+    );
+    await page.getByLabel("Storm date B").selectOption(options.find((value) => value !== a)!);
+    await expect(note).toHaveCount(0);
+  });
+});
+
+/** Open the storm map and pick a point, so the inspector shows. */
+async function openInspector(page: Page) {
+  await page.goto("/storms/2026-08-28/map");
+  const canvas = page.locator(".map-frame .maplibregl-canvas").first();
+  await expect(canvas).toBeVisible();
+  // A click before the style loads picks nothing, so the click repeats until the inspector opens.
+  await expect(async () => {
+    const box = (await canvas.boundingBox())!;
+    await page.mouse.click(box.x + box.width * 0.42, box.y + box.height * 0.36);
+    await expect(page.locator(".inspector")).toBeVisible({ timeout: 1000 });
+  }).toPass();
+}
+
+test.describe("Point inspector receipt", () => {
+  test.use({ viewport: { width: 1280, height: 900 } });
+
+  test("the receipt button of the first list holds one line of text", async ({ page }) => {
+    test.skip(!existsSync("public/basemap.pmtiles"), "the map draws its canvas only with a basemap file");
+    await openInspector(page);
+    const chip = page.locator(".inspector > .receipt-list .chip").first();
+    await expect(chip).toHaveText("swath.geojson");
+    await page.evaluate(() => document.fonts.ready);
+    const lines = await chip.evaluate((el) => {
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      return range.getClientRects().length;
+    });
+    expect(lines).toBe(1);
+  });
+});
+
+for (const [width, height] of [
+  [1280, 720],
+  [375, 812],
+] as const) {
+  test.describe(`Map credit stays clear (${width}x${height})`, () => {
+    test.use({ viewport: { width, height } });
+
+    for (const path of ["/live", "/storms/2026-08-28/map", "/try/compare"]) {
+      for (const failed of [false, true]) {
+        test(`nothing covers the credit on ${path}${failed ? " with failed files" : ""}`, async ({ page }) => {
+          test.skip(!existsSync("public/basemap.pmtiles"), "the map draws a credit only with a basemap file");
+          if (failed) {
+            await page.route("**/counties.geojson", (route) => route.fulfill({ status: 500 }));
+            await page.route("**/reports.geojson", (route) => route.fulfill({ status: 500 }));
+          }
+          await page.goto(path);
+          // Compare asks for reports only when its SPC layer is on.
+          if (failed && path === "/try/compare") await page.getByRole("button", { name: "SPC: Off" }).click();
+          // Compare has its credit under the maps, in the page flow.
+          const compare = path === "/try/compare";
+          const credit = compare ? page.locator(".compare-credit") : page.locator(".maplibregl-ctrl-attrib").first();
+          await expect(credit).toBeVisible();
+          if (failed) await expect(page.locator(".map-note")).toContainText("County lines off.");
+          await page.waitForLoadState("networkidle");
+          const hit = await credit.evaluate((el) => {
+            el.scrollIntoView({ block: "center", behavior: "instant" });
+            const box = el.getBoundingClientRect();
+            const top = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+            return top !== null && el.contains(top) ? "credit" : (top?.outerHTML.slice(0, 80) ?? "nothing");
+          });
+          expect(hit).toBe("credit");
+          const column = page.locator(".map-controls");
+          if (!failed && height >= 720 && width >= 1024 && (await column.count()) > 0) {
+            expect(await column.evaluate((el) => el.scrollHeight - el.clientHeight)).toBe(0);
+          }
+        });
+      }
+    }
+  });
+}
+
+for (const [width, height] of [
+  [1280, 720],
+  [1920, 1080],
+] as const) {
+  test.describe(`Map panels with the inspector open (${width}x${height})`, () => {
+    test.use({ viewport: { width, height } });
+
+    test("the panels over the map stay in the frame and clear of the credit", async ({ page }) => {
+      test.skip(!existsSync("public/basemap.pmtiles"), "the map draws a credit only with a basemap file");
+      await openInspector(page);
+      // The fixture has no power file, so the style gives the inspector the height that real data gives it.
+      await page.addStyleTag({ content: ".inspector { min-height: 75rem; }" });
+      const credit = page.locator(".map-frame .maplibregl-ctrl-attrib");
+      const hit = await credit.evaluate((el) => {
+        el.scrollIntoView({ block: "center", behavior: "instant" });
+        const box = el.getBoundingClientRect();
+        const top = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+        return top !== null && el.contains(top) ? "credit" : (top?.outerHTML.slice(0, 80) ?? "nothing");
+      });
+      expect(hit).toBe("credit");
+      const past = await page.locator(".map-stage").evaluate((stage) => {
+        const frame = stage.querySelector(".map-frame")!.getBoundingClientRect();
+        return [...stage.querySelectorAll(".map-controls, .map-legends")]
+          .filter((el) => getComputedStyle(el).position === "absolute")
+          .filter((el) => el.getBoundingClientRect().bottom > frame.bottom)
+          .map((el) => el.className);
+      });
+      expect(past).toEqual([]);
+      const empty = await page.locator(".map-stage").evaluate((stage) => {
+        const last = Math.max(...[...stage.children].map((el) => el.getBoundingClientRect().bottom));
+        return stage.getBoundingClientRect().bottom - last;
+      });
+      expect(empty).toBeLessThan(1);
+    });
+  });
+}
+
+test.describe("Map panel width", () => {
+  test.use({ viewport: { width: 1280, height: 900 } });
+
+  test("a control panel over the map is 224 px wide and 12 px from the frame", async ({ page }) => {
+    await page.goto("/storms/2026-08-28/map");
+    await expect(page.locator(".map-controls .layers")).toBeVisible();
+    const box = await page.locator(".map-stage").evaluate((stage) => {
+      const frame = stage.querySelector(".map-frame")!.getBoundingClientRect();
+      const panel = stage.querySelector(".map-pin-controls")!.getBoundingClientRect();
+      return { width: panel.width, right: frame.right - panel.right, top: panel.top - frame.top };
+    });
+    expect(box).toEqual({ width: 224, right: 12, top: 12 });
+  });
+});
+
+for (const failed of ["neither", "A", "B"] as const) {
+  test(`Compare prints one credit under the maps with the swath of side ${failed} failed`, async ({ page }) => {
+    test.skip(!existsSync("public/basemap.pmtiles"), "a map shows a credit only with a basemap file");
+    await page.goto("/try/compare");
+    if (failed !== "neither") {
+      const date = await page.getByLabel(`Storm date ${failed}`).inputValue();
+      await page.route(`**/${date}/swath.geojson`, (route) => route.fulfill({ status: 500 }));
+      await page.reload();
+      await expect(page.locator(".compare-error")).toHaveCount(1);
+    }
+    await expect(page.locator(".compare-map .maplibregl-canvas")).toHaveCount(2);
+    await page.waitForLoadState("networkidle");
+    const credit = page.getByText("Protomaps, OpenStreetMap", { exact: true });
+    await expect(credit).toHaveCount(1);
+    await expect(page.locator(".maplibregl-ctrl-attrib")).toHaveCount(0);
+    for (const swipe of ["0", "50", "100"]) {
+      await page.locator(".compare-swipe").fill(swipe);
+      const hit = await credit.evaluate((el) => {
+        el.scrollIntoView({ block: "center", behavior: "instant" });
+        const box = el.getBoundingClientRect();
+        const top = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+        const gap = box.top - document.querySelector(".compare-stage")!.getBoundingClientRect().bottom;
+        return { top: top === el, gap };
+      });
+      expect(hit).toEqual({ top: true, gap: 8 });
+    }
+  });
+}
+
+test("a Ctrl-click on a search result keeps the focus in the dialog, and a county result opens in this tab", async ({ page }) => {
+  await page.goto("/storms/2026-08-28/data");
+  await page.getByRole("button", { name: "Search" }).first().click();
+  const input = page.getByRole("combobox", { name: "Search Hailprint" });
+  const tab = page.context().waitForEvent("page");
+  await page.getByRole("option").first().click({ modifiers: ["ControlOrMeta"] });
+  await (await tab).close();
+  await expect(input).toBeFocused();
+
+  await input.fill("Fort Bend");
+  await page.getByRole("option", { name: /Fort Bend/ }).click({ modifiers: ["ControlOrMeta"] });
+  await expect(page.locator(".search-dialog")).toHaveCount(0);
+  expect(page.context().pages()).toHaveLength(1);
 });

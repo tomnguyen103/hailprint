@@ -592,7 +592,7 @@ def test_score_command_skips_a_404_day_and_scores_the_other(score_env, capsys):
 
     captured = capsys.readouterr()
     assert [line for line in captured.err.splitlines() if "404" in line] == [
-        "SPC daily CSV for 2024-05-28 not found (HTTP 404), skipped"
+        "SPC daily CSV for 2024-05-28 not found (HTTP 404)"
     ]
     assert not (tmp_path / "scores" / "scores-2024-05-28.parquet").exists()
     assert (tmp_path / "scores" / "scores-2024-05-29.parquet").exists()

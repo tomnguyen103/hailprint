@@ -1,5 +1,7 @@
 # Refactor plan: review findings (2026-10-28)
 
+Status: shipped in [#18](https://github.com/tomnguyen103/hailprint/pull/18) to [#20](https://github.com/tomnguyen103/hailprint/pull/20).
+
 This plan turns the 2026-10-28 codebase review into five PRs and one backlog.
 Each PR runs the full pipeline: `/grill-with-docs`, `/to-spec`, `/to-tickets`, `/implement`, `/audit-loop`, then `pr-workflow` to merge.
 The spec and the tickets go under `.scratch/<feature>/`. This file is the input to the grill, not a substitute for it.

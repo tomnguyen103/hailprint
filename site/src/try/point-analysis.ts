@@ -56,10 +56,9 @@ export interface StormPointDistances {
   powerPeak: PowerPeakSummary | null;
   internetTrough: InternetTroughSummary | null;
   swathReceipt: Receipt | null;
-}
-
-export interface AnalyzeStormInput extends StormPointDistancesInput {
-  radiusKm: number;
+  /** False when the file is absent or failed, so a zero count means "no data". */
+  reportsLoaded: boolean;
+  warningsLoaded: boolean;
 }
 
 export interface StormPinRow {
@@ -81,6 +80,8 @@ export interface StormPinRow {
   internetTrough: InternetTroughSummary | null;
   hasActivityNearPin: boolean;
   swathReceipt: Receipt | null;
+  reportsLoaded: boolean;
+  warningsLoaded: boolean;
 }
 
 /** Distance pass for one storm date: computes swath, report, and warning distances once per (point, files). */
@@ -104,11 +105,20 @@ export function computeStormPointDistances(input: StormPointDistancesInput): Sto
     powerPeak,
     internetTrough,
     swathReceipt: swath?.receipt ?? null,
+    reportsLoaded: reports !== null,
+    warningsLoaded: warnings !== null,
   };
 }
 
-/** Cheap radius threshold pass over precomputed per-storm point distances. */
-export function applyRadiusToStormDistances(distances: StormPointDistances, radiusKm: number): StormPinRow {
+/**
+ * Cheap radius threshold pass over precomputed per-storm point distances.
+ * A radius that passes `reportsEdge` proves no zero, so a count of 0 there reads as no data.
+ */
+export function applyRadiusToStormDistances(
+  distances: StormPointDistances,
+  radiusKm: number,
+  reportsEdge: number | null = null,
+): StormPinRow {
   const {
     storm,
     stormDate,
@@ -174,12 +184,10 @@ export function applyRadiusToStormDistances(distances: StormPointDistances, radi
     internetTrough,
     hasActivityNearPin,
     swathReceipt,
+    reportsLoaded:
+      distances.reportsLoaded && (within.length > 0 || reportsEdge === null || radiusKm <= reportsEdge),
+    warningsLoaded: distances.warningsLoaded,
   };
-}
-
-/** Pure per-storm proximity & outage analysis for a pinned coordinate and Metro county FIPS. */
-export function analyzeStormAtPin(input: AnalyzeStormInput): StormPinRow {
-  return applyRadiusToStormDistances(computeStormPointDistances(input), input.radiusKm);
 }
 
 export interface ArchivePinSummary {
@@ -192,6 +200,8 @@ export interface ArchivePinSummary {
   maxReportSizeIn: number | null;
   stormsWithDirectWarnings: number;
   totalDirectWarnings: number;
+  stormsWithoutReports: number;
+  stormsWithoutWarnings: number;
   worstPowerPeak: (PowerPeakSummary & { stormDate: string }) | null;
   deepestInternetTrough: (InternetTroughSummary & { stormDate: string }) | null;
 }
@@ -264,6 +274,8 @@ export function summarizeArchiveAtPin(rows: readonly StormPinRow[]): ArchivePinS
     maxReportSizeIn,
     stormsWithDirectWarnings,
     totalDirectWarnings,
+    stormsWithoutReports: rows.filter((row) => !row.reportsLoaded).length,
+    stormsWithoutWarnings: rows.filter((row) => !row.warningsLoaded).length,
     worstPowerPeak,
     deepestInternetTrough,
   };

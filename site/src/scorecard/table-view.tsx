@@ -81,7 +81,7 @@ export function TableView({
         row={peekRow}
         scoredCount={peekRow?.report_count ?? 0}
         titlePrefix="Pooled"
-        subtitle={peekRow ? `${peekRow.report_count} scored reports` : undefined}
+        subtitle={peekRow ? `${peekRow.report_count} scored ${peekRow.report_count === 1 ? "report" : "reports"}` : undefined}
         receipt={receipt}
         file={file}
         onClose={() => setPeekMm(null)}

@@ -8,17 +8,18 @@ import json
 import os
 import re
 import sys
-from collections.abc import Callable, Iterable, Iterator, Mapping
+import time
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
 import boto3
 import pandas as pd
 
-from hailprint import candidates, files, net, odin, paths, publish_run
+from hailprint import candidates, files, mesh, net, odin, paths, publish_run
 
 ENV_VARS: tuple[str, ...] = (
     "SUPABASE_S3_ENDPOINT",
@@ -148,42 +149,6 @@ def _validate_key(key: str, local_base: Path | None = None, *, public: bool = Fa
             raise ValueError("unsafe S3 key")
 
 
-_SINGLE_PART_ETAG_RE = re.compile(r"^[0-9a-f]{32}$")
-
-
-def _list_objects(
-    client: Any, bucket: str, prefix: str
-) -> Iterator[tuple[str, str | None, int | None]]:
-    token: str | None = None
-    seen_tokens: set[str] = set()
-    while True:
-        kwargs: dict[str, Any] = {"Bucket": bucket, "Prefix": prefix}
-        if token is not None:
-            kwargs["ContinuationToken"] = token
-        resp = client.list_objects_v2(**kwargs)
-        for obj in resp.get("Contents", []) or []:
-            key = obj.get("Key", "")
-            if key and not key.endswith("/"):
-                raw_size = obj.get("Size")
-                size = (
-                    raw_size
-                    if isinstance(raw_size, int) and not isinstance(raw_size, bool)
-                    else None
-                )
-                raw_etag = obj.get("ETag")
-                etag = raw_etag.strip('"').lower() if isinstance(raw_etag, str) else None
-                valid_etag = etag if etag and _SINGLE_PART_ETAG_RE.fullmatch(etag) else None
-                yield (key, valid_etag, size)
-        if not resp.get("IsTruncated"):
-            break
-        token = resp.get("NextContinuationToken")
-        if not isinstance(token, str) or not token:
-            break
-        if token in seen_tokens:
-            raise RuntimeError("cyclic S3 continuation token")
-        seen_tokens.add(token)
-
-
 def _fetch_s3_object(client: Any, bucket: str, key: str, max_bytes: int) -> bytes:
     resp = client.get_object(Bucket=bucket, Key=key)
     body: bytes = resp["Body"].read(max_bytes + 1)
@@ -209,7 +174,7 @@ def sync_down(
     exclude_tuple = tuple(exclude_prefixes)
     to_fetch: list[tuple[str, Path]] = []
     for prefix in prefix_tuple:
-        for key, etag, size in _list_objects(client, bucket, prefix):
+        for key, etag, size in mesh.list_objects(client, bucket, prefix):
             if key in seen:
                 continue
             seen.add(key)
@@ -460,10 +425,6 @@ def _log(msg: str) -> None:
     print(msg, file=sys.stderr)
 
 
-def _root_paths(root: Path) -> dict[str, Path]:
-    return paths.root_paths(root)
-
-
 def _publish(run_cli: Callable[[list[str]], int], env: Mapping[str, str], step_failed: bool) -> int:
     cmd = ["publish", "--with-internet"] if env.get("PUBLISH_INTERNET") == "1" else ["publish"]
     # a nonzero publish code wins; a failed step before a clean publish reads as partial
@@ -481,24 +442,28 @@ def nightly(
         return rc
 
     rc = run_cli(["candidates", "--missing", "--top", str(max_ingest)])
-    if rc != 0:
+    if rc not in (0, publish_run.PARTIAL_EXIT):
         return rc
+    # exit 3: the ranking is written without the days whose SPC file failed
+    step_failed = rc != 0
 
-    rp = _root_paths(root)
+    rp = paths.root_paths(root)
     cand_path = rp["candidates"]
     swaths_dir = rp["swaths"]
     if not cand_path.is_file():
         _log("candidates failed: no candidate-days.csv")
         return 1
+    failures_path = cand_path.with_name(candidates.FAILURES_FILE)
+    failures = candidates.read_failures(failures_path)
     ranked = pd.read_csv(cand_path, parse_dates=["storm_date"])
     if ranked.empty:
         missing_dates: list[str] = []
     else:
         ranked["storm_date"] = pd.to_datetime(ranked["storm_date"]).dt.date
         missing_dates = [
-            d.isoformat() for d in candidates.missing_days(ranked, swaths_dir)[:max_ingest]
+            d.isoformat()
+            for d in candidates.missing_days(ranked, swaths_dir, failures)[:max_ingest]
         ]
-    step_failed = False
     if missing_dates:
         gdb_dir = rp["parcels_gdb"]
         has_gdb = gdb_dir.is_dir()
@@ -508,13 +473,16 @@ def nightly(
             if run_cli(["ingest", storm_date]) != 0:
                 _log(f"ingest {storm_date} failed; skipped")
                 step_failed = True
+                failures[storm_date] = failures.get(storm_date, 0) + 1
                 continue
+            failures.pop(storm_date, None)
             if has_gdb and run_cli(["parcels", storm_date]) != 0:
                 _log(
                     f"parcels {storm_date} failed; "
                     f"rerun by hand: uv run hailprint parcels {storm_date}"
                 )
                 step_failed = True
+        files.write_text_atomic(json.dumps(failures, sort_keys=True), failures_path)
 
     if run_cli(["score"]) != 0:
         _log("score failed; publish goes on")
@@ -542,7 +510,7 @@ def backfill(
         _log("warnings failed; publish goes on")
         step_failed = True
 
-    eaglei_dir = _root_paths(root)["eaglei"]
+    eaglei_dir = paths.root_paths(root)["eaglei"]
     missing_years = [
         str(y) for y in BACKFILL_EAGLEI_YEARS if not (eaglei_dir / f"eaglei-{y}.parquet").exists()
     ]
@@ -563,7 +531,7 @@ def _cli_context(root: Path, now: datetime | None):
     from hailprint import __main__ as cli_mod
     from hailprint import archive
 
-    rp = _root_paths(root)
+    rp = paths.root_paths(root)
     patches: list[tuple[Any, str, Any]] = [
         (paths, "ROOT", rp["root"]),
         (paths, "RAW_DIR", rp["raw"]),
@@ -609,8 +577,41 @@ def _default_cli(argv: list[str], *, root: Path | None = None, now: datetime | N
         return cli_mod.main(argv)
 
 
+def _timed(run_cli: Callable[[list[str]], int]) -> Callable[[list[str]], int]:
+    def run(argv: list[str]) -> int:
+        started = time.monotonic()
+        rc = run_cli(argv)
+        _log(f"step {argv[0]}: {time.monotonic() - started:.1f} s, exit {rc}")
+        return rc
+
+    return run
+
+
+def _upload_parcels(s3: Any, bucket: str, storm_dates: Sequence[date], data_dir: Path) -> int:
+    """Upload the parcel files of the storm dates; nothing when one is missing or refused.
+
+    The cloud holds no HCAD geodatabase, so the counts of a new storm date come from here.
+    The next `nightly` publishes them.
+    """
+    keys = [
+        f"derived/parcels/{kind}-counts-{day}.parquet"
+        for day in storm_dates
+        for kind in ("parcel", "zip")
+    ]
+    absent = [key for key in keys if not (data_dir / key).is_file()]
+    if absent:
+        raise FileNotFoundError(f"run hailprint parcels first: {', '.join(absent)}")
+    accepted = _collect_local_keys(data_dir, tuple(keys), ())
+    if refused := [key for key in keys if key not in accepted]:
+        raise OSError(f"not uploaded, a symlink is in the path: {', '.join(refused)}")
+    for key in sync_up(s3, bucket, keys, data_dir, SyncState()):
+        print(key)
+    return 0
+
+
 def run_cloud(
     task: str,
+    storm_dates: Sequence[date] = (),
     *,
     client: Any = None,
     root: Path | None = None,
@@ -621,7 +622,7 @@ def run_cloud(
     config = Config.from_env(env)
     resolved_root = root if root is not None else paths.resolve_root(env)
     s3 = client if client is not None else s3_client(config)
-    runner: Callable[[list[str]], int] = (
+    runner = _timed(
         run_cli
         if run_cli is not None
         else (lambda argv: _default_cli(argv, root=resolved_root, now=now))
@@ -654,9 +655,13 @@ def run_cloud(
         sync_up(s3, config.public_bucket, (LIVE_PREFIX,), site_dir, live_state, public=True)
         return 0
 
+    if task == "parcels":
+        return _upload_parcels(s3, config.state_bucket, storm_dates, data_dir)
+
     if task not in ("nightly", "backfill"):
         raise ValueError(f"unknown cloud task: {task}")
 
+    started = time.monotonic()
     state = sync_down(s3, config.state_bucket, STATE_PREFIXES, data_dir)
     pub_state = sync_down(
         s3,
@@ -666,6 +671,7 @@ def run_cloud(
         public=True,
         exclude_prefixes=(LIVE_PREFIX,),
     )
+    _log(f"step sync-down: {time.monotonic() - started:.1f} s")
 
     rc = (
         nightly(runner, resolved_root, env)
@@ -675,6 +681,7 @@ def run_cloud(
     # a long run outlives the session token, so a client of our own is built again for upload
     if client is None:
         s3 = s3_client(config)
+    started = time.monotonic()
     # state uploads for every exit code: a failed publish keeps the swaths that ingest built
     sync_up(
         s3,
@@ -684,9 +691,11 @@ def run_cloud(
         state,
         exclude_prefixes=(ODIN_PREFIX,),
     )
+    _log(f"step sync-up: {time.monotonic() - started:.1f} s")
     # public files upload only on a clean or partial publish
     if rc not in (0, publish_run.PARTIAL_EXIT):
         return rc
+    started = time.monotonic()
     sync_up(
         s3,
         config.public_bucket,
@@ -697,4 +706,5 @@ def run_cloud(
         mirror=True,
         exclude_prefixes=(LIVE_PREFIX,),
     )
+    _log(f"step sync-up-public: {time.monotonic() - started:.1f} s")
     return rc

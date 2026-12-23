@@ -6,10 +6,11 @@ import type { ReportsFile, StormsIndex, SwathFile } from "../data/types";
 import { formatCount, formatMetric } from "../format";
 import { RULER } from "../ruler";
 import { ErrorState, LoadingState } from "../shell/states";
-import { type Load, useLoad } from "../state/load";
+import { useLoad } from "../state/load";
 import { useAllFiles } from "../state/pairs-all";
 import { useTheme } from "../state/theme";
-import type { Theme } from "../storms/map/layers";
+import { BASEMAP_CREDIT, type Theme } from "../storms/map/layers";
+import { MapNote } from "../storms/map/map-note";
 import { RulerLegend } from "../storms/map/ruler-legend";
 import { useMap } from "../storms/map/use-map";
 import "../styles/map.css";
@@ -35,7 +36,7 @@ function useSide(
   index: StormsIndex,
   date: string,
   theme: Theme,
-  metro: Load<FeatureCollection<MultiPolygon>> & { retry: () => void },
+  outlines: FeatureCollection<MultiPolygon> | null,
   showReports: boolean,
   hidden: ReadonlySet<number>,
   navigation = true,
@@ -49,9 +50,9 @@ function useSide(
   );
   const swath = load.status === "ready" ? (load.data[0] ?? null) : null;
   const reports = showReports && reportsLoad.status === "ready" ? (reportsLoad.data[0] ?? null) : null;
-  const outlines = metro.status === "ready" ? metro.data : null;
   const countyData = useMemo(() => (outlines !== null ? harrisFeature(outlines) : null), [outlines]);
-  const map = useMap(theme, { navigation, onReady: (next) => next.fit(null) });
+  // The page prints one credit for both maps: a failed side would hide the credit of its own map.
+  const map = useMap(theme, { navigation, attribution: false, onReady: (next) => next.fit(null) });
   useEffect(() => {
     if (map.ready) map.handle.current?.setData(swath, reports, countyData);
   }, [map.ready, swath, reports, countyData]);
@@ -65,17 +66,9 @@ function useSide(
       map.handle.current.setClassVisible(m.threshold_mm, !hidden.has(m.threshold_mm));
     }
   }, [map.ready, showReports, hidden]);
-  const failed =
-    load.status === "error"
-      ? load
-      : showReports && reportsLoad.status === "error"
-        ? reportsLoad
-        : metro.status === "error"
-          ? metro
-          : null;
-  const error = map.error ?? failed?.error ?? null;
-  const retry = map.error ? map.retry : failed ? failed.retry : load.retry;
-  return { ...map, error, retry, loading: load.status !== "ready" && load.status !== "error" && load.showLoading };
+  const error = map.error ?? (load.status === "error" ? load.error : null);
+  const retry = map.error ? map.retry : load.retry;
+  return { ...map, reports: reportsLoad, error, retry, loading: load.status !== "ready" && load.status !== "error" && load.showLoading };
 }
 
 export function Compare({ index }: { index: StormsIndex }) {
@@ -87,8 +80,9 @@ export function Compare({ index }: { index: StormsIndex }) {
   const [hidden, setHidden] = useState<ReadonlySet<number>>(new Set());
   const { resolved: theme } = useTheme();
   const metro = useLoad("counties", fetchCounties);
-  const a = useSide(index, dateA, theme, metro, showReports, hidden, true);
-  const b = useSide(index, dateB, theme, metro, showReports, hidden, false);
+  const outlines = metro.status === "ready" ? metro.data : null;
+  const a = useSide(index, dateA, theme, outlines, showReports, hidden, true);
+  const b = useSide(index, dateB, theme, outlines, showReports, hidden, false);
   const swipeId = useId();
 
   const toggleClass = useCallback((thresholdMm: number) => {
@@ -146,6 +140,17 @@ export function Compare({ index }: { index: StormsIndex }) {
         <LoadingState file={SWATH_FILE} shape="map" />
       </div>
     ) : null;
+
+  // One part for both sides: two parts with one date would share a name, and a phone has room for one.
+  const offSides = [
+    { date: dateA, reports: a.reports },
+    { date: dateB, reports: b.reports },
+  ].filter((side) => side.reports.status === "error");
+  const offName = `${[...new Set(offSides.map((side) => side.date))].join(" and ")} reports`;
+  const offReports = {
+    status: offSides.length > 0 ? "error" : "ready",
+    retry: () => offSides.forEach((side) => side.reports.retry()),
+  };
 
   return (
     <>
@@ -215,7 +220,7 @@ export function Compare({ index }: { index: StormsIndex }) {
           <span>{`\u0394 ${formatSignedFloat(delta.deltaMaxMeshMm, 1, " mm")}`}</span>
         </div>
         <div class="metric-cell">
-          <span>SPC hail reports</span>
+          <span>SPC hail reports in Harris County</span>
           <strong>
             {delta.reportsA ?? "\u2014"} vs {delta.reportsB ?? "\u2014"}
           </strong>
@@ -262,6 +267,8 @@ export function Compare({ index }: { index: StormsIndex }) {
           onInput={(event) => setSplit(Number(event.currentTarget.value))}
         />
       </div>
+      {a.basemap || b.basemap ? <p class="compare-credit">{BASEMAP_CREDIT}</p> : null}
+      <MapNote basemap parts={{ [offName]: offReports, "County lines": metro }} />
       <div class="compare-legend">
         <RulerLegend hidden={hidden} onToggle={toggleClass} />
       </div>

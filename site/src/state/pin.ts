@@ -74,7 +74,10 @@ export function setPinCounties(outlines: FeatureCollection<MultiPolygon> | null)
     countyAt(state.pin.lngLat, outlines) === null
   ) {
     state = { ...state, pin: null };
-    notify();
+    setGeoFailure(
+      "outside-metro",
+      "The point lies outside the 8-county Houston Metro. Pick a preset or enter coordinates.",
+    );
   }
 }
 

@@ -26,12 +26,16 @@ node_modules/
 dist/
 .vercel/
 .trigger/
+.hallmark/
 
 # env and editors
 .env
 .env.*
 .DS_Store
 .scratch/
+
+# learn-loop entries stay on this machine
+docs/solutions/
 
 # code intelligence & agent scratch
 .agents/

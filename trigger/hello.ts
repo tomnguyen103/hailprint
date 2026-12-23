@@ -1,5 +1,5 @@
 import { python } from "@trigger.dev/python";
-import { task } from "@trigger.dev/sdk/v3";
+import { task } from "@trigger.dev/sdk";
 
 const REQUIRED_ENV = [
   "SUPABASE_S3_ENDPOINT",
@@ -16,6 +16,8 @@ const REQUIRED_ENV = [
 export const helloTask = task({
   id: "hello",
   machine: "small-1x",
+  retry: { maxAttempts: 1 },
+  maxDuration: 120,
   run: async () => {
     const result = await python.runInline(
       "import json, sys, boto3, eccodes, pyogrio, rasterio, hailprint, hailprint.__main__; " +

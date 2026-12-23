@@ -23,9 +23,10 @@ export const METHOD_CONTENT: Record<MethodPage, Page> = {
   data: {
     title: METHOD_LABELS.data,
     blocks: [
-      { kind: "prose", text: "The pipeline reads seven sources." },
+      { kind: "prose", text: "The pipeline reads eight sources." },
       { kind: "prose", text: "MRMS MESH comes from the S3 bucket noaa-mrms-pds as gzipped GRIB2 files." },
       { kind: "prose", text: "SPC publishes a daily preliminary hail CSV." },
+      { kind: "prose", text: "The SPC WCM hail database gives the report count of each older storm date." },
       { kind: "prose", text: "HCAD publishes the Harris County parcel geodatabase." },
       { kind: "prose", text: "The Iowa Environmental Mesonet publishes the NWS warning polygons." },
       { kind: "prose", text: "ORNL publishes the EAGLE-I and ODIN power outages." },

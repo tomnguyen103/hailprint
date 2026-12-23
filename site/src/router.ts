@@ -9,7 +9,6 @@ export type Area = (typeof AREAS)[number];
 
 export const TABS = ["map", "parcels", "score", "data"] as const;
 export type Tab = (typeof TABS)[number];
-export type StormTab = Tab;
 
 export const SCORECARD_VIEWS = ["table", "grid", "curve"] as const;
 export type ScorecardView = (typeof SCORECARD_VIEWS)[number];
@@ -113,11 +112,19 @@ export function href(target: Target): string {
   return target.view === undefined ? "/pipeline" : `/pipeline/${target.view}`;
 }
 
-/** Push a path and tell every route listener. */
+/** The area and its page or storm date; a tab or a step inside one storm date keeps the same page. */
+function pageOf(path: string): string {
+  return path.split("/").slice(0, 3).join("/");
+}
+
+/** Push a path, tell every route listener, and start a new page at its top. */
 export function navigate(path: string): void {
-  if (window.location.pathname === path) return;
+  const from = window.location.pathname;
+  if (from === path) return;
   window.history.pushState(null, "", path);
   window.dispatchEvent(new PopStateEvent("popstate"));
+  // instant: base.css sets a smooth scroll, and the page swap stops a smooth scroll part-way
+  if (pageOf(from) !== pageOf(path)) window.scrollTo?.({ top: 0, left: 0, behavior: "instant" });
 }
 
 /** Navigate to a typed Target route or path string. */

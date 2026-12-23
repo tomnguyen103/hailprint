@@ -2,7 +2,12 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef } from "preact/hooks";
 import type { Receipt } from "../data/types";
+import { useMedia } from "../state/media";
+import { useModalFocusTrap } from "./modal-focus";
 import { ReceiptList } from "./receipt-list";
+
+/** Below this width the drawer covers the page, so it acts as a modal. */
+const COVERS_PAGE = "(width < 768px)";
 
 type Props = {
   open: boolean;
@@ -45,36 +50,43 @@ export function PeekDrawer({ open, title, subtitle, receipt, file = "pairs.json"
     };
   }, [open]);
 
+  const coversPage = useMedia(COVERS_PAGE);
+  const modal = open && coversPage;
+  useModalFocusTrap(modal, drawerRef);
+
   if (!open) return null;
 
   return (
-    <aside
-      ref={drawerRef}
-      class="peek-drawer"
-      role="dialog"
-      aria-modal="false"
-      aria-label={title}
-      tabIndex={-1}
-    >
-      <div class="peek-drawer-header">
-        <div>
-          <h3 class="peek-drawer-title">{title}</h3>
-          {subtitle ? <p class="peek-drawer-subtitle mono">{subtitle}</p> : null}
+    <>
+      {modal ? <div class="peek-backdrop" aria-hidden="true" onClick={onClose} /> : null}
+      <aside
+        ref={drawerRef}
+        class="peek-drawer"
+        role="dialog"
+        aria-modal={modal ? "true" : "false"}
+        aria-label={title}
+        tabIndex={-1}
+      >
+        <div class="peek-drawer-header">
+          <div>
+            <h2 class="peek-drawer-title">{title}</h2>
+            {subtitle ? <p class="peek-drawer-subtitle mono">{subtitle}</p> : null}
+          </div>
+          <button type="button" class="button button-small" onClick={onClose} aria-label="Close detail drawer">
+            Close
+          </button>
         </div>
-        <button type="button" class="button button-small" onClick={onClose} aria-label="Close detail drawer">
-          Close
-        </button>
-      </div>
-      <div class="peek-drawer-body">
-        {children}
-        {receipt ? (
-          <section class="peek-drawer-receipt">
-            <h4 class="section-label">Provenance receipt</h4>
-            <ReceiptList receipt={receipt} file={file} />
-          </section>
-        ) : null}
-      </div>
-    </aside>
+        <div class="peek-drawer-body">
+          {children}
+          {receipt ? (
+            <section class="peek-drawer-receipt">
+              <h3 class="section-label">Provenance receipt</h3>
+              <ReceiptList receipt={receipt} file={file} />
+            </section>
+          ) : null}
+        </div>
+      </aside>
+    </>
   );
 }
 

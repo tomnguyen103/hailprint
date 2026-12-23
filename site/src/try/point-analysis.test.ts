@@ -16,9 +16,20 @@ import type {
 import { useInternetAll, usePowerAll, useReportsAll, useWarningsAll } from "../state/impact-all";
 import { clearFileCache, useSparseFiles } from "../state/pairs-all";
 import { cropStatusAt } from "../geometry";
-import { reportsWithinRadius, swathExposureAt, warningsAtPoint } from "../storms/map/geo";
+import { reportsEdgeKm, reportsWithinRadius, swathExposureAt, warningsAtPoint } from "../storms/map/geo";
+import { pointCsvOf } from "./csv";
 import * as pointAnalysis from "./point-analysis";
-import { analyzeStormAtPin, internetSeriesTrough, powerSeriesPeak, summarizeArchiveAtPin } from "./point-analysis";
+import {
+  type StormPointDistancesInput,
+  applyRadiusToStormDistances,
+  computeStormPointDistances,
+  internetSeriesTrough,
+  powerSeriesPeak,
+  summarizeArchiveAtPin,
+} from "./point-analysis";
+
+const analyzeStormAtPin = ({ radiusKm, ...input }: StormPointDistancesInput & { radiusKm: number }) =>
+  applyRadiusToStormDistances(computeStormPointDistances(input), radiusKm);
 
 const receipt: Receipt = {
   storm_date: "2024-05-28",
@@ -246,6 +257,47 @@ describe("useSparseFiles and impact-all hooks (US-02.1, US-02.2)", () => {
   });
 });
 
+describe("the 50 km report area", () => {
+  const harris = {
+    type: "FeatureCollection" as const,
+    features: [
+      {
+        type: "Feature" as const,
+        properties: {},
+        geometry: { type: "MultiPolygon" as const, coordinates: [[square(-95.9, 29.5, -95.0, 30.1)]] },
+      },
+    ],
+  };
+  const galveston: [number, number] = [-94.8, 29.1];
+
+  it("counts down from 50 km at the county line to 0 outside the area", () => {
+    expect(reportsEdgeKm([-95.4, 29.7], harris)).toBe(50);
+    const edge = reportsEdgeKm(galveston, harris)!;
+    expect(edge).toBeGreaterThan(0);
+    expect(edge).toBeLessThan(5);
+    expect(reportsEdgeKm([-94.4, 28.8], harris)).toBe(0);
+    expect(reportsEdgeKm(galveston, { ...harris, features: [] })).toBeNull();
+  });
+
+  it("reads a count of 0 past the edge as no data, and keeps a real 0 and a real count", () => {
+    const distances = computeStormPointDistances({
+      storm: stormFixture,
+      point: galveston,
+      fips: "48167",
+      swath: swathFixture,
+      reports: reportsFixture,
+      warnings: null,
+      power: null,
+      internet: null,
+    });
+    const edge = reportsEdgeKm(galveston, harris);
+    expect(applyRadiusToStormDistances(distances, 20, edge).reportsLoaded).toBe(false);
+    expect(applyRadiusToStormDistances(distances, 1, edge).reportsLoaded).toBe(true);
+    expect(applyRadiusToStormDistances(distances, 20).reportsLoaded).toBe(true);
+    expect(summarizeArchiveAtPin([applyRadiusToStormDistances(distances, 20, edge)]).stormsWithoutReports).toBe(1);
+  });
+});
+
 describe("analyzeStormAtPin and summarizeArchiveAtPin (US-02.3, US-02.4, US-02.5)", () => {
   it("computes swath, report proximity, deduplicated warnings, power peak, and internet trough for Harris (48201)", () => {
     const power = makePowerFixture();
@@ -287,6 +339,25 @@ describe("analyzeStormAtPin and summarizeArchiveAtPin (US-02.3, US-02.4, US-02.5
     expect(summary.stormsWithDirectWarnings).toBe(1);
     expect(summary.worstPowerPeak?.peakOut).toBe(251830);
     expect(summary.deepestInternetTrough?.maxDrop).toBe(0.039);
+  });
+
+  it("keeps a missing reports or warnings file apart from a zero count", () => {
+    const row = analyzeStormAtPin({
+      storm: stormFixture,
+      point: [-95.55, 29.75],
+      radiusKm: 5,
+      fips: "48201",
+      swath: swathFixture,
+      reports: null,
+      warnings: null,
+      power: null,
+      internet: null,
+    });
+
+    const summary = summarizeArchiveAtPin([row]);
+    expect([summary.stormsWithoutReports, summary.stormsWithoutWarnings]).toEqual([1, 1]);
+    const cells = pointCsvOf([row], [-95.55, 29.75], 5).trim().split("\n")[1]!.split(",");
+    expect(cells.slice(8, 10)).toEqual(["", ""]);
   });
 
   it("marks cropStatus as outside-crop in Galveston (48167) while preserving warnings, power peak, and internet trough (US-02.4)", () => {
@@ -433,6 +504,8 @@ describe("point distance pass and radius threshold pass (US-12.2)", () => {
             (powerPeak?.peakShare ?? 0) >= 0.01 ||
             (internetTrough?.maxDrop ?? 0) >= 0.02,
           swathReceipt: swathFixture.receipt,
+          reportsLoaded: true,
+          warningsLoaded: true,
         };
         expect(fromSplit).toEqual(expected);
       }

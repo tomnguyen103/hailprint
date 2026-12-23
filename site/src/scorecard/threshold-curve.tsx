@@ -169,6 +169,7 @@ export function ThresholdCurve({
                 cx={p.x}
                 cy={p.y}
                 r={HIT_R}
+                role="img"
                 tabIndex={i === activeRoving ? 0 : -1}
                 aria-label={`${objectName(p.row.threshold_mm)}, ${formatInches(p.row.threshold_in)}, ${METRIC_LABELS[metric]} ${p.value.toFixed(2)}`}
                 onClick={() => focusMarker(i)}

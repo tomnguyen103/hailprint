@@ -28,6 +28,7 @@ import {
   spriteUrl,
 } from "./basemap";
 import {
+  BASEMAP_CREDIT,
   COUNTY_SOURCE,
   POINT_SOURCE,
   POWER_FILL,
@@ -87,7 +88,7 @@ function style(theme: Theme, basemap: boolean): StyleSpecification {
     [POWER_SOURCE]: { type: "geojson", data: EMPTY },
   };
   if (basemap) {
-    sources[BASEMAP_SOURCE] = { type: "vector", url: `pmtiles://${BASEMAP_FILE}`, attribution: "Protomaps, OpenStreetMap" };
+    sources[BASEMAP_SOURCE] = { type: "vector", url: `pmtiles://${BASEMAP_FILE}`, attribution: BASEMAP_CREDIT };
   }
   return {
     version: 8,
@@ -129,17 +130,8 @@ export interface MapHandle {
 }
 
 function setWarningTagClass(element: HTMLElement, code: string): void {
-  const variant = `warning-tag-${code.toLowerCase()}`;
-  if (element.classList && typeof element.classList.remove === "function" && typeof element.classList.add === "function") {
-    element.classList.remove("warning-tag-sv", "warning-tag-to", "warning-tag-ff");
-    element.classList.add("warning-tag", variant);
-    return;
-  }
-  const kept = (element.className || "")
-    .split(/\s+/)
-    .filter((cls) => cls.length > 0 && cls !== "warning-tag" && !cls.startsWith("warning-tag-"));
-  kept.push("warning-tag", variant);
-  element.className = kept.join(" ");
+  element.classList.remove("warning-tag-sv", "warning-tag-to", "warning-tag-ff");
+  element.classList.add("warning-tag", `warning-tag-${code.toLowerCase()}`);
 }
 
 function reduceMotion(): boolean {
@@ -148,6 +140,7 @@ function reduceMotion(): boolean {
 
 export interface CreateMapOptions {
   navigation?: boolean;
+  attribution?: boolean;
 }
 
 /** Create the map in `container`, probe the basemap, and resolve once the style has loaded. */
@@ -163,7 +156,7 @@ export async function createMap(
     style: style(theme, basemap),
     bounds: HARRIS_BBOX as LngLatBoundsLike,
     fitBoundsOptions: { padding: FIT_PADDING },
-    attributionControl: basemap ? { compact: true } : false,
+    attributionControl: basemap && options?.attribution !== false ? { compact: true } : false,
     // On touch, one finger scrolls the page and two fingers move the map; a mouse keeps wheel zoom.
     cooperativeGestures: window.matchMedia("(pointer: coarse)").matches,
   });
@@ -174,7 +167,7 @@ export async function createMap(
   const observer =
     typeof ResizeObserver === "function"
       ? new ResizeObserver(() => {
-          map.resize?.();
+          map.resize();
         })
       : null;
   observer?.observe(container);
@@ -276,7 +269,7 @@ export function makeHandle(
     const visibleClasses = RULER.filter((m) => !hiddenClasses.has(m.threshold_mm)).map((m) => m.threshold_mm);
     for (const mark of RULER) show(fillLayerId(mark.threshold_mm), swathOn && !hiddenClasses.has(mark.threshold_mm));
     show("swath-outline", swathOn && visibleClasses.length > 0);
-    map.setFilter?.("swath-outline", ["in", ["get", "threshold_mm"], ["literal", visibleClasses]]);
+    map.setFilter("swath-outline", ["in", ["get", "threshold_mm"], ["literal", visibleClasses]]);
   };
   const renderReports = () => geojson(REPORTS_SOURCE)?.setData(reportsAtStep(reportsFile, cutoff));
   const syncTags = () => {
@@ -306,7 +299,7 @@ export function makeHandle(
         for (const layer of map.getStyle().layers) {
           if (layer.id === "background" || ("source" in layer && layer.source === BASEMAP_SOURCE)) map.removeLayer(layer.id);
         }
-        map.setSprite?.(spriteUrl(nextTheme));
+        map.setSprite(spriteUrl(nextTheme));
         for (const layer of basemapLayers(nextTheme)) map.addLayer(layer, POWER_FILL);
         for (const layer of basemapLabelLayers(nextTheme)) map.addLayer(layer, warningLayerId("SV"));
       }

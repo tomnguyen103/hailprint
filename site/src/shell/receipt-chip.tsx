@@ -78,6 +78,7 @@ export function ReceiptChip({ receipt, file, summary }: { receipt: Receipt; file
       setPos(clampPopoverPosition(rect, { width, height }, { width: window.innerWidth, height: window.innerHeight }));
     };
     updatePos();
+    pop.current?.focus?.({ preventScroll: true });
     const onKey = (event: KeyboardEvent) => {
       if (event.defaultPrevented) return;
       if (event.key === "Escape") {
@@ -131,6 +132,7 @@ export function ReceiptChip({ receipt, file, summary }: { receipt: Receipt; file
           id={id}
           class="receipt-pop"
           role="dialog"
+          tabIndex={-1}
           aria-label={`Receipt for ${file}`}
           style={{ top: `${pos.top}px`, left: `${pos.left}px`, maxHeight: `${pos.maxHeight}px` }}
         >

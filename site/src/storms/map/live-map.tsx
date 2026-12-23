@@ -8,10 +8,10 @@ import { useLoad } from "../../state/load";
 import { useTheme } from "../../state/theme";
 import "../../styles/map.css";
 import { boundsOf } from "./geo";
+import { MapNote } from "./map-note";
 import { RulerLegend } from "./ruler-legend";
 import { useMap } from "./use-map";
 
-const NO_BASEMAP = "No basemap file.";
 
 interface Props {
   swath: SwathFile | null;
@@ -44,12 +44,13 @@ export function LiveMap({ swath, reports, warnings }: Props) {
 
   const swathRef = useRef(swath);
   swathRef.current = swath;
-  const swathRunTime = swath?.receipt.run_time ?? null;
+  const hasSwath = swath !== null && swath.features.length > 0;
+  // Fit on the first map and when a swath appears; a ten-minute refresh keeps the camera of the reader.
   useEffect(() => {
     if (!ready || !handle.current) return;
     const current = swathRef.current;
     handle.current.fit(current ? boundsOf(current) : null);
-  }, [ready, swathRunTime]);
+  }, [ready, hasSwath]);
 
   useEffect(() => {
     if (!ready || !handle.current) return;
@@ -79,10 +80,10 @@ export function LiveMap({ swath, reports, warnings }: Props) {
           <ErrorState error={mapError} onRetry={retryMap} />
         </div>
       ) : null}
+      <MapNote basemap={!ready || basemap} parts={{ "County lines": metro }} />
       <div class="map-legends">
         <RulerLegend hidden={hidden} onToggle={toggleClass} />
       </div>
-      {ready && !basemap ? <p class="map-note">{NO_BASEMAP}</p> : null}
     </div>
   );
 }

@@ -7,6 +7,7 @@ vi.mock("../state/theme", () => ({
 }));
 
 const flyToCalls: Array<[[number, number], number]> = [];
+const fitCalls: unknown[] = [];
 
 vi.mock("../storms/map/create-map", () => ({
   createMap: async () => ({
@@ -19,7 +20,9 @@ vi.mock("../storms/map/create-map", () => ({
     flyTo(center: [number, number], zoom: number) {
       flyToCalls.push([center, zoom]);
     },
-    fit() {},
+    fit(box: unknown) {
+      fitCalls.push(box);
+    },
     setTheme() {},
     setClassVisible() {},
     setLayerVisible() {},
@@ -45,6 +48,7 @@ import type {
 import { clearFileCache } from "../state/pairs-all";
 import { getPinState, resetPinStore, setPinRadiusKm, setPresetPin } from "../state/pin";
 import { MapPane } from "../storms/map-pane";
+import { LiveMap } from "../storms/map/live-map";
 import { Inspector, InspectorView } from "../storms/map/inspector";
 import { PointCheck } from "./point";
 import * as pointAnalysis from "./point-analysis";
@@ -355,6 +359,7 @@ describe("PointCheck workbench (US-04.1, US-04.2, US-04.4)", () => {
     vi.useFakeTimers();
     storageWrites.length = 0;
     flyToCalls.length = 0;
+    fitCalls.length = 0;
     resetPinStore();
     clearFileCache();
     resetCounties();
@@ -602,6 +607,62 @@ describe("PointCheck workbench (US-04.1, US-04.2, US-04.4)", () => {
     expect(domText(host)).toContain("Open in Point check");
   });
 
+  it("keeps the MapPane camera when a new publish reloads the same storm date", async () => {
+    setFetch(async (input) => {
+      const url = String(input);
+      const body = url.endsWith("/counties.geojson") ? countiesFixture : url.endsWith("warnings.geojson") ? warningsFixture : swathFixture;
+      return new Response(JSON.stringify(body), { status: 200 });
+    });
+    const host = makeFakeElement("div");
+    const show = async (runTime: string, date = stormRow.storm_date) => {
+      for (let i = 0; i < 2; i++) {
+        await act(() =>
+          render(
+            h(MapPane, {
+              storm: { ...stormRow, storm_date: date },
+              runTime,
+              reports: { status: "ready", data: reportsFixture, retry: () => {} },
+              power: { status: "ready", data: powerFixture },
+              internet: { status: "ready", data: internetFixture },
+              step: 46,
+              onStep: () => {},
+              fips: "48201",
+              onCounty: () => {},
+            }),
+            host as unknown as HTMLElement,
+          ),
+        );
+        await act(async () => void (await vi.advanceTimersByTimeAsync(50)));
+      }
+    };
+    await show("2026-12-21T14:00:00Z");
+    expect(fitCalls.length).toBeGreaterThan(0);
+    fitCalls.length = 0; // a pane that an earlier test left mounted can fit once too
+    await show("2026-12-22T14:00:00Z");
+    expect(fitCalls).toHaveLength(0);
+    await show("2026-12-22T14:00:00Z", "2024-05-16");
+    expect(fitCalls).toHaveLength(1);
+  });
+
+  it("fits the live map when a swath appears and not on each refresh", async () => {
+    const host = makeFakeElement("div");
+    const show = async (swath: SwathFile) => {
+      await act(() => render(h(LiveMap, { swath, reports: null, warnings: null }), host as unknown as HTMLElement));
+      await act(async () => void (await vi.advanceTimersByTimeAsync(50)));
+    };
+    const at = (run_time: string, features = swathFixture.features): SwathFile => ({
+      ...swathFixture,
+      features,
+      receipt: { ...swathFixture.receipt, run_time },
+    });
+    await show(at("2026-12-22T10:00:00Z", []));
+    expect(fitCalls).toHaveLength(1);
+    await show(at("2026-12-22T10:10:00Z"));
+    expect(fitCalls).toHaveLength(2);
+    await show(at("2026-12-22T10:20:00Z"));
+    expect(fitCalls).toHaveLength(2);
+  });
+
   it("does not recompute computeStormPointDistances when only radiusKm changes in PointCheck (US-12.2)", async () => {
     const spy = vi.spyOn(pointAnalysis, "computeStormPointDistances");
     setPresetPin("memorial");
@@ -621,15 +682,100 @@ describe("PointCheck workbench (US-04.1, US-04.2, US-04.4)", () => {
     spy.mockRestore();
   });
 
-  it("auto-pins Cypress (77433) on initial mount when pin is null so visitors immediately see archive results (AUD-23)", async () => {
+  it("shows Cypress (77433) as a local example on a first visit and never writes it to the shared pin (AUD-23)", async () => {
     expect(getPinState().pin).toBeNull();
     const host = makeFakeElement("div");
     await act(() => render(h(PointCheck, { index: indexFixture }), host as unknown as HTMLElement));
     await act(async () => void (await vi.advanceTimersByTimeAsync(50)));
     await act(() => render(h(PointCheck, { index: indexFixture }), host as unknown as HTMLElement));
 
-    expect(getPinState().pin?.label).toBe("Cypress (77433)");
-    expect(domText(host)).toContain("Cypress (77433)");
+    expect(getPinState().pin).toBeNull();
+    expect(domText(host)).toContain("Cypress (77433), example");
+
+    const clear = findDomNodes(host, (n) => n.tagName === "BUTTON" && domText(n) === "Clear pin")[0]!;
+    await act(() => (clear["on_click"] as (e: { type: string }) => void)({ type: "click" }));
+    expect(domText(host)).not.toContain("Cypress (77433), example");
+  });
+
+  it("keeps the other storm dates when one swath file fails", async () => {
+    setPresetPin("memorial");
+    const second = "storms/2024-05-16/swath.geojson";
+    const index: StormsIndex = {
+      ...indexFixture,
+      storms: [stormRow, { ...stormRow, storm_date: "2024-05-16", files: { ...stormRow.files, swath: second } }],
+    };
+    setFetch(async (input) => {
+      const url = String(input);
+      if (url.endsWith(second)) return new Response("no", { status: 404 });
+      const body = url.endsWith("/counties.geojson")
+        ? countiesFixture
+        : url.endsWith("reports.geojson")
+          ? reportsFixture
+          : url.endsWith("warnings.geojson")
+            ? warningsFixture
+            : url.endsWith("power.json")
+              ? powerFixture
+              : url.endsWith("internet.json")
+                ? internetFixture
+                : swathFixture;
+      return new Response(JSON.stringify(body), { status: 200 });
+    });
+    const host = makeFakeElement("div");
+    for (let i = 0; i < 2; i++) {
+      await act(() => render(h(PointCheck, { index }), host as unknown as HTMLElement));
+      await act(async () => void (await vi.advanceTimersByTimeAsync(50)));
+    }
+    const rows = findDomNodes(host, (n) => n.tagName === "TR").slice(1).map(domText);
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toContain("(at pin)");
+    expect(rows[1]).toContain("Swath off (");
+    expect(domText(host)).toContain("(no data for 1 date)");
+
+    const preview = findDomNodes(host, (n) => n.tagName === "BUTTON" && domText(n) === "Preview").at(-1)!;
+    await act(async () => void (preview["on_click"] as (e: { type: string }) => void)({ type: "click" }));
+    expect(domText(host)).toContain("Map preview: 2024-05-16");
+  });
+
+  it("keeps the hail, report, and warning results when the county outline fails", async () => {
+    resetCounties();
+    setPresetPin("memorial");
+    const quiet = "storms/2024-05-16/reports.geojson";
+    const index: StormsIndex = {
+      ...indexFixture,
+      storms: [stormRow, { ...stormRow, storm_date: "2024-05-16", files: { ...stormRow.files, reports: quiet } }],
+    };
+    setFetch(async (input) => {
+      const url = String(input);
+      if (url.endsWith("/counties.geojson")) return new Response("no", { status: 500 });
+      const body = url.endsWith(quiet)
+        ? { ...reportsFixture, features: [] }
+        : url.endsWith("reports.geojson")
+          ? reportsFixture
+          : url.endsWith("warnings.geojson")
+            ? warningsFixture
+            : url.endsWith("power.json")
+              ? powerFixture
+              : url.endsWith("internet.json")
+                ? internetFixture
+                : swathFixture;
+      return new Response(JSON.stringify(body), { status: 200 });
+    });
+    const host = makeFakeElement("div");
+    for (let i = 0; i < 2; i++) {
+      await act(() => render(h(PointCheck, { index }), host as unknown as HTMLElement));
+      await act(async () => void (await vi.advanceTimersByTimeAsync(5000)));
+    }
+    const text = domText(host);
+    expect(text).toContain("counties.geojson");
+    expect(text).toContain("Worst county peak: no data");
+    const rows = findDomNodes(host, (n) => n.tagName === "TR")
+      .slice(1)
+      .map((row) => findDomNodes(row, (n) => n.tagName === "TD").map(domText));
+    expect(rows).toHaveLength(2);
+    expect(rows[0]![1]).toContain("(at pin)");
+    expect(rows[0]![2]).toContain("max 1.5");
+    expect(rows[1]![2]).toBe("no data");
+    expect(rows[0]![4]).toBe("no data");
   });
 
   it("exports only visibleRows to CSV when filtered to Near pin", async () => {

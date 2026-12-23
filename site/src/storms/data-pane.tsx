@@ -1,6 +1,5 @@
-import { useState } from "preact/hooks";
 import { DATA_BASE, fetchJson } from "../data/fetch";
-import { guardPairs, guardReports, guardSwath, guardWarnings, guardZipCounts } from "../data/guard";
+import { guardPairs, guardSwath, guardWarnings, guardZipCounts } from "../data/guard";
 import type {
   InternetFile,
   PowerFile,
@@ -30,9 +29,10 @@ export function FileItem({ name, path, receipt }: { name: string; path: string |
       </>
     );
   }
+  // browsers ignore the download attribute on another origin; Supabase Storage reads the query instead
   return (
     <>
-      <a class="mono" href={DATA_BASE + path} download>
+      <a class="mono" href={`${DATA_BASE}${path}?download=${name}`} download>
         {name}
       </a>
       {receipt === null ? null : (
@@ -47,23 +47,20 @@ export function FileItem({ name, path, receipt }: { name: string; path: string |
 
 interface Props {
   storm: Storm;
-  runTime?: string;
-  /** Optional reports file load from the workspace; fetched internally when omitted. */
-  reports?: Load<ReportsFile> & { retry: () => void };
+  runTime: string;
+  /** The reports file load from the workspace, which also feeds the map. */
+  reports: Load<ReportsFile> & { retry: () => void };
   /** The power file load from the workspace, which also feeds the map. */
   power: Load<PowerFile | null> & { retry: () => void };
   /** The internet file load from the workspace, which also feeds the map. */
   internet: Load<InternetFile | null> & { retry: () => void };
   fips: string;
-  onCounty?: (fips: string) => void;
+  onCounty: (fips: string) => void;
 }
 
 /** Render the per-file provenance and data receipt pane for a storm date. */
-export function DataPane({ storm, runTime, reports: reportsProp, power, internet, fips, onCounty }: Props) {
-  const [localFips, setLocalFips] = useState(fips);
-  const activeFips = onCounty ? fips : localFips;
-  const handleCounty = onCounty ?? setLocalFips;
-  const keyOf = (file: string) => (runTime ? `data:${runTime}:${file}` : `data:${file}`);
+export function DataPane({ storm, runTime, reports, power, internet, fips, onCounty }: Props) {
+  const keyOf = (file: string) => `data:${runTime}:${file}`;
   const swath = useLoad<SwathFile>(keyOf(storm.files.swath), () => fetchJson(storm.files.swath, guardSwath));
   const pairs = useLoad(keyOf(storm.files.pairs), () => fetchJson(storm.files.pairs, guardPairs));
   const warningsFile = storm.files.warnings;
@@ -74,11 +71,6 @@ export function DataPane({ storm, runTime, reports: reportsProp, power, internet
   const zipCounts = useLoad<ZipCounts | null>(zipFile === null ? "data:zips:none" : keyOf(zipFile), () =>
     zipFile === null ? Promise.resolve(null) : fetchJson(zipFile, guardZipCounts),
   );
-  const internalReports = useLoad<ReportsFile | null>(
-    reportsProp ? "data:reports:external" : keyOf(storm.files.reports),
-    () => (reportsProp ? Promise.resolve(null) : fetchJson(storm.files.reports, guardReports)),
-  );
-  const reports = reportsProp ?? internalReports;
   const swathReceipt = swath.status === "ready" && swath.data !== null ? swath.data.receipt : null;
   const warningsReceipt = warnings.status === "ready" && warnings.data !== null ? warnings.data.receipt : null;
   const zipReceipt = zipCounts.status === "ready" && zipCounts.data !== null ? zipCounts.data.receipt : null;
@@ -87,7 +79,7 @@ export function DataPane({ storm, runTime, reports: reportsProp, power, internet
   const counties = powerData?.counties ?? internetData?.counties ?? [];
   const files: [string, string | null, Receipt | null][] = [
     ["swath.geojson", storm.files.swath, swathReceipt],
-    ["reports.geojson", storm.files.reports, reports.status === "ready" && reports.data ? reports.data.receipt : null],
+    ["reports.geojson", storm.files.reports, reports.status === "ready" ? reports.data.receipt : null],
     ["warnings.geojson", warningsFile, warningsReceipt],
     ["power.json", storm.files.power, powerData?.receipt ?? null],
     ["internet.json", storm.files.internet, internetData?.receipt ?? null],
@@ -98,6 +90,8 @@ export function DataPane({ storm, runTime, reports: reportsProp, power, internet
     <div class="pane-grid">
       <section>
         <h2>Published files</h2>
+        {swath.status === "error" ? <ErrorState error={swath.error} onRetry={swath.retry} /> : null}
+        {zipCounts.status === "error" ? <ErrorState error={zipCounts.error} onRetry={zipCounts.retry} /> : null}
         <ul class="file-list">
           {files.map(([name, path, receipt]) => (
             <li key={name}>
@@ -121,7 +115,7 @@ export function DataPane({ storm, runTime, reports: reportsProp, power, internet
             extra={
               <>
                 <dt>Report source</dt>
-                <dd class="mono">{storm.report_source ?? "spc-daily"}</dd>
+                <dd class="mono">{storm.report_source ?? "none"}</dd>
               </>
             }
           />
@@ -141,8 +135,8 @@ export function DataPane({ storm, runTime, reports: reportsProp, power, internet
             <label for="data-county-select">County</label>
             <select
               id="data-county-select"
-              value={activeFips}
-              onChange={(e) => handleCounty((e.currentTarget as HTMLSelectElement).value)}
+              value={fips}
+              onChange={(e) => onCounty((e.currentTarget as HTMLSelectElement).value)}
             >
               {counties.map((c) => (
                 <option key={c.fips} value={c.fips}>
@@ -153,9 +147,9 @@ export function DataPane({ storm, runTime, reports: reportsProp, power, internet
           </div>
         ) : null}
         {power.status === "error" ? <ErrorState error={power.error} onRetry={power.retry} /> : null}
-        {powerData === null ? null : <PowerTable date={storm.storm_date} power={powerData} fips={activeFips} />}
+        {powerData === null ? null : <PowerTable date={storm.storm_date} power={powerData} fips={fips} />}
         {internet.status === "error" ? <ErrorState error={internet.error} onRetry={internet.retry} /> : null}
-        {internetData === null ? null : <InternetTable date={storm.storm_date} internet={internetData} fips={activeFips} />}
+        {internetData === null ? null : <InternetTable date={storm.storm_date} internet={internetData} fips={fips} />}
       </section>
     </div>
   );

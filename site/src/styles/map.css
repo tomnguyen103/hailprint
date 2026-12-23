@@ -9,6 +9,11 @@
 
 .map-stage {
   position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  /* A taller inspector must not stretch the row of the frame, because the panels measure that row */
+  align-content: start;
+  container: map-stage / inline-size;
 }
 
 .map-frame {
@@ -19,6 +24,11 @@
   overflow: hidden;
 }
 
+/* A clip cannot scroll, so no focus moves the credit under a panel; MapLibre's own sheet sets `hidden` */
+.map-frame.maplibregl-map {
+  overflow: clip;
+}
+
 .map-frame:focus-visible {
   outline: 2px solid var(--primary);
   outline-offset: 2px;
@@ -26,6 +36,8 @@
 
 .map-overlay {
   position: absolute;
+  /* In the stage the overlay covers the row of the frame, not the panels under it */
+  grid-area: 1 / 1 / 2 / 2;
   inset: 0;
   z-index: 3;
   display: grid;
@@ -42,10 +54,10 @@
 }
 
 .map-note {
-  position: absolute;
-  bottom: 12px;
-  right: 12px;
-  z-index: 2;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
   margin: 0;
   padding: 4px 8px;
   border: 1px solid var(--border);
@@ -55,16 +67,9 @@
   font-size: 12px;
 }
 
-/* Controls: top right of the map, under the frame on a narrow screen */
-
-.map-controls {
-  position: absolute;
-  top: 12px;
-  right: 12px;
-  z-index: 2;
-  display: grid;
-  gap: 8px;
-  width: 14rem;
+.map-stage > .map-note,
+.compare-stage ~ .map-note {
+  margin-top: 8px;
 }
 
 .layers,
@@ -72,7 +77,6 @@
   box-sizing: border-box;
   min-width: 0;
   margin: 0;
-  padding: 0 12px;
   border: 1px solid var(--border);
   border-radius: var(--radius);
   background: var(--surface);
@@ -85,19 +89,6 @@
   background: var(--surface);
   color: var(--text-muted);
   font-size: 12px;
-}
-
-/* Legends: bottom left of the map; the power key sits beside the hail key so the top-left zoom control stays clear */
-
-.map-legends {
-  position: absolute;
-  left: 12px;
-  bottom: 12px;
-  z-index: 2;
-  display: flex;
-  flex-direction: row;
-  align-items: flex-end;
-  gap: 8px;
 }
 
 .power-legend {
@@ -129,7 +120,6 @@
 }
 
 .power-legend-note {
-  max-width: 22ch;
   margin: 8px 0 0;
   color: var(--text-muted);
 }
@@ -242,10 +232,7 @@
 }
 
 .warning-key {
-  display: grid;
-  gap: 4px;
   margin: 0;
-  padding: 0 0 8px;
   list-style: none;
   font-size: 12px;
 }
@@ -279,7 +266,6 @@
 .layers-note {
   margin: 0;
   padding: 4px 0 8px;
-  max-width: 28ch;
   color: var(--text-muted);
   font-size: 12px;
 }
@@ -458,7 +444,7 @@
 .map-frame .maplibregl-ctrl-group {
   background: var(--surface);
   border: 0;
-  box-shadow: var(--shadow);
+  box-shadow: 0 0 0 1px var(--border);
 }
 
 .map-frame .maplibregl-ctrl-group button + button {
@@ -484,14 +470,140 @@
   filter: var(--ctrl-icon-filter);
 }
 
-.map-frame .maplibregl-ctrl-attrib {
-  background: color-mix(in srgb, var(--surface) 80%, transparent);
+/* Three classes, because the MapLibre sheet loads later and has its own compact colours */
+.map-frame .maplibregl-ctrl.maplibregl-ctrl-attrib {
+  background: var(--surface);
   color: var(--text-muted);
   font-size: 12px;
 }
 
 .map-frame .maplibregl-ctrl-attrib a {
   color: var(--text-muted);
+}
+
+/* The button starts 2 px above the text box, so the text takes 2 px less on top to meet its icon */
+.map-frame .maplibregl-ctrl-attrib-inner {
+  padding-block: 8px 12px;
+}
+
+/* The icon moves to a pseudo element, so the theme filter leaves the focus ring as it is */
+.map-frame .maplibregl-ctrl.maplibregl-ctrl-attrib .maplibregl-ctrl-attrib-button {
+  background-color: transparent;
+  background-size: 0;
+}
+
+.map-frame .maplibregl-ctrl-attrib-button::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background-image: inherit;
+  background-position: center;
+  background-repeat: no-repeat;
+  filter: var(--ctrl-icon-filter);
+}
+
+/* Panels under the map: in the page flow, so they cover no part of the swath */
+
+.map-controls {
+  display: grid;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.map-legends {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.layers,
+.power-fill {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 16px;
+  padding: 0 8px;
+}
+
+.warning-key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  padding: 8px 0;
+}
+
+.map-legends .ruler-legend {
+  flex-direction: row;
+  flex-wrap: wrap;
+  padding: 4px;
+}
+
+/* Panels over the map: a window of 1024 px or more and a map of 40rem or more. Else the rules above apply. */
+@media (width >= 1024px) {
+  @container map-stage (width >= 40rem) {
+    /* The panels take the frame's cell, so the note under the frame does not move them */
+    .map-controls,
+    .map-legends {
+      position: absolute;
+      grid-area: 1 / 1 / 2 / 2;
+      z-index: 2;
+      margin-top: 0;
+    }
+
+    /* 4px of padding holds the focus rings, so each panel is 14rem wide and 12px from the frame.
+       76px is the space above the column plus the credit below it. */
+    .map-controls {
+      top: 8px;
+      right: 8px;
+      align-content: start;
+      width: calc(14rem + 8px);
+      max-height: calc(100% - 76px);
+      padding: 4px;
+      overflow-y: auto;
+    }
+
+    /* The power key sits beside the hail key, so the top-left zoom control stays clear */
+    .map-legends {
+      left: 12px;
+      bottom: 12px;
+      flex-wrap: nowrap;
+      align-items: flex-end;
+    }
+
+    .layers,
+    .power-fill {
+      display: block;
+      padding: 0 12px;
+    }
+
+    .warning-key {
+      display: grid;
+      gap: 4px;
+      padding: 0 0 8px;
+    }
+
+    .layers-note {
+      max-width: 28ch;
+    }
+
+    .power-legend-note {
+      max-width: 22ch;
+    }
+
+    .map-legends .ruler-legend {
+      flex-direction: column;
+      flex-wrap: nowrap;
+      padding: 4px 6px;
+    }
+  }
+}
+
+/* The tallest control column, with a line for each absent file, shows without a scroll */
+@media (width >= 1024px) and (height >= 720px) {
+  .map-pane .map-frame {
+    min-height: 35rem;
+  }
 }
 
 @media (width >= 1280px) {
@@ -506,62 +618,22 @@
   }
 }
 
+/* Only the 320px inspector: the value column holds the position and the receipt chip on one line */
+@media (1280px <= width < 1536px) {
+  .inspector > .receipt-list {
+    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  }
+}
+
 @media (width >= 1536px) {
   .map-pane[data-inspector="true"] {
     grid-template-columns: minmax(0, 1fr) 360px;
   }
 }
 
+/* The Compare legend is outside a map stage */
 @media (width < 1024px) {
-  .map-overlay {
-    height: min(70dvh, 640px);
-    bottom: auto;
-  }
-
-  .map-note {
-    top: calc(min(70dvh, 640px) - 12px);
-    bottom: auto;
-    transform: translateY(-100%);
-  }
-
-  /* Under the frame, the controls and legends no longer cover the swath */
-  .map-controls,
-  .map-legends {
-    position: static;
-    width: auto;
-    margin-top: 8px;
-  }
-
-  .map-legends {
-    flex-direction: row;
-    flex-wrap: wrap;
-    align-items: flex-start;
-  }
-
-  .layers,
-  .power-fill {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0 16px;
-    padding: 0 8px;
-  }
-
-  .power-legend-note {
-    max-width: none;
-  }
-
-  .warning-key {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 4px 16px;
-    padding: 8px 0;
-  }
-
-  .layers-note {
-    max-width: none;
-  }
-
-  .ruler-legend {
+  .compare-legend .ruler-legend {
     flex-direction: row;
     flex-wrap: wrap;
     padding: 4px;
@@ -579,14 +651,9 @@
     overflow-y: auto;
   }
 
-  /* A shorter frame keeps the map above the bottom edge; the overlay covers the frame only */
-  .map-frame,
-  .map-overlay {
+  /* A shorter frame keeps the map above the bottom edge */
+  .map-frame {
     height: min(50dvh, 420px);
-  }
-
-  .map-note {
-    top: calc(min(50dvh, 420px) - 12px);
   }
 
   .legend-item,
@@ -595,15 +662,15 @@
     min-height: 44px;
   }
 
-  .legend-item {
-    font-size: 12px;
-  }
-
   .layer-row input,
   .map-frame .maplibregl-ctrl-group button,
   .map-frame .maplibregl-ctrl-attrib-button {
     width: 44px;
     height: 44px;
+  }
+
+  .map-frame .maplibregl-ctrl-attrib-inner {
+    padding-block: 10px 14px;
   }
 }
 

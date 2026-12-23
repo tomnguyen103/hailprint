@@ -5,12 +5,8 @@ import { fetchJson } from "./data/fetch";
 import { guardOutline } from "./data/guard";
 import { DataError } from "./data/types";
 import { type Bbox, HARRIS_BBOX, contains } from "./geometry";
-import type { Load } from "./state/load";
 
 export { type Bbox, HARRIS_BBOX, contains };
-
-/** The pad the Python `county.bbox()` adds around the outline, in degrees. */
-export const PAD_DEG = 0.05;
 
 /** `uv run python -c "from hailprint.county import metro_bbox; print(metro_bbox())"`, already padded. */
 export const METRO_BBOX: Bbox = [-96.242208, 28.77556588, -94.303383, 30.680284];
@@ -42,22 +38,6 @@ export function resetCounties(): void {
   counties = null;
 }
 
-/** The first error across the Harris and metro county loads, with a retry callback that restarts both. */
-export function combineCountyFailure(
-  county: Load<FeatureCollection<MultiPolygon>> & { retry: () => void },
-  metro: Load<FeatureCollection<MultiPolygon>> & { retry: () => void },
-): { error: DataError; retry: () => void } | null {
-  const error = county.status === "error" ? county.error : metro.status === "error" ? metro.error : null;
-  if (error === null) return null;
-  return {
-    error,
-    retry: () => {
-      county.retry();
-      metro.retry();
-    },
-  };
-}
-
 /** Extract the Harris County feature from the 8 metro outlines. */
 export function harrisFeature(all: FeatureCollection<MultiPolygon>): FeatureCollection<MultiPolygon> {
   const features = all.features.filter(
@@ -67,9 +47,4 @@ export function harrisFeature(all: FeatureCollection<MultiPolygon>): FeatureColl
     throw new DataError("counties.geojson", `missing ${HARRIS_FIPS}`);
   }
   return { ...all, features };
-}
-
-/** The Harris feature alone, so the single-outline map views stay unchanged. */
-export async function fetchCounty(): Promise<FeatureCollection<MultiPolygon>> {
-  return harrisFeature(await fetchCounties());
 }

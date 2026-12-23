@@ -89,7 +89,8 @@
 }
 
 .curve text {
-  font: 12px var(--font-mono);
+  font: 12px var(--font-sans);
+  font-variant-numeric: tabular-nums;
   fill: var(--text-muted);
 }
 
@@ -155,9 +156,3 @@
   fill: var(--text);
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .curve .marker,
-  .curve .highlight {
-    transition: none;
-  }
-}

@@ -27,6 +27,14 @@ def test_convective_day_shifts_cst_to_the_spc_day(day, clock, want):
     assert candidates.convective_day(day, clock) == want
 
 
+def _harris_days(path):
+    return candidates._harris_days_from_df(candidates._read_wcm(path))
+
+
+def _wcm_last_day(path):
+    return candidates._wcm_last_day_from_df(candidates._read_wcm(path))
+
+
 def _wcm_csv(tmp_path, tz=None, drop_tz=False):
     rows = pd.DataFrame(
         {
@@ -53,7 +61,7 @@ def _wcm_csv(tmp_path, tz=None, drop_tz=False):
 
 
 def test_harris_days_keeps_tx_rows_with_201_in_any_f_column(tmp_path):
-    df = candidates.harris_days(_wcm_csv(tmp_path))
+    df = _harris_days(_wcm_csv(tmp_path))
 
     assert df["storm_date"].tolist() == [date(2024, 5, 28)]
     assert df["report_count"].tolist() == [3]
@@ -64,24 +72,24 @@ def test_harris_days_rejects_a_harris_row_with_another_time_zone(tmp_path):
     path = _wcm_csv(tmp_path, tz=[3, 9, 3, 3, 3])
 
     with pytest.raises(ValueError, match="9"):
-        candidates.harris_days(path)
+        _harris_days(path)
 
 
 def test_harris_days_ignores_the_time_zone_of_a_row_outside_harris(tmp_path):
     path = _wcm_csv(tmp_path, tz=[3, 3, 3, 9, 9])
 
-    assert candidates.harris_days(path)["report_count"].tolist() == [3]
+    assert _harris_days(path)["report_count"].tolist() == [3]
 
 
 def test_harris_days_is_the_same_on_a_second_call(tmp_path):
     path = _wcm_csv(tmp_path)
 
-    pd.testing.assert_frame_equal(candidates.harris_days(path), candidates.harris_days(path))
+    pd.testing.assert_frame_equal(_harris_days(path), _harris_days(path))
 
 
 def test_harris_days_without_a_tz_column_names_the_column(tmp_path):
     with pytest.raises(ValueError, match="tz"):
-        candidates.harris_days(_wcm_csv(tmp_path, drop_tz=True))
+        _harris_days(_wcm_csv(tmp_path, drop_tz=True))
 
 
 def test_rank_sorts_by_count_then_size_and_drops_days_before_the_archive():
@@ -166,7 +174,7 @@ def test_fetch_database_wraps_a_short_read(tmp_path, monkeypatch):
 
 @needs_wcm
 def test_wcm_database_counts_for_the_oracle_days():
-    df = candidates.harris_days(candidates.WCM_PATH).set_index("storm_date")
+    df = _harris_days(candidates.WCM_PATH).set_index("storm_date")
     assert df.loc[date(2024, 5, 28), "report_count"] == 9
     assert df.loc[date(2024, 5, 29), "report_count"] == 1
 
@@ -209,7 +217,7 @@ def _all_days(tmp_path, index, today=date(2026, 10, 26)):
 
 
 def test_wcm_last_day_is_the_last_convective_day_of_any_row(tmp_path):
-    assert candidates.wcm_last_day(_wcm_csv(tmp_path)) == WCM_END
+    assert _wcm_last_day(_wcm_csv(tmp_path)) == WCM_END
 
 
 def test_all_days_fills_a_day_after_the_wcm_end_from_the_daily_csv(tmp_path, monkeypatch):
@@ -459,6 +467,30 @@ def test_all_days_raises_when_every_fill_day_is_a_404(tmp_path, monkeypatch):
         _all_days(tmp_path, _index(*days))
 
 
+def test_all_days_leaves_out_a_mix_of_404_and_failed_days(tmp_path, monkeypatch):
+    absent, broken = date(2026, 1, 5), date(2026, 1, 6)
+    not_found = urllib.error.HTTPError("u", 404, "Not Found", EmailMessage(), None)
+    _serve(monkeypatch, {absent: not_found, broken: RuntimeError("body over the limit")})
+
+    days = _all_days(tmp_path, _index(absent, broken))
+
+    assert days.attrs["skipped_days"] == [broken]
+
+
+@pytest.mark.parametrize(("newest_has_a_file", "marked"), [(True, True), (False, False)])
+def test_a_404_day_gets_its_marker_only_when_a_later_day_has_a_file(
+    tmp_path, monkeypatch, newest_has_a_file, marked
+):
+    first, absent, newest = date(2026, 1, 5), date(2026, 1, 6), date(2026, 1, 7)
+    not_found = urllib.error.HTTPError("u", 404, "Not Found", EmailMessage(), None)
+    last = THREE_HARRIS if newest_has_a_file else not_found
+    _serve(monkeypatch, {first: THREE_HARRIS, absent: not_found, newest: last})
+
+    _all_days(tmp_path, _index(first, absent, newest), today=date(2026, 10, 26))
+
+    assert (tmp_path / "daily" / "260106.404").exists() is marked
+
+
 def test_all_days_names_the_date_when_the_cache_write_fails(tmp_path, monkeypatch):
     day = date(2026, 1, 5)
     _serve(monkeypatch, {day: THREE_HARRIS})
@@ -563,7 +595,7 @@ def test_wcm_zip_rejects_oversized_uncompressed_entry(tmp_path, monkeypatch):
     path = _wcm_csv(tmp_path)
     monkeypatch.setattr(candidates, "MAX_WCM_UNCOMPRESSED_BYTES", 10)
     with pytest.raises(RuntimeError, match="zip uncompressed size exceeds 10 bytes"):
-        candidates.harris_days(path)
+        _harris_days(path)
 
 
 def test_wcm_chunk_selection_handles_unsorted_dates_midnight_rollovers_nulls_and_non_iso(
@@ -594,8 +626,8 @@ def test_wcm_chunk_selection_handles_unsorted_dates_midnight_rollovers_nulls_and
     iso_zip = tmp_path / "unsorted.csv.zip"
     rows.to_csv(iso_zip, index=False, compression={"method": "zip", "archive_name": "wcm.csv"})
 
-    assert candidates.wcm_last_day(iso_zip) == date(2025, 6, 10)
-    harris = candidates.harris_days(iso_zip)
+    assert _wcm_last_day(iso_zip) == date(2025, 6, 10)
+    harris = _harris_days(iso_zip)
     assert harris["storm_date"].tolist() == [date(2024, 5, 28)]
     assert harris["report_count"].tolist() == [2]
     assert harris["max_size_in"].tolist() == [2.25]
@@ -606,7 +638,7 @@ def test_wcm_chunk_selection_handles_unsorted_dates_midnight_rollovers_nulls_and
     slash_rows.to_csv(
         slash_zip, index=False, compression={"method": "zip", "archive_name": "wcm.csv"}
     )
-    assert candidates.wcm_last_day(slash_zip) == date(2025, 6, 9)
+    assert _wcm_last_day(slash_zip) == date(2025, 6, 9)
 
     for label, bad_date, bad_time in (
         ("bad_time", "2024-05-20", "BAD_TIME"),
@@ -622,4 +654,100 @@ def test_wcm_chunk_selection_handles_unsorted_dates_midnight_rollovers_nulls_and
             corrupt_zip, index=False, compression={"method": "zip", "archive_name": "wcm.csv"}
         )
         with pytest.raises(ValueError):
-            candidates.wcm_last_day(corrupt_zip)
+            _wcm_last_day(corrupt_zip)
+
+
+def test_all_days_leaves_out_a_malformed_day_and_ranks_the_others(tmp_path, monkeypatch, capsys):
+    """US-01.1: one bad SPC file does not stop the ranking."""
+    bad, good = date(2026, 1, 5), date(2026, 1, 6)
+    _serve(monkeypatch, {bad: "not,a,hail,csv\n1,2,3,4\n", good: THREE_HARRIS})
+
+    days = _all_days(tmp_path, _index(bad, good))
+
+    assert good in days["storm_date"].tolist()
+    assert bad not in days["storm_date"].tolist()
+    assert days.attrs["skipped_days"] == [bad]
+    assert "2026-01-05" in capsys.readouterr().err
+    assert not (tmp_path / "daily" / "260105.404").exists()
+
+
+def test_all_days_raises_when_every_day_is_malformed(tmp_path, monkeypatch):
+    """US-01.2"""
+    days = [date(2026, 1, 5), date(2026, 1, 6)]
+    _serve(monkeypatch, {d: "not,a,hail,csv\n1,2,3,4\n" for d in days})
+
+    with pytest.raises(RuntimeError, match="2026-01-05"):
+        _all_days(tmp_path, _index(*days))
+
+
+def test_candidates_command_exits_3_and_writes_the_file_when_a_day_is_left_out(
+    tmp_path, monkeypatch, capsys
+):
+    """US-01.1"""
+    out_path, _ = _missing_env(tmp_path, monkeypatch)
+    days = candidates.all_days(None, None)
+    days.attrs["skipped_days"] = [date(2026, 1, 9)]
+    monkeypatch.setattr(candidates, "all_days", lambda wcm_path, index_df: days)
+
+    assert main(["candidates", "--missing"]) == 3
+
+    captured = capsys.readouterr()
+    assert captured.out == "2026-01-05\n"
+    assert "2026-01-09" in captured.err
+    assert out_path.is_file()
+    skipped_path = out_path.with_name(candidates.SKIPPED_FILE)
+    assert candidates.read_skipped(skipped_path) == {"2026-01-09"}
+
+    days.attrs["skipped_days"] = []
+    assert main(["candidates", "--missing"]) == 0
+    assert candidates.read_skipped(skipped_path) == set()
+
+
+def test_all_days_asks_again_for_an_absent_day_only_after_recheck_days(tmp_path, monkeypatch):
+    """US-04.1"""
+    gone, there = date(2026, 1, 5), date(2026, 1, 6)
+    asked: list[date] = []
+
+    def fetch(day: date) -> str:
+        asked.append(day)
+        if day == gone:
+            raise urllib.error.HTTPError("u", 404, "Not Found", EmailMessage(), None)
+        return THREE_HARRIS
+
+    monkeypatch.setattr(candidates.reports, "fetch_hail_csv", fetch)
+    first = date(2026, 2, 1)
+
+    for age in (0, 1, candidates.RECHECK_DAYS - 1):
+        _all_days(tmp_path, _index(gone, there), first + timedelta(days=age))
+    assert asked.count(gone) == 1
+
+    _all_days(tmp_path, _index(gone, there), first + timedelta(days=candidates.RECHECK_DAYS))
+    assert asked.count(gone) == 2
+
+
+def test_all_days_never_marks_a_fresh_day_as_absent(tmp_path, monkeypatch):
+    gone, there = date(2026, 1, 5), date(2026, 1, 6)
+    not_found = urllib.error.HTTPError("u", 404, "Not Found", EmailMessage(), None)
+    _serve(monkeypatch, {gone: not_found, there: THREE_HARRIS})
+
+    _all_days(tmp_path, _index(gone, there), gone + timedelta(days=candidates.FRESH_DAYS))
+
+    assert list((tmp_path / "daily").glob("*.404")) == []
+
+
+def test_missing_days_puts_a_failed_date_after_the_untried_dates(tmp_path):
+    """US-03.1"""
+    old, new = date(2024, 5, 28), date(2026, 1, 5)
+    ranked = pd.DataFrame({"storm_date": [old, new], "has_12z": [True, True]})
+
+    assert candidates.missing_days(ranked, tmp_path) == [new, old]
+    assert candidates.missing_days(ranked, tmp_path, {new.isoformat(): 1}) == [old, new]
+
+
+@pytest.mark.parametrize("text", ["", "[]", '{"2026-01-05": null}', "\x00"])
+def test_read_failures_is_empty_for_an_unreadable_file(tmp_path, text):
+    path = tmp_path / candidates.FAILURES_FILE
+    path.write_text(text, encoding="utf-8")
+
+    assert candidates.read_failures(path) == {}
+    assert candidates.read_failures(tmp_path / "absent.json") == {}

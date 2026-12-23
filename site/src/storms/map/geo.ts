@@ -12,7 +12,7 @@ import {
   type WarningProps,
   type WarningsFile,
 } from "../../data/types";
-import { containsPoint, distanceM, pointInMultiPolygon, pointToMultiPolygonDistanceM } from "../../geometry";
+import { containsPoint, distanceM, pointToMultiPolygonDistanceM } from "../../geometry";
 import { countyAt } from "../../state/county";
 import { LAST_STEP, STEP_MS, stepTime } from "../../time/step";
 
@@ -30,16 +30,6 @@ export function nearestReport<P>(
   for (const feature of features) {
     const km = distanceKm(point, feature.geometry.coordinates);
     if (best === null || km < best.km) best = { feature, km };
-  }
-  return best;
-}
-
-/** The properties of the largest size class whose feature holds the point, or null outside the swath. */
-export function coveringAt(swath: SwathFile, point: [number, number]): SwathProps | null {
-  let best: SwathProps | null = null;
-  for (const feature of swath.features) {
-    if (best !== null && feature.properties.threshold_mm <= best.threshold_mm) continue;
-    if (containsPoint(feature.geometry, point)) best = feature.properties;
   }
   return best;
 }
@@ -202,6 +192,18 @@ export function reportsWithinRadius(
   return { count: within.length, maxSizeIn, nearest, within };
 }
 
+/** The buffer `reports.BUFFER_KM` around Harris County that bounds every reports.geojson. */
+const REPORTS_BUFFER_KM = 50;
+
+export const REPORT_AREA_NOTE = "SPC report area ends 50 km from Harris County, inside this radius";
+
+/** The distance from a point to the edge of the report area, 0 once the point is outside it. */
+export function reportsEdgeKm(point: [number, number], harris: FeatureCollection<MultiPolygon>): number | null {
+  const geometry = harris.features[0]?.geometry;
+  const distance = geometry ? pointToMultiPolygonDistanceM(point, geometry) : null;
+  return distance === null ? null : Math.max(0, REPORTS_BUFFER_KM - distance / 1000);
+}
+
 export interface DirectWarning {
   phenomena: Phenomena;
   eventid: number;
@@ -282,7 +284,7 @@ export function warningsAtPoint(
     const p = feature.properties;
     const step = warningFirstStep(date, p.polygon_begin, p.polygon_end);
     const key = `${p.phenomena}-${p.eventid}`;
-    if (pointInMultiPolygon(point, feature.geometry)) {
+    if (containsPoint(feature.geometry, point)) {
       if (step !== null && (firstWarningStep === null || step < firstWarningStep)) {
         firstWarningStep = step;
       }

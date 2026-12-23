@@ -1,13 +1,11 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { Receipt, ReportsFile, Storm } from "../data/types";
-import { formatInches } from "../format";
+import { formatInches, reportCountText } from "../format";
 import { ReceiptChip } from "../shell/receipt-chip";
 import { CELLS, cellFor, cells, formatStormFieldNote } from "../stamp";
 import type { Load } from "../state/load";
 import { STEPS_PER_HOUR } from "../time/step";
 import { objectForSize } from "./select";
-
-export { formatStormFieldNote };
 
 const COPIED_MS = 2000;
 
@@ -28,41 +26,31 @@ export function sliderCell(step: number): number | null {
   return step < CELLS * STEPS_PER_HOUR ? Math.floor(step / STEPS_PER_HOUR) : null;
 }
 
+/** `Stamp` keys this button by storm date, so a new date starts with no copy result. */
 function StampCopyButton({ storm, receipt }: { storm: Storm; receipt: Receipt }) {
-  const [copiedDate, setCopiedDate] = useState<string | null>(null);
+  const [shown, setShown] = useState<"Copied" | "Copy failed" | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const stormDateRef = useRef(storm.storm_date);
-  stormDateRef.current = storm.storm_date;
-  useEffect(() => {
-    clearTimeout(timer.current);
-    setCopiedDate(null);
-    return () => clearTimeout(timer.current);
-  }, [storm.storm_date]);
+  useEffect(() => () => clearTimeout(timer.current), []);
 
-  const copied = copiedDate === storm.storm_date;
-  const copyFieldNote = () => {
-    const targetDate = storm.storm_date;
-    const text = formatStormFieldNote(storm, receipt);
-    if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
-      void navigator.clipboard
-        .writeText(text)
-        .then(() => {
-          if (stormDateRef.current !== targetDate) return;
-          clearTimeout(timer.current);
-          setCopiedDate(targetDate);
-          timer.current = setTimeout(() => setCopiedDate(null), COPIED_MS);
-        })
-        .catch(() => {});
+  const copyFieldNote = async () => {
+    let text: "Copied" | "Copy failed" = "Copied";
+    try {
+      await navigator.clipboard.writeText(formatStormFieldNote(storm, receipt));
+    } catch {
+      text = "Copy failed";
     }
+    clearTimeout(timer.current);
+    setShown(text);
+    timer.current = setTimeout(() => setShown(null), COPIED_MS);
   };
 
   return (
     <>
-      <button type="button" class="button button-small stamp-copy" onClick={copyFieldNote}>
-        {copied ? "Copied" : "Copy field note"}
+      <button type="button" class="button button-small stamp-copy" onClick={() => void copyFieldNote()}>
+        {shown ?? "Copy field note"}
       </button>
       <span class="visually-hidden" aria-live="polite">
-        {copied ? "Copied" : ""}
+        {shown ?? ""}
       </span>
     </>
   );
@@ -74,29 +62,13 @@ export function Stamp({ storm, reports, step, indexReceipt, datesOpen = false, o
   const filled = cells(times);
   const hours = HOUR_LABELS.filter((_, i) => filled[i]);
   const marked = step === null ? null : sliderCell(step);
-  const label = `Storm window 12Z to 12Z, reports in ${hours.length} of ${CELLS} hours${marked === null ? "" : `, map time in the ${HOUR_LABELS[marked]} hour`}`;
-  const baseReceipt = reports.status === "ready" ? reports.data.receipt : indexReceipt;
-  const spcCsv = `${storm.storm_date.slice(2, 4)}${storm.storm_date.slice(5, 7)}${storm.storm_date.slice(8, 10)}.csv`;
-  const mrmsSourceEntry = {
-    source: "NOAA MRMS",
-    product: "MESH_Max_1440min",
-    file: `swaths-${storm.storm_date}.parquet`,
-  };
-  const reportSourceEntry = {
-    source: "SPC",
-    product: storm.report_source === "wcm" ? "WCM hail (wcm)" : "daily hail (spc-daily)",
-    file: spcCsv,
-  };
-  const hasMrms = baseReceipt.sources.some((s) => s.source.includes("MRMS"));
-  const hasSpc = baseReceipt.sources.some((s) => s.source === "SPC");
-  const activeReceipt: Receipt = {
-    ...baseReceipt,
-    sources: [
-      ...(hasMrms ? [] : [mrmsSourceEntry]),
-      ...baseReceipt.sources,
-      ...(hasSpc ? [] : [reportSourceEntry]),
-    ],
-  };
+  const coverage =
+    reports.status === "ready"
+      ? `reports within 50 km of Harris County in ${hours.length} of ${CELLS} hours`
+      : reports.status === "error"
+        ? "report hours not available"
+        : "report hours loading";
+  const label = `Storm window 12Z to 12Z, ${coverage}${marked === null ? "" : `, map time in the ${HOUR_LABELS[marked]} hour`}`;
   return (
     <div class="stamp">
       <button
@@ -121,7 +93,18 @@ export function Stamp({ storm, reports, step, indexReceipt, datesOpen = false, o
         ))}
       </ul>
       <span class="stamp-fact">
-        <span class="mono">{storm.report_count ?? 0}</span> reports
+        {reports.status === "ready" ? (
+          <>
+            <span class="mono">{hours.length}</span> of {CELLS} hours with a report within 50 km
+          </>
+        ) : reports.status === "error" ? (
+          "report hours not available"
+        ) : (
+          "report hours loading"
+        )}
+      </span>
+      <span class="stamp-fact">
+        Harris County: {reportCountText(storm.report_count)}
       </span>
       <span class="stamp-fact">
         {storm.max_size_in === null ? (
@@ -133,8 +116,10 @@ export function Stamp({ storm, reports, step, indexReceipt, datesOpen = false, o
         )}
       </span>
       <ReceiptChip receipt={indexReceipt} file="storms.json" />
-      <StampCopyButton key={storm.storm_date} storm={storm} receipt={activeReceipt} />
-      <span class="visually-hidden">{times.map(cellFor).filter((c) => c !== null).length} reports placed</span>
+      <StampCopyButton key={storm.storm_date} storm={storm} receipt={indexReceipt} />
+      {reports.status === "ready" ? (
+        <span class="visually-hidden">{reportCountText(times.map(cellFor).filter((c) => c !== null).length)} placed, within 50 km of Harris County</span>
+      ) : null}
     </div>
   );
 }

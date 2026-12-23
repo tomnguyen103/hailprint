@@ -1,6 +1,7 @@
 import gzip
 import tracemalloc
 from datetime import date
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -261,6 +262,17 @@ def test_decode_accepts_a_message_without_a_bitmap(tmp_path, monkeypatch):
     assert da.attrs["units"] == "mm"
 
 
+@pytest.mark.parametrize("box", [(-10.0, 50.0, -9.0, 51.0), (-95.6, 29.4, -95.4, 30.6)])
+def test_decode_rejects_a_grid_without_two_cells_each_way_in_the_bbox(tmp_path, monkeypatch, box):
+    _fake_eccodes(monkeypatch, bitmap=0)
+    monkeypatch.setattr(mesh, "bbox", lambda: box)
+    grib = tmp_path / "MRMS_test.grib2"
+    grib.write_bytes(b"x")
+
+    with pytest.raises(RuntimeError, match="no MESH grid over the Harris bbox"):
+        mesh.decode(grib)
+
+
 def test_daily_max_attrs_hold_the_decode_keys_and_the_file_count(tmp_path, monkeypatch):
     _fake_eccodes(monkeypatch, bitmap=0)
     local = mesh.local_path(KEY_12Z, tmp_path)
@@ -404,3 +416,15 @@ def test_decode_crops_conus_grid_within_memory_budget(tmp_path, monkeypatch):
     assert float(da.max()) == 31.75
     assert float(da.min()) == 31.75
     assert da.attrs["units"] == "mm"
+
+
+@pytest.mark.parametrize(
+    ("name", "product"),
+    [
+        ("MRMS_MESH_Max_60min_00.50_20261222-230200.grib2.gz", "MESH_Max_60min_00.50"),
+        ("MRMS_MESH_Max_1440min_00.50_20240529-120000.grib2.gz", "MESH_Max_1440min_00.50"),
+        ("sample.grib2", "MESH_Max_1440min_00.50"),
+    ],
+)
+def test_product_of_reads_the_product_from_the_file_name(name, product):
+    assert mesh.product_of(Path(name)) == product

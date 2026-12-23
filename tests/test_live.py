@@ -11,7 +11,7 @@ import pytest
 from botocore.exceptions import ClientError
 
 from hailprint import __main__ as cli
-from hailprint import county, live, mesh, publish, swath
+from hailprint import county, files, live, mesh, publish, swath
 from tests.conftest import RAW_12Z, RAW_DIR, STORM_DATE, needs_raw_mesh
 
 DAY = "CONUS/MESH_Max_1440min_00.50"
@@ -589,3 +589,26 @@ def test_sbw_rounds_end_up_to_the_next_whole_minute_when_subminute(
         "https://mesonet.agron.iastate.edu/api/1/vtec/sbw_interval.geojson"
         f"?begints=2026-11-02T12:34Z&endts={expected_endts}&wfo=HGX"
     ]
+
+
+def test_live_names_the_commit_of_a_deployed_build(tmp_path, monkeypatch):
+    """US-02.1"""
+    (tmp_path / "COMMIT").write_text("7ef0040abcde", encoding="ascii")
+    monkeypatch.setattr(live.publish, "COMMIT_FILE", tmp_path / "COMMIT")
+
+    live.write(live.build(NOW, mrms(), QUIET), tmp_path / "live")
+
+    assert json.loads((tmp_path / "live" / "now.json").read_text("utf-8"))["commit"] == (
+        "7ef0040abcde"
+    )
+
+
+def test_a_second_live_run_stops_before_the_download(tmp_path, monkeypatch, capsys):
+    """US-04.2"""
+    monkeypatch.setattr(cli.paths, "DERIVED_DIR", tmp_path)
+    monkeypatch.setattr(cli.live, "build", lambda *args: pytest.fail("must not download"))
+
+    with files.lock(tmp_path / "live.lock"):
+        assert cli.main(["live"]) == 1
+
+    assert "live.lock" in capsys.readouterr().err

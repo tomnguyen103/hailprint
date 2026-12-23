@@ -1,11 +1,9 @@
 import io
 import json
 import os
-import shutil
 import urllib.request
 from contextlib import contextmanager
 from datetime import date
-from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
@@ -37,10 +35,6 @@ needs_eaglei = pytest.mark.skipif(
 needs_network = pytest.mark.skipif(
     os.environ.get("HAILPRINT_NETWORK") != "1", reason="needs the network: set HAILPRINT_NETWORK=1"
 )
-# Git Bash first: the System32 bash.exe on Windows is the WSL launcher
-GIT_BASH = Path(r"C:\Program Files\Git\bin\bash.exe")
-BASH = str(GIT_BASH) if GIT_BASH.exists() else shutil.which("bash")
-needs_bash = pytest.mark.skipif(BASH is None, reason="needs bash on PATH or Git Bash")
 
 
 class Ioda:

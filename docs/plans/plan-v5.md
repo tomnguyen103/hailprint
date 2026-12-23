@@ -1,4 +1,4 @@
-Copied from the planning scratch on 2026-10-27; the plan of record for PRs A to H. The text below is the approved draft of 2026-10-26. The owner approved item 5 after that draft, and the run built PRs A to H (`docs/reports/week-08.md`). The deploy moved to the prebuilt flow (`scripts/deploy.sh`, `docs/DECISIONS.md` row 10). Where this copy and `docs/DECISIONS.md` differ, DECISIONS wins.
+Copied from the planning scratch on 2026-10-27; the plan of record for PRs A to H. The text below is the approved draft of 2026-10-26. The owner approved item 5 after that draft, and the run built PRs A to H (`docs/reports/week-08.md`). The deploy moved to the prebuilt flow (`scripts/deploy.sh`, `docs/DECISIONS.md` row 10). Row 19 later replaced that flow with a Vercel build on each merge, and the script is gone. Where this copy and `docs/DECISIONS.md` differ, DECISIONS wins.
 
 ---
 title: Hailprint plan v5 (draft for review)
