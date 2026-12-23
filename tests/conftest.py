@@ -4,7 +4,6 @@ import os
 import urllib.request
 from contextlib import contextmanager
 from datetime import date
-from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
