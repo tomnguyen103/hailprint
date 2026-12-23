@@ -466,3 +466,29 @@ test.describe("Compare with failed reports", () => {
     await expect(note).toHaveCount(0);
   });
 });
+
+test.describe("Point inspector receipt", () => {
+  test.use({ viewport: { width: 1280, height: 900 } });
+
+  test("the receipt button of the first list holds one line of text", async ({ page }) => {
+    test.skip(!existsSync("public/basemap.pmtiles"), "the map draws its canvas only with a basemap file");
+    await page.goto("/storms/2026-08-28/map");
+    const canvas = page.locator(".map-frame .maplibregl-canvas").first();
+    await expect(canvas).toBeVisible();
+    const chip = page.locator(".inspector > .receipt-list .chip").first();
+    // A click before the style loads picks nothing, so the click repeats until the inspector opens.
+    await expect(async () => {
+      const box = (await canvas.boundingBox())!;
+      await page.mouse.click(box.x + box.width * 0.42, box.y + box.height * 0.36);
+      await expect(chip).toBeVisible({ timeout: 1000 });
+    }).toPass();
+    await expect(chip).toHaveText("swath.geojson");
+    await page.evaluate(() => document.fonts.ready);
+    const lines = await chip.evaluate((el) => {
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      return range.getClientRects().length;
+    });
+    expect(lines).toBe(1);
+  });
+});

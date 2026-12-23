@@ -406,6 +406,11 @@
   margin: 0;
 }
 
+/* The first list's value column holds the position and the receipt chip on one line at 320 px */
+.inspector > .receipt-list {
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+}
+
 /* The county section of the inspector: the picked county, then one row per metro county */
 
 .inspector-county {
