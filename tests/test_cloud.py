@@ -1715,12 +1715,12 @@ def test_cloud_parcels_uploads_only_the_parcel_files_of_the_dates(tmp_path: Path
     assert s3.deletes == []
 
 
-def test_cloud_parcels_fails_when_the_upload_refuses_a_file(tmp_path: Path, monkeypatch):
+def test_cloud_parcels_uploads_nothing_when_one_file_is_a_symlink(tmp_path: Path, monkeypatch):
     folder = tmp_path / "data" / "derived" / "parcels"
     folder.mkdir(parents=True)
     for kind in ("parcel", "zip"):
         (folder / f"{kind}-counts-2026-12-13.parquet").write_bytes(b"x")
-    monkeypatch.setattr(cloud, "_has_symlink_ancestor", lambda *_: True)
+    monkeypatch.setattr(cloud, "_is_reparse", lambda path: path.name.startswith("zip-"))
     s3 = FakeS3()
 
     with pytest.raises(OSError, match="not uploaded.*zip-counts-2026-12-13"):

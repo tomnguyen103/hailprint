@@ -588,7 +588,7 @@ def _timed(run_cli: Callable[[list[str]], int]) -> Callable[[list[str]], int]:
 
 
 def _upload_parcels(s3: Any, bucket: str, storm_dates: Sequence[date], data_dir: Path) -> int:
-    """Upload the parcel files of the storm dates to the state bucket; nothing on a missing file.
+    """Upload the parcel files of the storm dates to the state bucket, all of them or none.
 
     The cloud holds no HCAD geodatabase, so the counts of a new storm date come from here.
     The next `nightly` publishes them.
@@ -601,11 +601,11 @@ def _upload_parcels(s3: Any, bucket: str, storm_dates: Sequence[date], data_dir:
     absent = [key for key in keys if not (data_dir / key).is_file()]
     if absent:
         raise FileNotFoundError(f"run hailprint parcels first: {', '.join(absent)}")
-    sent = sync_up(s3, bucket, keys, data_dir, SyncState())
-    for key in sent:
-        print(key)
-    if refused := [key for key in keys if key not in sent]:
+    accepted = _collect_local_keys(data_dir, tuple(keys), ())
+    if refused := [key for key in keys if key not in accepted]:
         raise OSError(f"not uploaded, a symlink is in the path: {', '.join(refused)}")
+    for key in sync_up(s3, bucket, keys, data_dir, SyncState()):
+        print(key)
     return 0
 
 
