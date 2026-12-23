@@ -101,13 +101,12 @@
   font-size: 13px;
 }
 
-/* Five-stat strip: one sheet frame with hairline dividers, never nested cards */
-
 /* A cold answer takes seconds: the footer waits below the fold, so it does not jump when the page fills. */
 .site-main > .skeleton-stats {
   min-height: 100vh;
 }
 
+/* Five-stat strip: one sheet frame with hairline dividers, never nested cards */
 .live-stats {
   display: grid;
   grid-template-columns: repeat(5, minmax(0, 1fr));
