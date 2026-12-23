@@ -28,6 +28,7 @@ import {
   spriteUrl,
 } from "./basemap";
 import {
+  BASEMAP_CREDIT,
   COUNTY_SOURCE,
   POINT_SOURCE,
   POWER_FILL,
@@ -87,7 +88,7 @@ function style(theme: Theme, basemap: boolean): StyleSpecification {
     [POWER_SOURCE]: { type: "geojson", data: EMPTY },
   };
   if (basemap) {
-    sources[BASEMAP_SOURCE] = { type: "vector", url: `pmtiles://${BASEMAP_FILE}`, attribution: "Protomaps, OpenStreetMap" };
+    sources[BASEMAP_SOURCE] = { type: "vector", url: `pmtiles://${BASEMAP_FILE}`, attribution: BASEMAP_CREDIT };
   }
   return {
     version: 8,
@@ -139,6 +140,7 @@ function reduceMotion(): boolean {
 
 export interface CreateMapOptions {
   navigation?: boolean;
+  attribution?: boolean;
 }
 
 /** Create the map in `container`, probe the basemap, and resolve once the style has loaded. */
@@ -154,8 +156,7 @@ export async function createMap(
     style: style(theme, basemap),
     bounds: HARRIS_BBOX as LngLatBoundsLike,
     fitBoundsOptions: { padding: FIT_PADDING },
-    // A map with no controls is the second side of Compare; the credit of the first side is above it.
-    attributionControl: basemap && options?.navigation !== false ? { compact: true } : false,
+    attributionControl: basemap && options?.attribution !== false ? { compact: true } : false,
     // On touch, one finger scrolls the page and two fingers move the map; a mouse keeps wheel zoom.
     cooperativeGestures: window.matchMedia("(pointer: coarse)").matches,
   });

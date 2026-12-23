@@ -68,7 +68,7 @@
 }
 
 .map-stage > .map-note,
-.compare-stage + .map-note {
+.compare-stage ~ .map-note {
   margin-top: 8px;
 }
 

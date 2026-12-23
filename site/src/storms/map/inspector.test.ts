@@ -1,5 +1,5 @@
 import type { ComponentChild, VNode } from "preact";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Receipt, ReportsFile, WarningsFile } from "../../data/types";
 import { getPinState, resetPinStore } from "../../state/pin";
 import { InspectorView, WarningsSection } from "./inspector";
@@ -99,6 +99,30 @@ describe("InspectorView out-of-metro guard", () => {
     const text = textOf(tree).replace(/\s+/g, " ");
     expect(text).toContain(`none \u00b7 ${count} within 5 km`);
     expect(text.includes("SPC report area ends 50 km from Harris County")).toBe(note);
+  });
+
+  it.each([
+    ["no data", null],
+    ["none", { type: "FeatureCollection", receipt, features: [] } satisfies ReportsFile],
+  ] as const)("reads the nearest report as %s in the view and the field note", (word, reports) => {
+    const copied: string[] = [];
+    vi.stubGlobal("navigator", { clipboard: { writeText: async (t: string) => void copied.push(t) } });
+    const tree = InspectorView({
+      pick: { lngLat: [-95.4, 29.7], coveringMm: null, nearest: null },
+      receipt,
+      reports,
+      power: null,
+      internet: null,
+      step: 0,
+      fips: "48201",
+      onCounty: () => {},
+      onClose: () => {},
+    });
+    expect(textOf(tree).replace(/\s+/g, " ")).toContain(`Nearest report ${word}`);
+    const [copy] = findAll(tree, (v) => v.type === "button" && textOf(v).includes("Copy field note"));
+    (copy!.props["onClick"] as () => void)();
+    expect(copied[0]).toContain(`nearest SPC report ${word}.`);
+    vi.unstubAllGlobals();
   });
 
   it("renders 5 km report count and nearby warnings within 5 km when inMetro is true (CR-05.2)", () => {

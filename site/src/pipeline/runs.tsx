@@ -18,7 +18,7 @@ function nonZeroSkipped(skipped?: SkippedLayers): Array<[typeof SKIPPED_KEYS[num
 
 /** The run log as a table of row buttons, newest first, and the inspector of the pressed run. */
 export function Runs({ runs }: { runs: PipelineRun[] }) {
-  const [selected, setSelected] = useState(0);
+  const [picked, setPicked] = useState<string | null>(null);
   const table = useRef<HTMLTableElement>(null);
   if (runs.length === 0) {
     return (
@@ -28,8 +28,7 @@ export function Runs({ runs }: { runs: PipelineRun[] }) {
       />
     );
   }
-  const at = Math.min(selected, runs.length - 1);
-  const run = runs[at]!;
+  const run = runs.find((r) => r.run_time === picked) ?? runs[0]!;
   const skippedDetails = nonZeroSkipped(run.skipped_layers);
 
   /** ArrowDown and ArrowUp move focus between the row buttons; Enter and click press one. */
@@ -59,12 +58,12 @@ export function Runs({ runs }: { runs: PipelineRun[] }) {
               </tr>
             </thead>
             <tbody>
-              {runs.map((r, i) => {
+              {runs.map((r) => {
                 const skipped = skippedTotal(r.skipped_layers);
                 return (
                   <tr key={r.run_time}>
                     <td>
-                      <button type="button" class="row-pick mono" aria-pressed={i === at} onClick={() => setSelected(i)}>
+                      <button type="button" class="row-pick mono" aria-pressed={r === run} onClick={() => setPicked(r.run_time)}>
                         {r.run_time}
                       </button>
                     </td>

@@ -182,6 +182,32 @@ describe("Runs skipped_layers and Pipeline service freshness dots", () => {
     expect(domText(host)).not.toContain("Skipped layers");
   });
 
+  it("keeps the run that the user picked when a refresh puts a new run first", async () => {
+    const run = (day: string): PipelineRun => ({
+      run_time: `2026-10-${day}T10:00:00Z`,
+      package_version: "0.2.0",
+      storm_dates: ["2024-05-28"],
+      file_count: 5,
+    });
+    const host = makeFakeElement("div");
+    const show = (runs: PipelineRun[]) => act(() => render(h(Runs, { runs }), host as unknown as HTMLElement));
+    const heading = () => domText(findDomNodes(host, (n) => n.tagName === "H2")[1]!);
+
+    await show([run("26"), run("25")]);
+    await show([run("27"), run("26"), run("25")]);
+    expect(heading()).toBe("Run 2026-10-27T10:00:00Z");
+
+    const rowBtns = findDomNodes(host, (n) => n.tagName === "BUTTON" && classOf(n).includes("row-pick"));
+    await act(() => {
+      (rowBtns[2]!["on_click"] as (e: { type: string }) => void)({ type: "click" });
+    });
+    await show([run("28"), run("27"), run("26"), run("25")]);
+    expect(heading()).toBe("Run 2026-10-25T10:00:00Z");
+
+    await show([run("28"), run("27")]);
+    expect(heading()).toBe("Run 2026-10-28T10:00:00Z");
+  });
+
   it("names each service present or missing in text, and gives the age state to the publish line only", async () => {
     mockPipelineState.status = "ready";
     mockPipelineState.data = {

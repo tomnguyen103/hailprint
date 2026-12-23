@@ -17,6 +17,7 @@ export function useMap(theme: Theme, options?: UseMapOptions) {
   const [attempt, setAttempt] = useState(0);
 
   const navigation = options?.navigation;
+  const attribution = options?.attribution;
   const themeRef = useRef(theme);
   themeRef.current = theme;
   const onReadyRef = useRef(options?.onReady);
@@ -30,10 +31,7 @@ export function useMap(theme: Theme, options?: UseMapOptions) {
     setError(null);
     import("./create-map")
       .then(async ({ createMap }) => {
-        const next =
-          navigation === undefined
-            ? await createMap(node, themeRef.current)
-            : await createMap(node, themeRef.current, { navigation });
+        const next = await createMap(node, themeRef.current, { navigation, attribution });
         if (!live) {
           next.destroy();
           return;
@@ -64,7 +62,7 @@ export function useMap(theme: Theme, options?: UseMapOptions) {
       setBasemap(false);
       setReady(false);
     };
-  }, [attempt, navigation]);
+  }, [attempt, navigation, attribution]);
 
   useEffect(() => {
     if (ready) handle.current?.setTheme(theme);

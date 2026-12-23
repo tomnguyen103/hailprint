@@ -290,9 +290,12 @@ export function formatPointFieldNote(
     pick.coveringMm === null
       ? uncoveredText(pick.lngLat)
       : `${objectName(pick.coveringMm)} (${(pick.coveringMm / 25.4).toFixed(2)} in)`;
+  // without a reports receipt the file did not load, so "none" would claim too much
   const nearReport =
     pick.nearest === null
-      ? "none"
+      ? reportsReceipt
+        ? "none"
+        : "no data"
       : `${pick.nearest.feature.properties.location} (${pick.nearest.feature.properties.size_in.toFixed(2)} in, ${pick.nearest.km.toFixed(1)} km)`;
   const baseSources =
     receipt.sources.length > 0
@@ -424,7 +427,7 @@ export function InspectorView({
                 <span class="mono">{near}</span> {`within ${NEAR_KM} km`}
               </>
             ) : (
-              "none"
+              "no data"
             )
           ) : (
             <>

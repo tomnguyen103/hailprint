@@ -252,6 +252,9 @@ describe("PeekDrawer and shared radius store (US-01.1, US-01.2, US-01.4)", () =>
     const backdrops = () => findDomNodes(host, (n) => n["class"] === "peek-backdrop").length;
     expect(isModal()).toBe(modal);
     expect(backdrops()).toBe(narrow ? 1 : 0);
+    for (const backdrop of findDomNodes(host, (n) => n["class"] === "peek-backdrop")) {
+      expect([backdrop.tagName, backdrop["aria-hidden"]]).toEqual(["DIV", "true"]);
+    }
     await act(() => onChange({ matches: !narrow }));
     expect(isModal()).toBe(String(!narrow));
     expect(backdrops()).toBe(narrow ? 0 : 1);

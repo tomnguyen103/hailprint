@@ -516,7 +516,9 @@ for (const [width, height] of [
           await page.goto(path);
           // Compare asks for reports only when its SPC layer is on.
           if (failed && path === "/try/compare") await page.getByRole("button", { name: "SPC: Off" }).click();
-          const credit = page.locator(".maplibregl-ctrl-attrib").first();
+          // Compare has its credit under the maps, in the page flow.
+          const compare = path === "/try/compare";
+          const credit = compare ? page.locator(".compare-credit") : page.locator(".maplibregl-ctrl-attrib").first();
           await expect(credit).toBeVisible();
           if (failed) await expect(page.locator(".map-note")).toContainText("County lines off.");
           await page.waitForLoadState("networkidle");
@@ -524,7 +526,7 @@ for (const [width, height] of [
             el.scrollIntoView({ block: "center", behavior: "instant" });
             const box = el.getBoundingClientRect();
             const top = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
-            return top?.closest(".maplibregl-ctrl-attrib") ? "credit" : (top?.outerHTML.slice(0, 80) ?? "nothing");
+            return top !== null && el.contains(top) ? "credit" : (top?.outerHTML.slice(0, 80) ?? "nothing");
           });
           expect(hit).toBe("credit");
           const column = page.locator(".map-controls");
@@ -589,22 +591,46 @@ test.describe("Map panel width", () => {
   });
 });
 
-test("Compare has one credit that opens and shuts at each swipe position", async ({ page }) => {
-  test.skip(!existsSync("public/basemap.pmtiles"), "the map draws a credit only with a basemap file");
-  await page.goto("/try/compare");
-  await expect(page.locator(".compare-map .maplibregl-canvas")).toHaveCount(2);
-  await page.waitForLoadState("networkidle");
-  const credit = page.locator(".maplibregl-ctrl-attrib");
-  await expect(credit).toHaveCount(1);
-  for (const swipe of ["0", "50", "100"]) {
-    await page.locator(".compare-swipe").fill(swipe);
-    await expect(credit).toBeVisible();
-    const button = credit.locator(".maplibregl-ctrl-attrib-button");
-    const open = () => credit.evaluate((el) => el.classList.contains("maplibregl-compact-show"));
-    const before = await open();
-    await button.click();
-    expect(await open()).toBe(!before);
-    await button.click();
-    expect(await open()).toBe(before);
-  }
+for (const failed of ["neither", "A", "B"] as const) {
+  test(`Compare prints one credit under the maps with the swath of side ${failed} failed`, async ({ page }) => {
+    test.skip(!existsSync("public/basemap.pmtiles"), "a map shows a credit only with a basemap file");
+    await page.goto("/try/compare");
+    if (failed !== "neither") {
+      const date = await page.getByLabel(`Storm date ${failed}`).inputValue();
+      await page.route(`**/${date}/swath.geojson`, (route) => route.fulfill({ status: 500 }));
+      await page.reload();
+      await expect(page.locator(".compare-error")).toHaveCount(1);
+    }
+    await expect(page.locator(".compare-map .maplibregl-canvas")).toHaveCount(2);
+    await page.waitForLoadState("networkidle");
+    const credit = page.getByText("Protomaps, OpenStreetMap", { exact: true });
+    await expect(credit).toHaveCount(1);
+    await expect(page.locator(".maplibregl-ctrl-attrib")).toHaveCount(0);
+    for (const swipe of ["0", "50", "100"]) {
+      await page.locator(".compare-swipe").fill(swipe);
+      const hit = await credit.evaluate((el) => {
+        el.scrollIntoView({ block: "center", behavior: "instant" });
+        const box = el.getBoundingClientRect();
+        const top = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+        const gap = box.top - document.querySelector(".compare-stage")!.getBoundingClientRect().bottom;
+        return { top: top === el, gap };
+      });
+      expect(hit).toEqual({ top: true, gap: 8 });
+    }
+  });
+}
+
+test("a Ctrl-click on a search result keeps the focus in the dialog, and a county result opens in this tab", async ({ page }) => {
+  await page.goto("/storms/2026-08-28/data");
+  await page.getByRole("button", { name: "Search" }).first().click();
+  const input = page.getByRole("combobox", { name: "Search Hailprint" });
+  const tab = page.context().waitForEvent("page");
+  await page.getByRole("option").first().click({ modifiers: ["ControlOrMeta"] });
+  await (await tab).close();
+  await expect(input).toBeFocused();
+
+  await input.fill("Fort Bend");
+  await page.getByRole("option", { name: /Fort Bend/ }).click({ modifiers: ["ControlOrMeta"] });
+  await expect(page.locator(".search-dialog")).toHaveCount(0);
+  expect(page.context().pages()).toHaveLength(1);
 });

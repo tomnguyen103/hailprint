@@ -9,7 +9,7 @@ import { ErrorState, LoadingState } from "../shell/states";
 import { useLoad } from "../state/load";
 import { useAllFiles } from "../state/pairs-all";
 import { useTheme } from "../state/theme";
-import type { Theme } from "../storms/map/layers";
+import { BASEMAP_CREDIT, type Theme } from "../storms/map/layers";
 import { MapNote } from "../storms/map/map-note";
 import { RulerLegend } from "../storms/map/ruler-legend";
 import { useMap } from "../storms/map/use-map";
@@ -51,7 +51,8 @@ function useSide(
   const swath = load.status === "ready" ? (load.data[0] ?? null) : null;
   const reports = showReports && reportsLoad.status === "ready" ? (reportsLoad.data[0] ?? null) : null;
   const countyData = useMemo(() => (outlines !== null ? harrisFeature(outlines) : null), [outlines]);
-  const map = useMap(theme, { navigation, onReady: (next) => next.fit(null) });
+  // The page prints one credit for both maps: a failed side would hide the credit of its own map.
+  const map = useMap(theme, { navigation, attribution: false, onReady: (next) => next.fit(null) });
   useEffect(() => {
     if (map.ready) map.handle.current?.setData(swath, reports, countyData);
   }, [map.ready, swath, reports, countyData]);
@@ -266,6 +267,7 @@ export function Compare({ index }: { index: StormsIndex }) {
           onInput={(event) => setSplit(Number(event.currentTarget.value))}
         />
       </div>
+      {a.basemap || b.basemap ? <p class="compare-credit">{BASEMAP_CREDIT}</p> : null}
       <MapNote basemap parts={{ [offName]: offReports, "County lines": metro }} />
       <div class="compare-legend">
         <RulerLegend hidden={hidden} onToggle={toggleClass} />

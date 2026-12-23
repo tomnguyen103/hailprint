@@ -58,7 +58,7 @@ export function PeekDrawer({ open, title, subtitle, receipt, file = "pairs.json"
 
   return (
     <>
-      {modal ? <button type="button" class="peek-backdrop" aria-label={`Close ${title}`} onClick={onClose} /> : null}
+      {modal ? <div class="peek-backdrop" aria-hidden="true" onClick={onClose} /> : null}
       <aside
         ref={drawerRef}
         class="peek-drawer"

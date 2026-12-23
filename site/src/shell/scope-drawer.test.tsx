@@ -219,6 +219,8 @@ describe("ScopeDrawer focus lifecycle and ARIA (US-13.1, US-13.2, US-13.3)", () 
     const dialogs = findDomNodes(host, (n) => n["role"] === "dialog" && n["aria-modal"] === "true");
     expect(dialogs).toHaveLength(1);
     expect(dialogs[0]!["aria-label"]).toBe("Storm dates");
+    const [backdrop] = findDomNodes(host, (n) => n["class"] === "scope-backdrop");
+    expect([backdrop!.tagName, backdrop!["aria-hidden"]]).toEqual(["DIV", "true"]);
 
     // Focus moved to first focusable inside drawer (the Close button)
     const drawerEl = dialogs[0]!;

@@ -17,8 +17,8 @@ import { ReportClassifierTable } from "./report-classifier-table";
 
 const FILE = "pairs.json";
 
-/** The one open detail drawer of the pane: a size class or a report of one storm date. */
-type Peek = { date: string } & ({ kind: "class"; mm: number } | { kind: "report"; id: number });
+/** The one open detail drawer of the pane: a size class or a report of one version of the pairs file. */
+type Peek = { key: string } & ({ kind: "class"; mm: number } | { kind: "report"; id: number });
 
 /** Render the single-storm verification scorecard and radius slider. */
 export function ScorePane({
@@ -38,7 +38,7 @@ export function ScorePane({
   const pairs = useLoad(pairsKey, () => fetchJson(storm.files.pairs, guardPairs));
   const [selected, setSelected] = useState(RULER[0]!.threshold_mm);
   const [openPeek, setPeek] = useState<Peek | null>(null);
-  const peek = openPeek?.date === storm.storm_date ? openPeek : null;
+  const peek = openPeek?.key === pairsKey ? openPeek : null;
   const data = pairs.status === "ready" ? pairs.data : null;
   const fallbackRadius = data?.radius_km_default ?? defaultRadiusKm ?? 5;
   const [radiusKm, setRadiusKm] = useRadiusKm(fallbackRadius);
@@ -98,7 +98,7 @@ export function ScorePane({
                       aria-pressed={r.threshold_mm === selected}
                       onClick={() => {
                         setSelected(r.threshold_mm);
-                        setPeek({ date: storm.storm_date, kind: "class", mm: r.threshold_mm });
+                        setPeek({ key: pairsKey, kind: "class", mm: r.threshold_mm });
                       }}
                     >
                       &ge; {formatInches(r.threshold_in)}
@@ -125,7 +125,7 @@ export function ScorePane({
           thresholdMm={row.threshold_mm}
           thresholdIn={row.threshold_in}
           peekId={peek?.kind === "report" ? peek.id : null}
-          onPeek={(id) => setPeek(id === null ? null : { date: storm.storm_date, kind: "report", id })}
+          onPeek={(id) => setPeek(id === null ? null : { key: pairsKey, kind: "report", id })}
         />
       ) : null}
       <ThresholdDrawer

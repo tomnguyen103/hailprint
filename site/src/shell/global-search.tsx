@@ -222,7 +222,11 @@ export function GlobalSearch({ storms = EMPTY_STORMS }: { storms?: readonly Stor
                             aria-selected={selected}
                             onMouseEnter={() => setActiveIdx(idx)}
                             onClick={(event) => {
-                              if (event.metaKey || event.ctrlKey || event.shiftKey) return;
+                              // A county is not in its link, so a new tab or window would lose the pick.
+                              if (!item.countyFips && (event.metaKey || event.ctrlKey || event.shiftKey)) {
+                                inputRef.current?.focus();
+                                return;
+                              }
                               event.preventDefault();
                               selectItem(item);
                             }}

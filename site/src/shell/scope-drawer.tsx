@@ -33,7 +33,7 @@ function useDrawerViewport(open: boolean, onClose: () => void): boolean {
 
 interface Props {
   id?: string;
-  /** The landmark label; the backdrop reads "Close <label>". */
+  /** The landmark label. */
   label: string;
   /** The head text. */
   title: string;
@@ -58,7 +58,7 @@ export function ScopeDrawer({ id, label, title, open, onClose, children, navRef,
   const Tag = as;
   return (
     <>
-      {isModal ? <button type="button" class="scope-backdrop" aria-label={`Close ${label}`} onClick={onClose} /> : null}
+      {isModal ? <div class="scope-backdrop" aria-hidden="true" onClick={onClose} /> : null}
       <Tag
         id={id}
         ref={resolvedRef as never}

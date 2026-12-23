@@ -238,6 +238,26 @@ describe("ScorePane row PeekDrawer with ContingencyGrid (US-01.1, US-05.1)", () 
     expect(domText(drawers[0]!)).toContain("Report #2");
   });
 
+  it("closes the drawer when a new pairs file replaces the one that it shows", async () => {
+    const host = makeFakeElement("div");
+    const show = async (runTime: string) => {
+      await act(() =>
+        render(h(ScorePane, { storm, runTime, reports: { status: "ready", data: reports } }), host as unknown as HTMLElement),
+      );
+      await act(async () => void (await vi.advanceTimersByTimeAsync(10)));
+    };
+    await show("2024-06-01T00:00:00Z");
+    const pick = findDomNodes(host, (n) => n.tagName === "BUTTON" && hasClass(n, "class-pick"))[1]!;
+    await act(() => {
+      (pick["on_click"] as (e: { type: string }) => void)({ type: "click" });
+    });
+    expect(findDomNodes(host, (n) => hasClass(n, "peek-drawer"))).toHaveLength(1);
+
+    await show("2024-06-02T00:00:00Z");
+    expect(findDomNodes(host, (n) => hasClass(n, "class-pick")).length).toBeGreaterThan(0);
+    expect(findDomNodes(host, (n) => hasClass(n, "peek-drawer"))).toHaveLength(0);
+  });
+
   it("names one scored report in the singular", async () => {
     const host = makeFakeElement("div");
     await act(() =>

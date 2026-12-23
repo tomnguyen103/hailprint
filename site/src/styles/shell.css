@@ -855,9 +855,7 @@
   position: fixed;
   inset: 0;
   z-index: 44;
-  border: 0;
   background: var(--backdrop);
-  cursor: default;
 }
 
 .peek-drawer {

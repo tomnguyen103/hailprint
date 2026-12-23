@@ -195,9 +195,7 @@
     position: fixed;
     inset: 0;
     z-index: 25;
-    border: 0;
     background: var(--backdrop);
-    cursor: default;
   }
 }
 
