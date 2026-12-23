@@ -492,7 +492,7 @@ def nightly(
             step_failed = True
 
     # publish reads the newest SPC files again, also after a hanging source used up the limit
-    with net.time_limit(PUBLISH_NET_S):
+    with net.time_limit(max(PUBLISH_NET_S, net.time_left())):
         return _publish(run_cli, env, step_failed)
 
 
@@ -614,7 +614,7 @@ def run_scheduled(task: str, tries: int) -> int:
 
     The last try wins: its exit code returns, and its exception raises. A missing storage
     variable raises before the first try. Exit 0 and exit 3 end the run. The tries share
-    `NET_LIMIT_S` of network reads.
+    `NET_LIMIT_S` of network reads, and publish in `nightly` has at least `PUBLISH_NET_S`.
     """
     Config.from_env(os.environ)
     with net.time_limit(NET_LIMIT_S):

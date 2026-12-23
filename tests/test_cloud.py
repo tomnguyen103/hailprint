@@ -273,6 +273,10 @@ def test_nightly_keeps_network_time_for_publish(tmp_path: Path):
 
     assert left["internet"] <= 0
     assert 0 < left["publish"] <= cloud.PUBLISH_NET_S
+    with net.time_limit(150):
+        assert cloud.nightly(fake_cli, tmp_path, env={}) == 0
+    assert left["publish"] > cloud.PUBLISH_NET_S  # a normal run keeps all its time
+
     # sync, CPU, and upload need the rest of the 300 s of the function
     assert cloud.NET_LIMIT_S + cloud.PUBLISH_NET_S <= 220
 

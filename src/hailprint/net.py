@@ -62,6 +62,11 @@ def time_limit(seconds: float) -> Iterator[None]:
         _deadline = previous
 
 
+def time_left() -> float:
+    """The seconds until the limit of the block; infinity outside `time_limit`."""
+    return float("inf") if _deadline is None else _deadline - time.monotonic()
+
+
 def urlopen(url_or_req: str | urllib.request.Request, *, timeout: float) -> Any:
     """Open `url_or_req` with the module opener unless `urllib.request.urlopen` is patched."""
     if _deadline is not None:
