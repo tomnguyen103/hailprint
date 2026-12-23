@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
@@ -353,4 +354,115 @@ test("a failed report file and county file leave the storm map and Compare in us
   await page.goto("/try/compare");
   await expect(note).toContainText("County lines off.");
   await expect(page.locator(".map-overlay")).toHaveCount(0);
+});
+
+test("each report count names its area, in visible and in hidden text", async ({ page }) => {
+  const seen: string[] = [];
+  for (const path of ["/live", "/storms/2026-08-28/map", "/storms/2026-08-28/score", "/storms/2026-08-28/data", "/scorecard/table", "/try/point", "/try/compare"]) {
+    await page.goto(path);
+    await expect(page.locator("h1")).toBeVisible();
+    await page.waitForLoadState("networkidle");
+    seen.push(
+      ...(await page.evaluate(() =>
+        [...document.body.querySelectorAll("*")]
+          .flatMap((el) => [
+            [...el.childNodes].some((n) => n.nodeType === Node.TEXT_NODE) ? el.textContent : null,
+            el.getAttribute("aria-label"),
+            el.getAttribute("title"),
+          ])
+          .filter((text): text is string => text !== null && /\d reports?\b/.test(text)),
+      )),
+    );
+  }
+  // The stamp and the timeline both print a count, so an empty list means that the search broke.
+  expect(seen.length).toBeGreaterThan(1);
+  expect(seen.filter((text) => !/Harris County|within \d+ km/.test(text))).toEqual([]);
+});
+
+test.describe("Map credit and ZIP table", () => {
+  test.use({ viewport: { width: 1280, height: 800 } });
+
+  const openCredit = async (page: Page) => {
+    test.skip(!existsSync("public/basemap.pmtiles"), "the map draws a credit only with a basemap file");
+    await page.goto("/storms/2026-08-28/map");
+    const button = page.locator(".map-frame .maplibregl-ctrl-attrib-button");
+    await expect(button).toBeVisible();
+    return button;
+  };
+
+  test("the map credit button shows one icon", async ({ page }) => {
+    const button = await openCredit(page);
+    const icons = await button.evaluate((el) =>
+      [getComputedStyle(el), getComputedStyle(el, "::before")]
+        .filter((s) => s.backgroundImage !== "none" && !s.backgroundSize.startsWith("0px"))
+        .map((s) => `${s.backgroundRepeat} ${s.backgroundPosition}`),
+    );
+    expect(icons).toEqual(["no-repeat 50% 50%"]);
+  });
+
+  for (const [scheme, surface, muted, filter] of [
+    ["light", "rgb(255, 255, 255)", "rgb(71, 84, 103)", "none"],
+    ["dark", "rgb(22, 27, 38)", "rgb(148, 150, 156)", "invert(1)"],
+  ] as const) {
+    test(`the map credit uses the tokens in the ${scheme} theme`, async ({ page }) => {
+      await page.addInitScript((theme) => localStorage.setItem("theme", theme), scheme);
+      const button = await openCredit(page);
+      await expect(page.locator("html")).toHaveAttribute("data-theme", scheme);
+      const credit = page.locator(".map-frame .maplibregl-ctrl-attrib");
+      await expect(credit).toHaveCSS("background-color", surface);
+      await expect(credit).toHaveCSS("color", muted);
+      expect(await button.evaluate((el) => getComputedStyle(el, "::before").filter)).toBe(filter);
+    });
+  }
+
+  for (const width of [1024, 1280]) {
+    test(`the ZIP table fits its column at ${width} px`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 800 });
+      await page.goto("/storms/2026-08-28/parcels");
+      const scroll = page.locator(".table-scroll", { has: page.getByRole("columnheader", { name: "ZIP" }) });
+      await expect(scroll).toBeVisible();
+      await page.evaluate(() => document.fonts.ready);
+      const { scrollWidth, clientWidth } = await scroll.evaluate((el) => ({
+        scrollWidth: el.scrollWidth,
+        clientWidth: el.clientWidth,
+      }));
+      expect(scrollWidth).toBeLessThanOrEqual(clientWidth);
+    });
+  }
+});
+
+test.describe("Compare with failed reports", () => {
+  test.use({ viewport: { width: 375, height: 812 } });
+
+  const failReports = async (page: Page) => {
+    await page.route("**/reports.geojson", (route) => route.fulfill({ status: 500 }));
+    await page.goto("/try/compare");
+    await page.getByRole("button", { name: "SPC: Off" }).click();
+    return page.locator(".map-note");
+  };
+
+  test("one reports part names both dates beside the county part", async ({ page }) => {
+    await page.route("**/counties.geojson", (route) => route.fulfill({ status: 500 }));
+    const note = await failReports(page);
+    const a = await page.getByLabel("Storm date A").inputValue();
+    const b = await page.getByLabel("Storm date B").inputValue();
+    await expect(note.locator("span")).toHaveText([`${a} and ${b} reports off. Retry `, "County lines off. Retry "]);
+  });
+
+  test("with one date on both sides, one Retry loads both sides", async ({ page }) => {
+    const note = await failReports(page);
+    const a = await page.getByLabel("Storm date A").inputValue();
+    await page.getByLabel("Storm date B").selectOption(a);
+    await expect(note.locator("span")).toHaveText([`${a} reports off. Retry `]);
+
+    await page.unroute("**/reports.geojson");
+    await note.getByRole("button", { name: "Retry" }).click();
+    await expect(note).toHaveCount(0);
+    // Side A keeps the date. A new date on side B shows whether side A got its reports.
+    const options = await page.getByLabel("Storm date B").locator("option").evaluateAll((all) =>
+      all.map((o) => (o as HTMLOptionElement).value),
+    );
+    await page.getByLabel("Storm date B").selectOption(options.find((value) => value !== a)!);
+    await expect(note).toHaveCount(0);
+  });
 });

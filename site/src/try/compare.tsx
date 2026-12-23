@@ -140,6 +140,17 @@ export function Compare({ index }: { index: StormsIndex }) {
       </div>
     ) : null;
 
+  // One part for both sides: two parts with one date would share a name, and a phone has room for one.
+  const offSides = [
+    { date: dateA, reports: a.reports },
+    { date: dateB, reports: b.reports },
+  ].filter((side) => side.reports.status === "error");
+  const offName = `${[...new Set(offSides.map((side) => side.date))].join(" and ")} reports`;
+  const offReports = {
+    status: offSides.length > 0 ? "error" : "ready",
+    retry: () => offSides.forEach((side) => side.reports.retry()),
+  };
+
   return (
     <>
       {availablePresets.length > 0 ? (
@@ -238,7 +249,7 @@ export function Compare({ index }: { index: StormsIndex }) {
           {half(b, `left: ${split}%`)}
           <MapNote
             basemap
-            parts={{ [`${dateA} reports`]: a.reports, [`${dateB} reports`]: b.reports, "County lines": metro }}
+            parts={{ [offName]: offReports, "County lines": metro }}
           />
           <span class="compare-label compare-label-a mono">{dateA}</span>
           <span class="compare-label compare-label-b mono">{dateB}</span>

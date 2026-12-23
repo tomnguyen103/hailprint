@@ -160,7 +160,7 @@ function ParcelsTable({
                 </button>
               </div>
               <div class="table-scroll">
-                <table class="table">
+                <table class="table zip-table">
                   <thead>
                     <tr>
                       <th scope="col">ZIP</th>

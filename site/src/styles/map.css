@@ -495,14 +495,36 @@
   filter: var(--ctrl-icon-filter);
 }
 
-.map-frame .maplibregl-ctrl-attrib {
-  background: color-mix(in srgb, var(--surface) 80%, transparent);
+/* Three classes, because the MapLibre sheet loads later and has its own compact colours */
+.map-frame .maplibregl-ctrl.maplibregl-ctrl-attrib {
+  background: var(--surface);
   color: var(--text-muted);
   font-size: 12px;
 }
 
 .map-frame .maplibregl-ctrl-attrib a {
   color: var(--text-muted);
+}
+
+/* The button starts 2 px above the text box, so the text takes 2 px less on top to meet its icon */
+.map-frame .maplibregl-ctrl-attrib-inner {
+  padding-block: 8px 12px;
+}
+
+/* The icon moves to a pseudo element, so the theme filter leaves the focus ring as it is */
+.map-frame .maplibregl-ctrl.maplibregl-ctrl-attrib .maplibregl-ctrl-attrib-button {
+  background-color: transparent;
+  background-size: 0;
+}
+
+.map-frame .maplibregl-ctrl-attrib-button::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background-image: inherit;
+  background-position: center;
+  background-repeat: no-repeat;
+  filter: var(--ctrl-icon-filter);
 }
 
 @media (width >= 1280px) {
@@ -611,6 +633,10 @@
   .map-frame .maplibregl-ctrl-attrib-button {
     width: 44px;
     height: 44px;
+  }
+
+  .map-frame .maplibregl-ctrl-attrib-inner {
+    padding-block: 10px 14px;
   }
 }
 
