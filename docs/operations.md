@@ -8,9 +8,9 @@ This guide covers the Trigger.dev tasks, the Supabase Storage buckets, and the e
 
 - `hailprint cloud nightly` (`trigger/nightly.ts`, cron `30 13 * * *` UTC on `medium-1x`, queue `pipeline` with concurrency 1):
   1. Downloads `raw/spc/` and `derived/` from `HAILPRINT_STATE_BUCKET` and all published files from `HAILPRINT_PUBLIC_BUCKET`.
-  2. Runs `index` and `candidates --missing --top $MAX_INGEST` (default `5`). A failed `index` or `candidates` step stops the run at once: the task uploads the state files and returns that exit code, and it runs no `publish`.
+  2. Runs `index` and `candidates --missing --top $MAX_INGEST` (default `5`). A failed `index` or `candidates` step stops the run at once: the task uploads the state files and returns that exit code, and it runs no `publish`. A `candidates` exit 3 is not such a failure: a day whose SPC file failed is left out, and the run goes on.
   3. Runs `ingest` for each missing candidate day (and `parcels` when `data/raw/hcad/extracted/Parcels.gdb` exists). A failed ingest logs one line and skips to the next date.
-  4. Runs `score`, `warnings --missing`, `power --missing`, and `internet --missing`. A failed score or layer step logs `<step> failed; publish goes on`. A failed ingest, parcels, score, or layer step makes the task return 3 when `publish` exits 0.
+  4. Runs `score`, `warnings --missing`, `power --missing`, and `internet --missing`. A failed score or layer step logs `<step> failed; publish goes on`. A `candidates` exit 3, or a failed ingest, parcels, score, or layer step, makes the task return 3 when `publish` exits 0.
   5. Runs `publish` (adding `--with-internet` only when `PUBLISH_INTERNET=1`, per `docs/DECISIONS.md` row 14). Per-date files whose content changes only in `receipt.run_time` keep their existing bytes on disk, so unchanged files are not re-uploaded. A `publish` that fails some dates and builds at least one exits 3 (`PartialPublish`); the task still runs step 6 and then returns 3. Any other non-zero `publish` exit wins over a failed step, uploads the state files, and uploads no public file.
   6. Mints a fresh S3 client, uploads changed state files for every exit code (excluding `derived/odin/`) to `HAILPRINT_STATE_BUCKET`, and then, on exit 0 or 3 only, uploads changed per-date files to `HAILPRINT_PUBLIC_BUCKET` before `storms.json` and `pipeline.json` with `Cache-Control: max-age=60` and deletes stale remote public objects last.
 - `hailprint cloud odin` (`trigger/odin.ts`, cron `0 * * * *` UTC on `small-1x`, queue `odin` with concurrency 1):
@@ -31,13 +31,13 @@ This guide covers the Trigger.dev tasks, the Supabase Storage buckets, and the e
 
 ## Deploy
 
-A merge to `main` deploys the site on Vercel. It does not deploy the pipeline. The Trigger.dev tasks run the code of the last `trigger.dev deploy`, so deploy after each merge that changes `src/`, `trigger/`, `trigger.config.ts`, `pyproject.toml`, or `requirements.txt`:
+A merge to `main` deploys the site on Vercel. It does not deploy the pipeline. The Trigger.dev tasks run the code of the last `trigger.dev deploy`, so deploy after each merge that changes `src/`, `trigger/`, `trigger.config.ts`, `package.json`, `package-lock.json`, `pyproject.toml`, or `requirements.txt`:
 
 ```bash
 npx trigger.dev deploy
 ```
 
-Each run entry of `pipeline.json` and each `live/now.json` holds `commit`, the git commit that the deploy built. A `-dirty` suffix means that the deploy had uncommitted changes. Compare `commit` with `main` to find an old deploy. The live task runs every 10 minutes, so `live/now.json` shows a new deploy first.
+Each run entry of `pipeline.json` and each `live/now.json` holds `commit`, the git commit that the deploy built. A `-dirty` suffix means that one of these paths had uncommitted changes at the deploy. Compare `commit` with `main` to find an old deploy. The live task runs every 10 minutes, so `live/now.json` shows a new deploy first.
 
 Merge the site before the deploy, because an older browser guard ignores `commit` but an older pipeline rejects a `pipeline.json` that holds it. To roll back past the commit stamp:
 

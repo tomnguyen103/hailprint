@@ -3,6 +3,7 @@
 from datetime import date, datetime, timedelta
 
 import pandas as pd
+from botocore.exceptions import BotoCoreError, ClientError
 
 from hailprint.mesh import BUCKET, PRODUCT, list_objects, s3_client
 from hailprint.paths import DERIVED_DIR
@@ -23,10 +24,11 @@ def _parse_folder_date(folder: object) -> date | None:
 
 def build_index(client=None) -> pd.DataFrame:
     """Group the listing by folder date; storm_date is the folder date minus one day."""
-    objects = pd.DataFrame(
-        [(key, size) for key, _, size in list_objects(client or s3_client(), BUCKET, PREFIX)],
-        columns=["key", "size"],
-    )
+    try:
+        listing = list(list_objects(client or s3_client(), BUCKET, PREFIX))
+    except (BotoCoreError, ClientError, OSError) as exc:
+        raise RuntimeError(f"MESH list failed for {PREFIX}: {exc}") from exc
+    objects = pd.DataFrame([(key, size) for key, _, size in listing], columns=["key", "size"])
     if objects.empty:
         raise RuntimeError(f"no objects under s3://{BUCKET}/{PREFIX}")
     objects["folder"] = objects["key"].str.split("/").str[2]

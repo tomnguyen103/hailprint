@@ -980,18 +980,15 @@ def test_an_index_without_the_impact_keys_is_refused_as_the_browser_guard_refuse
         publish.read_published(index, "storms")
 
 
-def test_merge_entries_fills_the_impact_keys_of_a_new_entry_and_keeps_a_set_key(tmp_path):
+def test_merge_entries_keeps_the_impact_path_of_a_file_that_exists(tmp_path):
     kept = _published_day(tmp_path, "2024-05-28", zips=False)
     kept["files"]["warnings"] = "storms/2024-05-28/warnings.geojson"
     (tmp_path / "storms" / "2024-05-28" / "warnings.geojson").write_text("{}", encoding="utf-8")
-    fresh = _published_day(tmp_path, "2023-06-23", zips=False)
-    fresh["files"] = {k: v for k, v in fresh["files"].items() if k not in IMPACT_KEYS}
 
-    merged = {e["storm_date"]: e for e in publish.merge_entries([kept], [fresh], tmp_path)}
+    [merged] = publish.merge_entries([kept], [], tmp_path)
 
-    assert merged["2024-05-28"]["files"]["warnings"] == "storms/2024-05-28/warnings.geojson"
-    assert merged["2024-05-28"]["files"]["power"] is None
-    assert [merged["2023-06-23"]["files"][k] for k in IMPACT_KEYS] == [None, None, None]
+    assert merged["files"]["warnings"] == "storms/2024-05-28/warnings.geojson"
+    assert merged["files"]["power"] is None
 
 
 def test_merge_entries_clears_the_warnings_path_of_an_entry_whose_warnings_file_is_gone(tmp_path):

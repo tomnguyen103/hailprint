@@ -28,11 +28,11 @@ def test_convective_day_shifts_cst_to_the_spc_day(day, clock, want):
 
 
 def _harris_days(path):
-    return candidates._harris_days_from_df(candidates._read_wcm(path, candidates.USECOLS))
+    return candidates._harris_days_from_df(candidates._read_wcm(path))
 
 
 def _wcm_last_day(path):
-    return candidates._wcm_last_day_from_df(candidates._read_wcm(path, ["date", "time"]))
+    return candidates._wcm_last_day_from_df(candidates._read_wcm(path))
 
 
 def _wcm_csv(tmp_path, tz=None, drop_tz=False):

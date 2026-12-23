@@ -98,29 +98,21 @@ def _filter_wcm_chunk(chunk: pd.DataFrame) -> pd.DataFrame:
     """Keep Harris County rows and the latest dated row in a WCM chunk."""
     if chunk.empty:
         return chunk
-    if "st" in chunk.columns and {"f1", "f2", "f3", "f4"}.issubset(chunk.columns):
-        harris = (chunk[["f1", "f2", "f3", "f4"]] == HARRIS_FIPS).any(axis=1)
-        keep = (chunk["st"] == "TX") & harris
-        if {"date", "time"}.issubset(chunk.columns):
-            latest = _latest_row_index(chunk)
-            if latest is not None:
-                keep.loc[latest] = True
-        return chunk.loc[keep]
-    if {"date", "time"}.issubset(chunk.columns):
-        latest = _latest_row_index(chunk)
-        if latest is not None:
-            return chunk.loc[[latest]]
-        return chunk.iloc[0:0]
-    return chunk
+    harris = (chunk[["f1", "f2", "f3", "f4"]] == HARRIS_FIPS).any(axis=1)
+    keep = (chunk["st"] == "TX") & harris
+    latest = _latest_row_index(chunk)
+    if latest is not None:
+        keep.loc[latest] = True
+    return chunk.loc[keep]
 
 
-def _read_wcm(path: Path, usecols: list[str] = USECOLS) -> pd.DataFrame:
+def _read_wcm(path: Path) -> pd.DataFrame:
     _check_wcm_zip(path)
     chunks = [
-        _filter_wcm_chunk(c) for c in pd.read_csv(path, usecols=usecols, chunksize=WCM_CHUNK_ROWS)
+        _filter_wcm_chunk(c) for c in pd.read_csv(path, usecols=USECOLS, chunksize=WCM_CHUNK_ROWS)
     ]
     if not chunks:
-        return pd.DataFrame(columns=usecols)
+        return pd.DataFrame(columns=USECOLS)
     return pd.concat(chunks, ignore_index=True)
 
 
@@ -199,7 +191,7 @@ def daily_csv(storm_date: date, cache_dir: Path, today: date) -> str | None:
     except urllib.error.HTTPError as exc:
         if exc.code != 404:
             raise BadDay(f"SPC daily CSV for {storm_date} failed: {exc}") from exc
-        print(f"SPC daily CSV for {storm_date} not found (HTTP 404), skipped", file=sys.stderr)
+        print(f"SPC daily CSV for {storm_date} not found (HTTP 404)", file=sys.stderr)
         return None
     except (OSError, http.client.HTTPException, ValueError, RuntimeError) as exc:
         raise BadDay(f"SPC daily CSV for {storm_date} failed: {exc}") from exc
@@ -254,7 +246,7 @@ def all_days(
     # shortcut: the daily fill counts preliminary reports, upgrade when SPC publishes the 2026
     # WCM file; the WCM end is the day of the last row of any county, and d >= wcm_end is
     # merged with the daily CSV so a partial end day takes the larger report count
-    raw_wcm = _read_wcm(wcm_path, USECOLS)
+    raw_wcm = _read_wcm(wcm_path)
     wcm = _harris_days_from_df(raw_wcm)
     resolved_cache_dir = DAILY_DIR if cache_dir is None else cache_dir
     today = _utc_today() if today is None else today

@@ -52,7 +52,6 @@ RECEIPT_FILES = (
     ("internet", "internet"),
     ("warnings", "warnings"),
 )
-# The entry file keys an older index lacks; merge_entries fills each with null.
 IMPACT_KEYS: tuple[LayerKind, ...] = ("power", "internet", "warnings")
 
 
@@ -481,8 +480,7 @@ def merge_entries(
 
     An entry stays only while its swath, reports, and pairs files exist under `data_dir`. An
     entry whose ZIP count file is gone loses `zip_counts` and `parcel_total`. An entry whose
-    impact file is gone loses that path, so `index_receipts` never reads a missing file. An entry
-    that lacks an impact key gains it as null.
+    impact file is gone loses that path, so `index_receipts` never reads a missing file.
     A path in `absent` counts as gone. The caller removes that file after it writes the index.
     """
     # shortcut: an entry stays until its directory vanishes, upgrade when a prune command is needed
@@ -493,7 +491,6 @@ def merge_entries(
         return data_dir / path not in absent and (data_dir / path).exists()
 
     kept = [e for e in merged.values() if all(present(e["files"][k]) for k in required)]
-    filled = [e | {"files": dict.fromkeys(IMPACT_KEYS) | e["files"]} for e in kept]
 
     def settled(e: Doc) -> Doc:
         if e["files"]["zip_counts"] and not present(e["files"]["zip_counts"]):
@@ -501,7 +498,7 @@ def merge_entries(
         gone = {k: None for k in IMPACT_KEYS if e["files"][k] and not present(e["files"][k])}
         return e | {"files": e["files"] | gone}
 
-    return [settled(e) for e in filled]
+    return [settled(e) for e in kept]
 
 
 def read_published(path: Path, kind: str) -> Doc:
