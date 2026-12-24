@@ -23,7 +23,6 @@ from hailprint import (
     county,
     files,
     internet,
-    live,
     mesh,
     odin,
     parcels,
@@ -179,7 +178,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     cloud_cmd.add_argument(
         "task",
-        choices=("nightly", "odin", "backfill", "live", "parcels"),
+        choices=("nightly", "odin", "backfill", "parcels"),
         help="cloud task to run; parcels uploads the local parcel files of the storm dates",
     )
     cloud_cmd.add_argument(
@@ -187,9 +186,6 @@ def build_parser() -> argparse.ArgumentParser:
         nargs="*",
         type=_storm_date,
         help="SPC convective day, YYYY-MM-DD; for the parcels task only",
-    )
-    commands.add_parser(
-        "live", help="write the live files: the rolling 24 h radar-estimated hail size and sources"
     )
     return parser
 
@@ -226,8 +222,6 @@ def main(argv: list[str] | None = None) -> int:
             publish_days(args.storm_dates, args.with_internet)
         elif args.command == "cloud":
             return cloud.run_cloud(args.task, args.storm_dates)
-        elif args.command == "live":
-            live_now()
     except (publish_run.PartialPublish, candidates.SkippedDays) as exc:
         print(exc, file=sys.stderr)
         return publish_run.PARTIAL_EXIT
@@ -579,27 +573,6 @@ def publish_days(storm_dates: list[date], with_internet: bool = False) -> list[P
         selected = _swath_files(storm_dates)
         dirs = publish_run.Dirs(PARCELS_DIR, WARNINGS_DIR, POWER_DIR, INTERNET_DIR, SITE_DATA_DIR)
         return publish_run.run(selected, dirs, with_internet=with_internet, now=_utc_now())
-
-
-def live_now() -> list[Path]:
-    """Write the live files under site/data/live/, now.json last.
-
-    A missing or broken MESH file writes nothing and exits 1, so the old live files stay.
-    """
-    with files.lock(paths.DERIVED_DIR / "live.lock"):
-        result = live.build(_utc_now(), mesh.s3_client(), live.Fetchers())
-        written = live.write(result, SITE_DATA_DIR / live.DIR)
-    now = result.docs[live.NOW_FILE]
-    max_mm = now["mesh"]["max_mesh_mm"]
-    print(
-        f"live window {now['window']['start']} to {now['window']['end']}: "
-        f"max {'none' if max_mm is None else f'{max_mm} mm'}, "
-        f"{now['mesh']['class_count']} size classes"
-    )
-    for source in now["sources"]:
-        state = "ok" if source["ok"] else f"failed: {source['message']}"
-        print(f"  {source['source']} {source['product']}: {state}")
-    return written
 
 
 if __name__ == "__main__":

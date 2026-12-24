@@ -25,6 +25,9 @@ export async function handleE2eRoute(route: Route): Promise<void> {
   if (url.hostname !== "localhost" && url.hostname !== "127.0.0.1") {
     return route.abort();
   }
+  if (url.pathname === "/api/live") {
+    return route.fulfill({ body: await readFile(join(FIXTURES, "api", "live.json")), contentType: "application/json" });
+  }
   if (!url.pathname.startsWith("/data/")) {
     return route.continue();
   }

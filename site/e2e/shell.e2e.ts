@@ -20,6 +20,21 @@ test.beforeEach(async ({ page }) => {
   await installFixtureRoute(page);
 });
 
+test("/live makes one request to /api/live, none to live/now.json, and shows the freshness dot (US-02.1)", async ({ page }) => {
+  const paths: string[] = [];
+  page.on("request", (request) => paths.push(new URL(request.url()).pathname));
+  // a new answer gets no early refresh, so a slow machine counts the same requests
+  const answer = JSON.parse(await readFile(join(FIXTURES, "api", "live.json"), "utf8"));
+  await page.clock.setFixedTime(answer.now.run_time);
+
+  await page.goto("/live");
+  await expect(page.locator(".live-freshness .dot")).toBeVisible();
+  await page.waitForLoadState("networkidle");
+
+  expect(paths.filter((path) => path === "/api/live")).toHaveLength(1);
+  expect(paths.filter((path) => path.includes("live/now.json"))).toEqual([]);
+});
+
 test.describe("Mobile shell and responsive layout (375x812)", () => {
   test.use({ viewport: { width: 375, height: 812 } });
 

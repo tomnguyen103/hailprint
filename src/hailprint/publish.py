@@ -2,6 +2,7 @@
 
 import json
 import math
+import os
 from collections.abc import Iterable, Mapping
 from datetime import UTC, date, datetime
 from functools import cache
@@ -568,15 +569,9 @@ def merge_runs(old: list[Doc], new: Doc) -> list[Doc]:
     return sorted([new, *kept], key=lambda run: run["run_time"], reverse=True)[:MAX_RUNS]
 
 
-COMMIT_FILE = Path(__file__).with_name("COMMIT")
-
-
 def code_commit() -> str | None:
-    """The commit of a deployed build, from the file that trigger.config.ts writes; else None."""
-    try:
-        return COMMIT_FILE.read_text(encoding="ascii").strip() or None
-    except FileNotFoundError:
-        return None
+    """The commit of a Vercel build; else None."""
+    return os.environ.get("VERCEL_GIT_COMMIT_SHA", "")[:12] or None
 
 
 def run_entry(

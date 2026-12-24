@@ -38,7 +38,7 @@
 - Ban eyebrows, numbered step pills (`01`/`02`), glow halos, `4px` left accent stripes on cards, resting shadows on cards/docked inspector panes, nested bordered boxes, and muted `<p>` subtitles right beneath headings.
 - Ban `<40px` interactive targets on desktop (`<44px` on `<768px`) including checkboxes, radios, chips, and icon buttons.
 - Ban buttons exceeding `3` words and headings exceeding `5` words.
-- Ban unapproved external hosts in `vercel.json` CSP or browser direct calls replacing `site/data/live/`.
+- Ban unapproved external hosts in `vercel.json` CSP or browser direct calls replacing `/api/live`.
 
 ## Recommendations
 

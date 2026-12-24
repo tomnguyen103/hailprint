@@ -128,6 +128,30 @@ it("reports a body-read abort from FETCH_TIMEOUT_MS as a network error instead o
 
 
 
+it("waits for the given timeout instead of the default one (US-02.5)", async () => {
+  vi.useFakeTimers();
+  try {
+    let aborted = false;
+    setFetch(
+      (_input, init) =>
+        new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener("abort", () => {
+            aborted = true;
+            reject(new DOMException("The operation was aborted.", "AbortError"));
+          });
+        }),
+    );
+    const pending = fetchUrlJson("/api/live", "api/live", (v) => v, 60_000);
+    const assertion = expect(pending).rejects.toThrow(/api\/live: network error/);
+    await vi.advanceTimersByTimeAsync(59_999);
+    expect(aborted).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    await assertion;
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 it("rejects a response whose Content-Length header exceeds MAX_JSON_BYTES", async () => {
   setFetch(
     async () =>

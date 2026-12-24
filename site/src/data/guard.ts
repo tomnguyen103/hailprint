@@ -514,8 +514,6 @@ export function guardOutline(value: unknown): FeatureCollection<MultiPolygon> {
   return value as FeatureCollection<MultiPolygon>;
 }
 
-/** The three layer names `now.json` may name; the site builds a fetch path from them, so each is exact. */
-const LIVE_FILES = { swath: "swath.geojson", reports: "reports.geojson", warnings: "warnings.geojson" } as const;
 const FIPS = /^\d{5}$/;
 const MESSAGE_MAX = 200;
 
@@ -535,9 +533,9 @@ function nonNegativeOrNull(file: string, value: unknown, path: string): void {
   if (n < 0) throw new DataError(file, `${path} is below 0`);
 }
 
-/** `live/now.json`: every key the Live page reads, with the counts whole and never negative. */
+/** The `now` part of `/api/live`: every key the Live page reads, with the counts whole and never negative. */
 export function guardLive(value: unknown): LiveFile {
-  const file = "now.json";
+  const file = "now";
   const root = rec(file, value, "now");
   if (root["kind"] !== "live") throw new DataError(file, "kind is not live");
   runTime(file, root["run_time"], "run_time");
@@ -597,10 +595,6 @@ export function guardLive(value: unknown): LiveFile {
       if (msg.length > MESSAGE_MAX) throw new DataError(file, `${at}.message exceeds 200 characters`);
     }
   });
-  const files = rec(file, root["files"], "files");
-  for (const [key, name] of Object.entries(LIVE_FILES)) {
-    if (files[key] !== name) throw new DataError(file, `files.${key} is not ${name}`);
-  }
   nonEmptyStr(file, root["confidence"], "confidence");
   return value as LiveFile;
 }

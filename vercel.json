@@ -5,6 +5,26 @@
   "installCommand": "cd site && npm ci",
   "buildCommand": "cd site && npm run build",
   "outputDirectory": "site/dist",
+  "functions": {
+    "api/live.py": {
+      "maxDuration": 60,
+      "excludeFiles": "site/**"
+    },
+    "api/nightly.py": {
+      "maxDuration": 300,
+      "excludeFiles": "site/**",
+      "experimentalTriggers": [{ "type": "schedule/v1beta" }]
+    },
+    "api/odin.py": {
+      "maxDuration": 300,
+      "excludeFiles": "site/**",
+      "experimentalTriggers": [{ "type": "schedule/v1beta" }]
+    }
+  },
+  "schedules": {
+    "nightly": { "schedule": "0 15 * * *", "function": "api/nightly" },
+    "odin": { "schedule": "0 * * * *", "function": "api/odin" }
+  },
   "headers": [
     {
       "source": "/(.*)",

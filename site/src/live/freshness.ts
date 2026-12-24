@@ -17,7 +17,7 @@ export function formatAge(minutes: number): string {
   return `${Math.floor(minutes / 1440)} d ago`;
 }
 
-/** Age state of `now.json`: fresh under 20 min, aging from 20 to 59 min, stale at 60 min and up. */
+/** Age state of `now.run_time`: fresh under 20 min, aging from 20 to 59 min, stale at 60 min and up. */
 export function freshness(runTime: string, now: Date): Freshness {
   const age = ageMinutes(runTime, now);
   if (age === null || age >= STALE_MIN) return "stale";

@@ -231,7 +231,7 @@ export interface PipelineFile {
   sources: SourceRow[];
 }
 
-/** One row of `now.json` sources: the fetch of one source in the live run. */
+/** One row of `now.sources`: the fetch of one source in the live run. */
 export interface LiveSource {
   source: string;
   product: string;
@@ -241,7 +241,7 @@ export interface LiveSource {
   message: string | null;
 }
 
-/** One metro county in `now.json` power: the ODIN customers out now and the capped share out. */
+/** One metro county in `now.power`: the ODIN customers out now and the capped share out. */
 export interface LiveCounty {
   fips: string;
   name: string;
@@ -249,7 +249,7 @@ export interface LiveCounty {
   share_out: number;
 }
 
-/** `live/now.json`: the live window, the MESH summary, the layer counts, the power now, and the sources (live.schema.json). */
+/** The `now` part of `/api/live`: the live window, the MESH summary, the layer counts, the power now, and the sources (live.schema.json). */
 export interface LiveFile {
   kind: "live";
   run_time: string;
@@ -261,6 +261,5 @@ export interface LiveFile {
   warnings: { count: number; active: number };
   power: { customers_out: number; counties: LiveCounty[] } | null;
   sources: LiveSource[];
-  files: { swath: "swath.geojson"; reports: "reports.geojson"; warnings: "warnings.geojson" };
   confidence: string;
 }

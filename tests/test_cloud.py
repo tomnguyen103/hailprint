@@ -2,9 +2,8 @@ import hashlib
 import json
 import os
 import re
-import shutil
-import subprocess
 import threading
+import time
 from datetime import UTC, date, datetime
 from io import BytesIO
 from pathlib import Path
@@ -12,7 +11,7 @@ from pathlib import Path
 import pytest
 
 from hailprint import __main__ as cli
-from hailprint import cloud, paths, publish_run
+from hailprint import cloud, net, paths, publish_run
 
 
 class FakeS3:
@@ -260,6 +259,28 @@ def test_nightly_runs_pipeline_in_order_and_skips_parcels_without_gdb(tmp_path: 
     ]
 
 
+def test_nightly_keeps_network_time_for_publish(tmp_path: Path):
+    """publish reads the SPC file of each new storm date again."""
+    left: dict[str, float] = {}
+    steps = _candidate_cli(tmp_path, failing=set())
+
+    def fake_cli(argv: list[str]) -> int:
+        left[argv[0]] = net._deadline - time.monotonic()
+        return steps(argv)
+
+    with net.time_limit(0):
+        assert cloud.nightly(fake_cli, tmp_path, env={}) == 0
+
+    assert left["internet"] <= 0
+    assert 0 < left["publish"] <= cloud.PUBLISH_NET_S
+    with net.time_limit(150):
+        assert cloud.nightly(fake_cli, tmp_path, env={}) == 0
+    assert left["publish"] > cloud.PUBLISH_NET_S  # a normal run keeps all its time
+
+    # sync, CPU, and upload need the rest of the 300 s of the function
+    assert cloud.NET_LIMIT_S + cloud.PUBLISH_NET_S <= 220
+
+
 def test_nightly_runs_parcels_when_gdb_present_and_passes_with_internet(tmp_path: Path):
     (tmp_path / "data" / "raw" / "hcad" / "extracted" / "Parcels.gdb").mkdir(parents=True)
     calls: list[list[str]] = []
@@ -443,48 +464,7 @@ def test_cli_cloud_subcommand_routes_to_run_cloud(monkeypatch):
     assert recorded == ["nightly", "odin", "backfill"]
 
 
-def test_requirements_txt_matches_uv_export():
-    req_path = paths.ROOT / "requirements.txt"
-    assert req_path.is_file()
-    proc = subprocess.run(
-        ["uv", "export", "--no-dev", "--no-hashes"],
-        cwd=paths.ROOT,
-        check=True,
-        capture_output=True,
-        text=True,
-    )
-    assert req_path.read_text(encoding="utf-8") == proc.stdout
-
-
-def test_trigger_project_files_and_schedules_exist():
-    cfg = (paths.ROOT / "trigger.config.ts").read_text(encoding="utf-8")
-    assert 'requirementsFile: "./requirements.txt"' in cfg
-    assert 'dirs: ["./trigger"]' in cfg
-    assert "maxDuration: 3600" in cfg
-
-    nightly_ts = (paths.ROOT / "trigger" / "nightly.ts").read_text(encoding="utf-8")
-    assert 'id: "nightly"' in nightly_ts
-    assert "30 13 * * *" in nightly_ts
-    assert "medium-1x" in nightly_ts
-    assert "concurrencyLimit: 1" in nightly_ts
-    assert '"cloud", "nightly"' in nightly_ts
-
-    odin_ts = (paths.ROOT / "trigger" / "odin.ts").read_text(encoding="utf-8")
-    assert 'id: "odin"' in odin_ts
-    assert "0 * * * *" in odin_ts
-    assert "small-1x" in odin_ts
-    assert "concurrencyLimit: 1" in odin_ts
-    assert '"cloud", "odin"' in odin_ts
-
-    backfill_ts = (paths.ROOT / "trigger" / "backfill.ts").read_text(encoding="utf-8")
-    assert 'id: "backfill"' in backfill_ts
-    assert "medium-1x" in backfill_ts
-    assert "concurrencyLimit: 1" in backfill_ts
-    assert '"cloud", "backfill"' in backfill_ts
-
-    hello_ts = (paths.ROOT / "trigger" / "hello.ts").read_text(encoding="utf-8")
-    assert 'id: "hello"' in hello_ts
-
+def test_the_local_cron_scripts_are_gone():
     for removed in (
         paths.ROOT / "scripts" / "nightly.sh",
         paths.ROOT / "scripts" / "deploy.sh",
@@ -809,18 +789,6 @@ def test_nightly_calls_candidates_missing_days_directly_when_candidate_csv_exist
     assert ["ingest", "2025-05-01"] in calls
 
 
-def test_trigger_tasks_share_pipeline_queue_and_pin_uv():
-    cfg = (paths.ROOT / "trigger.config.ts").read_text(encoding="utf-8")
-    assert "ghcr.io/astral-sh/uv:0.7.2" in cfg
-    assert "ghcr.io/astral-sh/uv:latest" not in cfg
-    assert "cp -a /opt/python/cpython-*/* /usr/local/" in cfg
-
-    nightly_ts = (paths.ROOT / "trigger" / "nightly.ts").read_text(encoding="utf-8")
-    backfill_ts = (paths.ROOT / "trigger" / "backfill.ts").read_text(encoding="utf-8")
-    assert 'name: "pipeline"' in nightly_ts
-    assert 'name: "pipeline"' in backfill_ts
-
-
 def test_sync_up_public_skips_disallowed_keys(tmp_path: Path):
     s3 = FakeS3()
     site_dir = tmp_path / "site" / "data"
@@ -899,14 +867,6 @@ def test_nightly_and_backfill_continue_when_score_or_eaglei_fails(tmp_path: Path
 LIVE_NAMES = ("now.json", "swath.geojson", "reports.geojson", "warnings.geojson")
 
 
-def test_public_key_re_live_names(tmp_path: Path):
-    for name in LIVE_NAMES:
-        cloud._validate_key(f"live/{name}", tmp_path, public=True)
-    for bad in ("live/notes.json", "live/x/now.json", "live/now.json.tmp", "live/", "now.json"):
-        with pytest.raises(ValueError, match="unsafe S3 key"):
-            cloud._validate_key(bad, tmp_path, public=True)
-
-
 def _write_live(site_dir: Path, tag: bytes) -> None:
     live_dir = site_dir / "live"
     live_dir.mkdir(parents=True, exist_ok=True)
@@ -914,67 +874,9 @@ def _write_live(site_dir: Path, tag: bytes) -> None:
         (live_dir / name).write_bytes(tag + name.encode())
 
 
-def test_live_syncs_only_live_prefix(tmp_path: Path):
-    s3 = FakeS3(
-        {
-            ("hailprint-state", "raw/spc/1955-2025_hail.csv.zip"): b"wcm",
-            ("hailprint-public", "storms.json"): b'{"storms":[]}',
-            ("hailprint-public", "live/swath.geojson"): b"same:swath.geojson",
-        }
-    )
-    site_dir = tmp_path / "site" / "data"
-    calls: list[list[str]] = []
-
-    def fake_cli(argv: list[str]) -> int:
-        calls.append(list(argv))
-        assert (site_dir / "live" / "swath.geojson").read_bytes() == b"same:swath.geojson"
-        _write_live(site_dir, b"new:")
-        (site_dir / "live" / "swath.geojson").write_bytes(b"same:swath.geojson")
-        (site_dir / "live" / "extra.json").write_bytes(b"junk")
-        return 0
-
-    rc = cloud.run_cloud("live", client=s3, root=tmp_path, env=VALID_ENV, run_cli=fake_cli)
-
-    assert rc == 0
-    assert calls == [["live"]]
-    assert not (site_dir / "storms.json").exists()
-    assert not (tmp_path / "data").exists()
-    # the unchanged swath file stays; now.json uploads last
-    assert [key for _, key, _ in s3.puts] == [
-        "live/reports.geojson",
-        "live/warnings.geojson",
-        "live/now.json",
-    ]
-    assert all(b == "hailprint-public" for b, _, _ in s3.puts)
-    assert all(extra["CacheControl"] == "max-age=60" for _, _, extra in s3.puts)
-    assert s3.deletes == []
-
-
-def test_live_first_run_uploads_all_four(tmp_path: Path):
-    s3 = FakeS3()
-
-    def fake_cli(argv: list[str]) -> int:
-        _write_live(tmp_path / "site" / "data", b"new:")
-        return 0
-
-    assert cloud.run_cloud("live", client=s3, root=tmp_path, env=VALID_ENV, run_cli=fake_cli) == 0
-    keys = [key for _, key, _ in s3.puts]
-    assert sorted(keys) == sorted(f"live/{name}" for name in LIVE_NAMES)
-    assert keys[-1] == "live/now.json"
-
-
-def test_live_failure_uploads_nothing(tmp_path: Path):
-    s3 = FakeS3({("hailprint-public", "live/now.json"): b"old"})
-
-    def fail_cli(argv: list[str]) -> int:
-        _write_live(tmp_path / "site" / "data", b"partial:")
-        return 1
-
-    rc = cloud.run_cloud("live", client=s3, root=tmp_path, env=VALID_ENV, run_cli=fail_cli)
-
-    assert rc == 1
-    assert s3.puts == []
-    assert s3.objects[("hailprint-public", "live/now.json")] == b"old"
+def test_the_live_task_is_gone(tmp_path: Path):
+    with pytest.raises(ValueError, match="unknown cloud task"):
+        cloud.run_cloud("live", client=FakeS3(), root=tmp_path, env=VALID_ENV)
 
 
 @pytest.mark.parametrize("task", ["nightly", "backfill"])
@@ -996,8 +898,9 @@ def test_nightly_excludes_live_prefix(tmp_path: Path, task: str):
                 "storm_date,report_count,max_size_in,has_12z,report_source\n", encoding="utf-8"
             )
         if argv[0] == "publish":
+            assert not (site_dir / "live").exists()  # no live object was downloaded
             (site_dir / "storms.json").write_bytes(b'{"storms":["2024-05-28"]}')
-            # a local live file (a manual run) never uploads from nightly or backfill
+            # a local live file never uploads from nightly or backfill
             _write_live(site_dir, b"local:")
         return 0
 
@@ -1008,24 +911,6 @@ def test_nightly_excludes_live_prefix(tmp_path: Path, task: str):
     assert s3.deletes == []
     assert s3.objects[("hailprint-public", "live/now.json")] == b"live-owned"
     assert s3.objects[("hailprint-public", "live/swath.geojson")] == b"live-owned"
-
-
-def test_trigger_live_task_runs_every_10_minutes_on_its_own_queue():
-    live_ts = (paths.ROOT / "trigger" / "live.ts").read_text(encoding="utf-8")
-    assert 'id: "live"' in live_ts
-    assert 'cron: "*/10 * * * *"' in live_ts
-    assert 'machine: "small-2x"' in live_ts
-    assert 'name: "live"' in live_ts
-    assert "concurrencyLimit: 1" in live_ts
-    assert '"cloud", "live"' in live_ts
-
-
-def test_cli_cloud_live_routes_to_run_cloud(monkeypatch):
-    recorded: list[str] = []
-    monkeypatch.setattr(cloud, "run_cloud", lambda task, dates: recorded.append(task) or 0)
-
-    assert cli.main(["cloud", "live"]) == 0
-    assert recorded == ["live"]
 
 
 def test_config_repr_hides_credentials_and_sync_down_rejects_out_of_prefix_keys(tmp_path: Path):
@@ -1119,48 +1004,7 @@ def test_sync_down_skips_prior_state_digest_and_fetches_remaining_in_parallel(
     assert len(state.digests) == 3
 
 
-def _node_strips_types() -> bool:
-    node = shutil.which("node")
-    if node is None:
-        return False
-    try:
-        out = subprocess.run([node, "--version"], capture_output=True, text=True, timeout=10)
-        major, minor = (int(n) for n in out.stdout.strip().lstrip("v").split(".")[:2])
-    except (ValueError, OSError, subprocess.TimeoutExpired):
-        return False
-    # type stripping is on by default from Node 22.18 and from Node 23.6
-    return (22, 18) <= (major, minor) < (23, 0) or (major, minor) >= (23, 6)
-
-
-@pytest.mark.skipif(not _node_strips_types(), reason="node with type stripping is absent")
-def test_is_partial_exit_reads_only_the_first_message_line():
-    done = subprocess.run(
-        [str(shutil.which("node")), "--test", "tests/trigger_common.test.mjs"],
-        cwd=paths.ROOT,
-        capture_output=True,
-        text=True,
-        timeout=60,
-    )
-    assert done.returncode == 0, done.stdout + done.stderr
-
-
-def test_trigger_tasks_report_partial_exit_3_and_hello_checks_env():
-    nightly_ts = (paths.ROOT / "trigger" / "nightly.ts").read_text(encoding="utf-8")
-    backfill_ts = (paths.ROOT / "trigger" / "backfill.ts").read_text(encoding="utf-8")
-    hello_ts = (paths.ROOT / "trigger" / "hello.ts").read_text(encoding="utf-8")
-
-    common_ts = (paths.ROOT / "trigger" / "common.ts").read_text(encoding="utf-8")
-    assert f"export const PARTIAL_EXIT = {publish_run.PARTIAL_EXIT};" in common_ts
-    for source in (nightly_ts, backfill_ts):
-        assert "partial: false" in source
-        assert "partial: true" in source
-        assert "console.warn" in source
-    assert "REQUIRED_ENV" in hello_ts
-    assert "envReady" in hello_ts
-    assert "versions" in hello_ts
-
-
-def test_sync_up_uploads_rank0_in_parallel_before_rank2_and_aborts_before_index_on_rank0_error(
+def test_sync_up_uploads_rank0_in_parallel_before_rank1_and_aborts_before_index_on_rank0_error(
     tmp_path: Path,
 ):
     site_dir = tmp_path / "site" / "data"
@@ -1497,9 +1341,7 @@ def test_sync_down_denies_traversal_and_foreign_prefix_keys_before_writes(
     "bad_key",
     ["derived/./odin/a.parquet", "derived//odin/a.parquet", "derived/."],
 )
-def test_sync_down_rejects_dot_and_empty_segments_before_exclude_and_writes(
-    tmp_path: Path, bad_key: str
-):
+def test_sync_down_rejects_dot_and_empty_segments_before_writes(tmp_path: Path, bad_key: str):
     class ListingS3(FakeS3):
         def list_objects_v2(
             self,
@@ -1526,7 +1368,6 @@ def test_sync_down_rejects_dot_and_empty_segments_before_exclude_and_writes(
             ("derived/",),
             data_dir,
             public=False,
-            exclude_prefixes=("derived/odin/",),
         )
 
     assert not data_dir.exists() or list(data_dir.rglob("*")) == []
@@ -1772,14 +1613,38 @@ def test_run_cloud_prints_the_seconds_of_each_step(tmp_path: Path, capsys):
         assert re.search(rf"^step {step}: \d+\.\d s", err, re.MULTILINE), step
 
 
-def test_trigger_config_copies_no_local_variable_and_stamps_the_commit():
-    """US-09.2, US-02.1"""
-    cfg = (paths.ROOT / "trigger.config.ts").read_text(encoding="utf-8")
-    assert "syncEnvVars" not in cfg
-    assert "process.env" not in cfg
-    assert '"COMMIT"' in cfg
-    for name in ("nightly", "backfill", "live", "odin", "hello"):
-        task = (paths.ROOT / "trigger" / f"{name}.ts").read_text(encoding="utf-8")
-        assert "maxDuration:" in task
-        assert "retry:" in task
-        assert "@trigger.dev/sdk/v3" not in task
+def test_a_scheduled_run_runs_the_task_inside_the_network_limit(monkeypatch):
+    left: list[float] = []
+
+    def run_cloud(task, *, root, env):
+        left.append(net._deadline - time.monotonic())
+        return 0
+
+    for name, value in VALID_ENV.items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.setattr(cloud, "run_cloud", run_cloud)
+
+    assert cloud.run_scheduled("odin", 1) == 0
+
+    assert 0 < left[0] <= cloud.NET_LIMIT_S
+    assert net._deadline is None
+
+
+def test_the_upload_token_is_minted_after_the_network_limit(monkeypatch):
+    """A scheduled run builds its upload client again, past the limit on a slow day."""
+
+    class Response(BytesIO):
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+    monkeypatch.setattr(
+        net.urllib.request,
+        "urlopen",
+        lambda request, timeout=None: Response(b'{"access_token":"t"}'),
+    )
+
+    with net.time_limit(0):
+        assert cloud._fetch_session_token("abc", "anon", "a@example.test", "pw") == "t"

@@ -5,10 +5,13 @@ from __future__ import annotations
 import contextlib
 import hashlib
 import json
+import math
 import os
 import re
 import sys
+import tempfile
 import time
+import traceback
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
@@ -32,18 +35,18 @@ ENV_VARS: tuple[str, ...] = (
 STATE_PREFIXES: tuple[str, ...] = ("raw/spc/", "derived/")
 PUBLIC_PREFIXES: tuple[str, ...] = ("",)
 ODIN_PREFIX = "derived/odin/"
-# The live task owns this public prefix; nightly and backfill never read, write, or delete it.
-LIVE_PREFIX = "live/"
-LIVE_INDEX = f"{LIVE_PREFIX}now.json"
 BACKFILL_EAGLEI_YEARS: tuple[int, ...] = (2020, 2021, 2022, 2023, 2024, 2025)
 MAX_BYTES = 64 * 1024 * 1024
+RETRY_WAIT_S = 20
+# The function stops at 300 s: the steps, then publish, then CPU time and upload.
+NET_LIMIT_S = 180
+PUBLISH_NET_S = 40
 SYNC_THREADS = 8
 _PROJECT_REF_RE = re.compile(r"^[a-z0-9-]+$")
 _PUBLIC_KEY_RE = re.compile(
     r"^(storms\.json|pipeline\.json|storms/\d{4}-\d{2}-\d{2}/"
     r"(swath\.geojson|reports\.geojson|pairs\.json|zip-counts\.json|"
-    r"warnings\.geojson|power\.json|internet\.json)|"
-    r"live/(now\.json|swath\.geojson|reports\.geojson|warnings\.geojson))$"
+    r"warnings\.geojson|power\.json|internet\.json))$"
 )
 
 
@@ -85,13 +88,15 @@ def _fetch_session_token(project_ref: str, anon_key: str, email: str, password: 
         raise ValueError(f"invalid Supabase project_ref: {project_ref!r}")
     url = f"https://{project_ref}.supabase.co/auth/v1/token?grant_type=password"
     payload = json.dumps({"email": email, "password": password}).encode("utf-8")
-    raw = net.post(
-        url,
-        payload,
-        {"apikey": anon_key, "Content-Type": "application/json"},
-        timeout=30,
-        max_bytes=65536,
-    )
+    # the upload comes after the time limit of a scheduled run, and it needs this token
+    with net.time_limit(math.inf):
+        raw = net.post(
+            url,
+            payload,
+            {"apikey": anon_key, "Content-Type": "application/json"},
+            timeout=30,
+            max_bytes=65536,
+        )
     data = json.loads(raw.decode("utf-8"))
     token = data.get("access_token") if isinstance(data, dict) else None
     if not isinstance(token, str) or not token:
@@ -165,13 +170,11 @@ def sync_down(
     *,
     max_bytes: int = MAX_BYTES,
     public: bool = False,
-    exclude_prefixes: Iterable[str] = (),
     prior_state: SyncState | None = None,
 ) -> SyncState:
     state = SyncState()
     seen: set[str] = set()
     prefix_tuple = tuple(prefixes)
-    exclude_tuple = tuple(exclude_prefixes)
     to_fetch: list[tuple[str, Path]] = []
     for prefix in prefix_tuple:
         for key, etag, size in mesh.list_objects(client, bucket, prefix):
@@ -181,8 +184,6 @@ def sync_down(
             if not _matches_prefix(key, prefix_tuple):
                 raise ValueError("unsafe S3 key")
             _validate_key(key, local_base, public=False)
-            if any(key.startswith(ex) for ex in exclude_tuple):
-                continue
             if public and not _PUBLIC_KEY_RE.fullmatch(key):
                 continue
             if size is not None and size > max_bytes:
@@ -309,16 +310,13 @@ def _collect_local_keys(
 
 
 def _key_rank(key: str, *, public: bool) -> int:
-    if not public or key.startswith("storms/"):
-        return 0
-    return 1 if key.startswith(LIVE_PREFIX) and key != LIVE_INDEX else 2
+    return 0 if not public or key.startswith("storms/") else 1
 
 
 def _order_keys(keys: list[str], *, public: bool) -> list[str]:
     if not public:
         return sorted(keys)
-    # Per-date files under storms/ and the live layers upload before the index files
-    # (storms.json, pipeline.json, live/now.json) that name them
+    # Per-date files under storms/ upload before the index files that name them
     return sorted(keys, key=lambda k: (_key_rank(k, public=True), k))
 
 
@@ -359,8 +357,8 @@ def sync_up(
         if (local_base / key).stat().st_size > MAX_BYTES:
             raise RuntimeError(f"local file {key} exceeds {MAX_BYTES} bytes")
 
-    # Stream SHA-256 first so memory stays O(1) on small-1x workers before worker uploads.
-    tiers: dict[int, list[str]] = {0: [], 1: [], 2: []}
+    # Stream SHA-256 first so memory stays O(1) before the worker threads upload.
+    tiers: dict[int, list[str]] = {0: [], 1: []}
     for key in local_keys:
         digest = _sha256_file(local_base / key)
         if state.digests.get((bucket, key)) == digest:
@@ -376,7 +374,7 @@ def sync_up(
         client.put_object(Bucket=bucket, Key=key, Body=body, **extra)
         return key, digest
 
-    for rank in (0, 1, 2):
+    for rank in (0, 1):
         tier = tiers[rank]
         if not tier:
             continue
@@ -493,7 +491,9 @@ def nightly(
             _log(f"{step} failed; publish goes on")
             step_failed = True
 
-    return _publish(run_cli, env, step_failed)
+    # publish reads the newest SPC files again, also after a hanging source used up the limit
+    with net.time_limit(max(PUBLISH_NET_S, net.time_left())):
+        return _publish(run_cli, env, step_failed)
 
 
 def odin_run(run_cli: Callable[[list[str]], int]) -> int:
@@ -609,6 +609,41 @@ def _upload_parcels(s3: Any, bucket: str, storm_dates: Sequence[date], data_dir:
     return 0
 
 
+def run_scheduled(task: str, tries: int) -> int:
+    """`run_cloud` with up to `tries` tries, `RETRY_WAIT_S` apart, each in a new empty root.
+
+    The last try wins: its exit code returns, and its exception raises. A missing storage
+    variable raises before the first try. Exit 0 and exit 3 end the run. The tries share
+    `NET_LIMIT_S` of network reads, and publish in `nightly` has at least `PUBLISH_NET_S`.
+    """
+    Config.from_env(os.environ)
+    with net.time_limit(NET_LIMIT_S):
+        rc = _tries(task, tries)
+    if rc == publish_run.PARTIAL_EXIT:
+        _log(f"warning: {task} run was partial")
+    return rc
+
+
+def _tries(task: str, tries: int) -> int:
+    for attempt in range(1, tries + 1):
+        if attempt > 1:
+            time.sleep(RETRY_WAIT_S)
+        # a cleanup error must not replace the run result
+        with tempfile.TemporaryDirectory(prefix="hailprint-", ignore_cleanup_errors=True) as tmp:
+            try:
+                rc = run_cloud(task, root=Path(tmp), env=os.environ)
+            except Exception:
+                _log(f"task {task}: try {attempt} of {tries} raised an error")
+                if attempt == tries:
+                    raise
+                traceback.print_exc()
+                continue
+        _log(f'{{"task": "{task}", "try": {attempt}, "exit": {rc}}}')
+        if rc in (0, publish_run.PARTIAL_EXIT) or attempt == tries:
+            break
+    return rc
+
+
 def run_cloud(
     task: str,
     storm_dates: Sequence[date] = (),
@@ -646,15 +681,6 @@ def run_cloud(
         sync_up(s3, config.state_bucket, odin_keys, data_dir, state)
         return 0
 
-    if task == "live":
-        # only live/ moves: the storm data and the state bucket stay untouched
-        live_state = sync_down(s3, config.public_bucket, (LIVE_PREFIX,), site_dir, public=True)
-        rc = runner(["live"])
-        if rc != 0:
-            return rc
-        sync_up(s3, config.public_bucket, (LIVE_PREFIX,), site_dir, live_state, public=True)
-        return 0
-
     if task == "parcels":
         return _upload_parcels(s3, config.state_bucket, storm_dates, data_dir)
 
@@ -663,14 +689,7 @@ def run_cloud(
 
     started = time.monotonic()
     state = sync_down(s3, config.state_bucket, STATE_PREFIXES, data_dir)
-    pub_state = sync_down(
-        s3,
-        config.public_bucket,
-        PUBLIC_PREFIXES,
-        site_dir,
-        public=True,
-        exclude_prefixes=(LIVE_PREFIX,),
-    )
+    pub_state = sync_down(s3, config.public_bucket, PUBLIC_PREFIXES, site_dir, public=True)
     _log(f"step sync-down: {time.monotonic() - started:.1f} s")
 
     rc = (
@@ -704,7 +723,6 @@ def run_cloud(
         pub_state,
         public=True,
         mirror=True,
-        exclude_prefixes=(LIVE_PREFIX,),
     )
     _log(f"step sync-up-public: {time.monotonic() - started:.1f} s")
     return rc

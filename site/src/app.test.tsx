@@ -187,9 +187,11 @@ function countPrimaryRegions(node: FakeNode): number {
   return own + node.childNodes.reduce((total, child) => total + countPrimaryRegions(child), 0);
 }
 
-const HAIL_NOW = JSON.parse(
-  readFileSync(fileURLToPath(new URL("./live/fixtures/hail/now.json", import.meta.url)), "utf8"),
-) as Record<string, unknown>;
+const HAIL_NOW = (
+  JSON.parse(readFileSync(fileURLToPath(new URL("./live/fixtures/hail.json", import.meta.url)), "utf8")) as {
+    now: Record<string, unknown>;
+  }
+).now;
 const STORM = {
   storm_date: "2024-05-28",
   report_count: 5,
@@ -236,7 +238,7 @@ describe("primary region (US-06.1)", () => {
     stub.index = { status: "ready", data: INDEX, showLoading: false, retry() {}, now: new Date(Date.parse(INDEX.run_time) + 3_600_000) };
     stub.live = {
       status: "ready",
-      data: { now: HAIL_NOW, swath: null, reports: null, warnings: null, notes: [], layerNotes: { swath: null, reports: null, warnings: null } },
+      data: { now: HAIL_NOW, swath: null, reports: null, warnings: null, notes: [] },
       showLoading: false,
       retry() {},
     };

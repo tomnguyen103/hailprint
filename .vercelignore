@@ -1,0 +1,16 @@
+# The Vercel CLI does not read .gitignore. This list allows only what the build needs, so a deploy
+# from a working folder never uploads the raw HCAD file, which holds owner names.
+/*
+!/api
+!/site
+!/src
+!/.python-version
+!/pyproject.toml
+!/uv.lock
+!/vercel.json
+/site/data
+/site/dist
+/site/node_modules
+/site/test-results
+.env*
+__pycache__

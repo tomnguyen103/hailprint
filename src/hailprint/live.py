@@ -1,15 +1,17 @@
 """The live view: the rolling 24 h radar-estimated hail size over the Harris bbox, now.
 
 `build` reads the newest `MESH_Max_1440min_00.50` key (the live window) and the newest
-`MESH_Max_60min_00.50` key (the last hour), and returns the live files as documents.
-`write` validates every document, then writes the layer files and `now.json` last.
-A MESH failure raises before any write, so the old live files stay.
+`MESH_Max_60min_00.50` key (the last hour), and returns the four parts of the live view.
+`bundle` validates every part and joins them into one JSON document.
+A MESH failure raises, so no document exists.
 """
 
 import http.client
 import re
 import tempfile
+import time
 from collections.abc import Callable
+from concurrent.futures import Future, ThreadPoolExecutor, wait
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
@@ -17,11 +19,9 @@ from pathlib import Path
 import geopandas as gpd
 import pandas as pd
 
-from hailprint import county, files, mesh, net, odin, parcels, power, publish, reports, sbw, swath
+from hailprint import county, mesh, net, odin, parcels, power, publish, reports, sbw, swath
 from hailprint.score import REPORT_SOURCE
 
-DIR = "live"
-NOW_FILE = "now.json"
 HOUR_PRODUCT = "MESH_Max_60min_00.50"
 WINDOW = timedelta(hours=24)
 DAYS_BACK = 2  # the UTC day folders that newest_key lists: today and the previous day
@@ -29,15 +29,13 @@ SPC_URL = "https://www.spc.noaa.gov/climo/reports/{day}_hail.csv"
 SPC_FILES = ("yesterday_hail.csv", "today_hail.csv")
 SBW_FILE = "sbw_interval.geojson"
 SHARE_DECIMALS = 4
-# A failed optional source raises one of these; the source gets ok: false and the run goes on.
+# The function stops at 60 s, and one source with its retries can take 91 s. All reads share this.
+SOURCE_WAIT_S = 25
+# A failed read raises one of these. An optional source then gets ok: false and the build goes on;
+# the 24-hour file ends it.
 SOURCE_ERRORS = (RuntimeError, ValueError, OSError, http.client.HTTPException)
-# The files that now.json names, then now.json, with their schema kinds, in write order.
-KINDS = {
-    publish.SWATH_FILE: "swath",
-    publish.REPORTS_FILE: "reports",
-    publish.WARNINGS_FILE: "warnings",
-    NOW_FILE: "live",
-}
+# The parts of the live document with their schema kinds, in document order.
+KINDS = {"now": "live", "swath": "swath", "reports": "reports", "warnings": "warnings"}
 _STAMP_RE = re.compile(r"_(\d{8}-\d{6})\.grib2\.gz$")
 _TEMP_PATH_RE = re.compile(
     r"(?:/private)?/tmp/[^\s'\"]+"
@@ -51,13 +49,6 @@ _REDACTED_RE = re.compile(
 )
 
 Doc = publish.Doc
-
-
-@dataclass(frozen=True)
-class LiveResult:
-    """The four live documents by file name, in write order."""
-
-    docs: dict[str, Doc]
 
 
 def _spc(day: str) -> Callable[[], str]:
@@ -122,8 +113,20 @@ def build_swath(path: Path, storm_date: date) -> tuple[gpd.GeoDataFrame, float |
     return swath.build_swaths(da, storm_date), swath.max_mesh_mm(da)
 
 
-def _fetch(client, key: str, raw_dir: Path) -> Path:
-    return mesh.download_many([key], raw_dir, client=client)[0]
+def _newest_file(client, product: str, now: datetime, raw_dir: Path) -> tuple[str, Path]:
+    """The newest key of the product and its downloaded file."""
+    key = newest_key(client, product, now)
+    if not raw_dir.exists():  # the key came after the shared limit; nothing cleans a new folder
+        raise RuntimeError("the build is over")
+    # its own folder: on Windows the path check of mesh can fail while a thread makes the folder
+    return key, mesh.download_many([key], raw_dir / product, client=client)[0]
+
+
+def _read[T](future: Future[T], deadline: float) -> T:
+    """The answer of one network read; TimeoutError when the shared deadline passes first."""
+    if not wait([future], timeout=max(0.0, deadline - time.monotonic())).done:
+        raise TimeoutError(f"no answer in {SOURCE_WAIT_S} s")
+    return future.result()
 
 
 def _clean_message(message: str) -> str:
@@ -146,7 +149,7 @@ def _source(
     *,
     fetched_at: datetime,
 ) -> Doc:
-    """One row of now.json sources; a message is sanitized and cut to MESSAGE_CHARS."""
+    """One row of `now.sources`; a message is sanitized and cut to MESSAGE_CHARS."""
     if message is not None:
         message = _clean_message(message)
     return {
@@ -165,12 +168,14 @@ def _failed(source: str, product: str, exc: Exception, *, fetched_at: datetime) 
     )
 
 
-def _last_hour(client, now: datetime, raw_dir: Path) -> tuple[Doc | None, Doc]:
+def _last_hour(
+    hour_file: Future[tuple[str, Path]], deadline: float, now: datetime
+) -> tuple[Doc | None, Doc]:
     """The last-hour block and its source row. A failure gives None and an `ok: false` row."""
     try:
-        key = newest_key(client, HOUR_PRODUCT, now)
+        key, path = _read(hour_file, deadline)
         valid = valid_time(key)
-        max_mm = swath.max_mesh_mm(mesh.decode(_fetch(client, key, raw_dir)))
+        max_mm = swath.max_mesh_mm(mesh.decode(path))
     except SOURCE_ERRORS as exc:
         return None, _failed(mesh.BUCKET, HOUR_PRODUCT, exc, fetched_at=now)
     block = {"key": key, "valid_time": publish.utc_text(valid), "max_mesh_mm": max_mm}
@@ -253,24 +258,36 @@ def power_now(text: str, run_time: datetime) -> tuple[Doc, datetime]:
     return {"customers_out": sum(sums.values()), "counties": counties}, slot
 
 
-def build(now: datetime, client, fetchers: Fetchers) -> LiveResult:
-    """The live documents for `now`. A missing or broken 1440-minute file raises RuntimeError.
+def build(now: datetime, client, fetchers: Fetchers) -> dict[str, Doc]:
+    """The live parts for `now`, by part name.
+
+    A missing or broken 1440-minute file raises RuntimeError.
 
     The reports, warnings, and power sources are optional: a failure gives `ok: false`, an
     empty layer or a null `power`, and the other sources stay. The layer receipts carry the
     window end as their run time, so a rerun on the same inputs gives the same layer bytes.
     """
-    with tempfile.TemporaryDirectory(prefix="hailprint-live-") as tmp:
+    deadline = time.monotonic() + SOURCE_WAIT_S
+    pool = ThreadPoolExecutor(max_workers=6)  # one for each read
+    # a read that hangs can still hold a file here
+    with tempfile.TemporaryDirectory(prefix="hailprint-live-", ignore_cleanup_errors=True) as tmp:
         raw_dir = Path(tmp)
-        key = newest_key(client, mesh.PRODUCT, now)
-        end = valid_time(key)
-        start = end - WINDOW
-        storm_date = storm_date_of(end)
+        day_file = pool.submit(_newest_file, client, mesh.PRODUCT, now, raw_dir)
+        hour_file = pool.submit(_newest_file, client, HOUR_PRODUCT, now, raw_dir)
+        spc_today = pool.submit(fetchers.spc_today)
+        spc_yesterday = pool.submit(fetchers.spc_yesterday)
+        odin_text = pool.submit(fetchers.odin)
         try:
-            swaths, max_mm = build_swath(_fetch(client, key, raw_dir), storm_date)
-        except (ValueError, RuntimeError) as exc:
-            raise RuntimeError(_clean_message(f"{key}: {exc}")) from exc
-        last_hour, hour_source = _last_hour(client, now, raw_dir)
+            key, path = _read(day_file, deadline)
+            end = valid_time(key)
+            start = end - WINDOW
+            warnings_text = pool.submit(fetchers.warnings, start, now)
+            pool.shutdown(wait=False)  # a hanging read ends later on its own
+            storm_date = storm_date_of(end)
+            swaths, max_mm = build_swath(path, storm_date)
+        except SOURCE_ERRORS as exc:
+            raise RuntimeError(_clean_message(f"{mesh.PRODUCT}: {exc}")) from exc
+        last_hour, hour_source = _last_hour(hour_file, deadline, now)
     name = key.rsplit("/", 1)[1]
     sources = [_source(mesh.BUCKET, mesh.PRODUCT, True, end, None, fetched_at=now), hour_source]
 
@@ -285,7 +302,7 @@ def build(now: datetime, client, fetchers: Fetchers) -> LiveResult:
     ]
     try:
         report_rows = window_reports(
-            fetchers.spc_today(), fetchers.spc_yesterday(), start, end, now
+            _read(spc_today, deadline), _read(spc_yesterday, deadline), start, end, now
         )
         reports_doc = publish.reports_doc(report_rows, rcpt(spc_origins))
         publish.validate(reports_doc, "reports")
@@ -300,7 +317,7 @@ def build(now: datetime, client, fetchers: Fetchers) -> LiveResult:
         sources.append(_failed(REPORT_SOURCE, publish.SPC_PRODUCT, exc, fetched_at=now))
     sbw_origin = {**sbw.METADATA, "file": SBW_FILE}
     try:
-        warning_rows = window_warnings(fetchers.warnings(start, now), start, now)
+        warning_rows = window_warnings(_read(warnings_text, deadline), start, now)
         warnings_doc = publish.warnings_doc(warning_rows, rcpt([sbw_origin]))
         publish.validate(warnings_doc, "warnings")
         publish.dumps(warnings_doc, "warnings")
@@ -313,7 +330,7 @@ def build(now: datetime, client, fetchers: Fetchers) -> LiveResult:
         ends = []
         sources.append(_failed(sbw_origin["source"], sbw_origin["product"], exc, fetched_at=now))
     try:
-        power_block, slot = power_now(fetchers.odin(), now)
+        power_block, slot = power_now(_read(odin_text, deadline), now)
         publish.dumps(power_block, "live")
         sources.append(
             _source(
@@ -341,32 +358,25 @@ def build(now: datetime, client, fetchers: Fetchers) -> LiveResult:
         "warnings": {"count": len(ends), "active": sum(1 for end_ in ends if end_ > now)},
         "power": power_block,
         "sources": sources,
-        "files": {
-            "swath": publish.SWATH_FILE,
-            "reports": publish.REPORTS_FILE,
-            "warnings": publish.WARNINGS_FILE,
-        },
         "confidence": swath.CONFIDENCE,
     }
     commit = publish.code_commit()
     if commit is not None:
         now_doc["commit"] = commit
     swath_origin = {"source": mesh.BUCKET, "product": mesh.PRODUCT, "file": name}
-    return LiveResult(
-        {
-            publish.SWATH_FILE: publish.swath_doc(swaths, rcpt([swath_origin])),
-            publish.REPORTS_FILE: reports_doc,
-            publish.WARNINGS_FILE: warnings_doc,
-            NOW_FILE: now_doc,
-        }
-    )
+    return {
+        "now": now_doc,
+        "swath": publish.swath_doc(swaths, rcpt([swath_origin])),
+        "reports": reports_doc,
+        "warnings": warnings_doc,
+    }
 
 
-def write(result: LiveResult, out_dir: Path) -> list[Path]:
-    """Validate and serialise every document first, then write them in order, now.json last."""
-    texts = []
+def bundle(docs: dict[str, Doc]) -> str:
+    """One JSON object of the parts; each part passes its schema and `publish.dumps`."""
+    parts = []
     for name, kind in KINDS.items():
-        doc = result.docs[name]
+        doc = docs[name]
         publish.validate(doc, kind)
-        texts.append((name, publish.dumps(doc, kind)))
-    return [files.write_text_atomic(text, Path(out_dir) / name) for name, text in texts]
+        parts.append(f'"{name}":{publish.dumps(doc, kind)}')
+    return "{" + ",".join(parts) + "}"

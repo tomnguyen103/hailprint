@@ -7,17 +7,38 @@ import { type Load, useLoad } from "./load";
 const INDEX_FILE = "storms.json";
 export const REFRESH_MS = 3_600_000;
 
+type FollowUp = { oldMs: number; delayMs: number };
+
+/** One `refresh` after `delayMs` for a checked run time that is `oldMs` old or more. */
+function earlyRefresh(refresh: () => void, followUp: FollowUp | undefined) {
+  let timer: number | null = null;
+  const cancel = () => {
+    if (timer !== null) window.clearTimeout(timer);
+    timer = null;
+  };
+  const check = (runTime: string) => {
+    if (!followUp) return;
+    cancel();
+    if (Date.now() - Date.parse(runTime) >= followUp.oldMs) {
+      timer = window.setTimeout(refresh, followUp.delayMs);
+    }
+  };
+  return { check, cancel };
+}
+
 /**
  * Load one resource with `useLoad` and refresh it in the background on `refreshMs`
  * while the tab is visible and whenever the tab returns to visible.
  * A failed background refresh keeps the last good data untouched and advances `now`.
+ * With `followUp`, a first answer or a return-to-tab answer whose run time is `oldMs` old or
+ * more gets one more refresh after `delayMs`.
  */
 export function usePolledLoad<T>(
   key: string,
   start: () => Promise<T>,
   refreshMs: number,
   runTimeOf: (data: T) => string,
-  merge?: (prev: T, next: T) => T,
+  followUp?: FollowUp,
 ): Load<T> & { showLoading: boolean; retry: () => void; now: Date } {
   const initial = useLoad<T>(key, start);
   const [fresh, setFresh] = useState<{ key: string; data: T } | null>(null);
@@ -25,8 +46,9 @@ export function usePolledLoad<T>(
   const runRefresh = useRef(latest<T>());
   const initialRef = useRef<{ key: string; data: T | undefined }>({ key, data: initial.data });
   initialRef.current = { key, data: initial.data };
-  const currentRef = useRef({ key, start, runTimeOf, merge });
-  currentRef.current = { key, start, runTimeOf, merge };
+  const currentRef = useRef({ key, start, runTimeOf, followUp });
+  currentRef.current = { key, start, runTimeOf, followUp };
+  const armRef = useRef<((data: T) => void) | null>(null);
 
   useEffect(() => {
     const data = initial.data;
@@ -49,25 +71,27 @@ export function usePolledLoad<T>(
     }
     let live = true;
     const isVisible = () => (document.visibilityState ?? "visible") === "visible";
-    const refresh = () => {
+    const early = earlyRefresh(() => refresh(false), currentRef.current.followUp);
+    const arm = (data: T) => early.check(currentRef.current.runTimeOf(data));
+    armRef.current = arm;
+    // `mayArm` is false for a timer refresh, so an early refresh never starts another one.
+    const refresh = (mayArm: boolean) => {
       if (!live || !isVisible()) return;
-      const { key: curKey, start: curStart, runTimeOf: curRunTimeOf, merge: curMerge } = currentRef.current;
+      const { key: curKey, start: curStart, runTimeOf: curRunTimeOf } = currentRef.current;
       runRefresh
         .current(curStart)
         .then((next) => {
           if (!live) return;
           setNow(new Date());
           if (next !== STALE) {
+            if (mayArm) arm(next);
             setFresh((prev) => {
               const prevData = prev !== null && prev.key === curKey ? prev.data : null;
               const initData =
                 initialRef.current.key === curKey ? (initialRef.current.data ?? null) : null;
               const base = prevData ?? initData;
               if (base !== null && curRunTimeOf(next) < curRunTimeOf(base)) return prev;
-              return {
-                key: curKey,
-                data: base !== null && curMerge ? curMerge(base, next) : next,
-              };
+              return { key: curKey, data: next };
             });
           }
         })
@@ -76,21 +100,29 @@ export function usePolledLoad<T>(
           if (live) setNow(new Date());
         });
     };
-    let timer = window.setInterval(refresh, refreshMs);
+    const tick = () => refresh(false);
+    let timer = window.setInterval(tick, refreshMs);
     const onVisibility = () => {
       window.clearInterval(timer);
+      early.cancel();
       if (isVisible()) {
-        refresh();
-        timer = window.setInterval(refresh, refreshMs);
+        refresh(true);
+        timer = window.setInterval(tick, refreshMs);
       }
     };
     document.addEventListener("visibilitychange", onVisibility);
     return () => {
       live = false;
       window.clearInterval(timer);
+      early.cancel();
+      armRef.current = null;
       document.removeEventListener("visibilitychange", onVisibility);
     };
   }, [key, refreshMs]);
+
+  useEffect(() => {
+    if (initial.data) armRef.current?.(initial.data);
+  }, [initial.data, key]);
 
   const retry = useCallback(() => {
     setFresh(null);

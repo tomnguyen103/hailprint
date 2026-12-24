@@ -37,15 +37,15 @@ function textOf(node: ComponentChild): string {
 }
 
 function loadFixture(kind: "hail" | "quiet"): LiveData {
-  const read = (name: string): unknown =>
-    JSON.parse(readFileSync(fileURLToPath(new URL(`./fixtures/${kind}/${name}`, import.meta.url)), "utf8"));
+  const doc = JSON.parse(
+    readFileSync(fileURLToPath(new URL(`./fixtures/${kind}.json`, import.meta.url)), "utf8"),
+  ) as Record<string, unknown>;
   return {
-    now: guardLive(read("now.json")),
-    swath: guardSwath(read("swath.geojson")),
-    reports: guardReports(read("reports.geojson")),
-    warnings: guardWarnings(read("warnings.geojson")),
+    now: guardLive(doc["now"]),
+    swath: guardSwath(doc["swath"]),
+    reports: guardReports(doc["reports"]),
+    warnings: guardWarnings(doc["warnings"]),
     notes: [],
-    layerNotes: { swath: null, reports: null, warnings: null },
   };
 }
 
@@ -155,6 +155,26 @@ describe("LiveViewContent", () => {
     expect(findAll(withoutNewest, (v) => v.type === "a" && typeof v.props["href"] === "string")).toHaveLength(0);
   });
 
+  it.each([
+    ["spc-daily", 2],
+    ["iem", 3],
+  ])("shows a failed %s source as unavailable, never as zero (US-01.5)", (source, index) => {
+    const base = loadFixture("hail");
+    const now = {
+      ...base.now,
+      reports: { count: 0, max_size_in: null },
+      warnings: { ...base.now.warnings, active: 0, count: 0 },
+      sources: base.now.sources.map((s) => (s.source === source ? { ...s, ok: false, message: "HTTP 503" } : s)),
+    };
+    const tree = LiveViewContent({ data: { ...base, now }, now: new Date(base.now.run_time) });
+    const stats = findAll(tree, (v) => v.props["class"] === "live-stat").map(textOf);
+
+    expect(stats[index]).toContain("\u2014");
+    expect(stats[index]).toContain("unavailable");
+    expect(stats[index]).not.toContain("0");
+    expect(stats[5 - index]).toContain("0");
+  });
+
   it("prints no size for a raster that holds no value", () => {
     const data = loadFixture("quiet");
     const now = {
@@ -172,8 +192,7 @@ describe("LiveViewContent", () => {
     const data: LiveData = {
       ...base,
       warnings: null,
-      notes: ["warnings.geojson: receipt is not an object"],
-      layerNotes: { swath: null, reports: null, warnings: "warnings.geojson: receipt is not an object" },
+      notes: ["warnings: receipt is not an object"],
       now: {
         ...base.now,
         sources: base.now.sources.map((s, i) => (i === 4 ? { ...s, ok: false, message: "HTTP 503" } : s)),
@@ -185,7 +204,7 @@ describe("LiveViewContent", () => {
     });
     const text = textOf(tree);
 
-    expect(text).toContain("warnings.geojson: receipt is not an object");
+    expect(text).toContain("warnings: receipt is not an object");
     expect(text).toContain("HTTP 503");
   });
 

@@ -1,6 +1,8 @@
+import contextlib
 import http.client
 import io
 import threading
+import time
 import urllib.error
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from types import SimpleNamespace
@@ -38,7 +40,7 @@ def _script(monkeypatch, *outcomes):
 
 
 class _BrokenBody(_Response):
-    def read(self, *args):
+    def read1(self, *args):
         raise http.client.IncompleteRead(b"x")
 
 
@@ -83,6 +85,13 @@ def test_get_retries_a_body_read_error_and_raises_the_last_one(monkeypatch):
         net.get(URL)
 
     assert len(calls) == 3
+
+
+def test_get_retries_a_body_that_stops_early(server, sleeps):
+    with pytest.raises(http.client.IncompleteRead):
+        net.get(server.url("/short"))
+
+    assert server.hits["/short"] == 3
 
 
 def test_get_never_retries_a_404(monkeypatch):
@@ -131,6 +140,15 @@ def server():
                 self.send_error(404)
             elif self.path == "/down" or (self.path == "/flaky" and count <= 2):
                 self.send_error(503)
+            elif self.path == "/slow":
+                # one byte each 50 ms, so no single socket wait is long
+                self.send_response(200)
+                self.send_header("Content-Length", "100")
+                self.end_headers()
+                with contextlib.suppress(OSError):  # the client leaves before the end
+                    for _ in range(100):
+                        self.wfile.write(b"x")
+                        threading.Event().wait(0.05)
             else:
                 # /short promises 100 bytes, sends 40, and closes the connection
                 body = b"x" * 40 if self.path == "/short" else b"abcdef"
@@ -316,6 +334,45 @@ def test_requests_send_hailprint_user_agent_unless_caller_provides_one(server):
     assert net.post(server.url("/ok"), b"{}", {"User-Agent": "custom/1.0"}) == b"ok"
 
     assert server.uas == [expected, expected, expected, "custom/1.0"]
+
+
+def test_a_used_up_time_limit_opens_nothing(monkeypatch):
+    calls, sleeps = _script(monkeypatch, b"data")
+
+    with net.time_limit(0), pytest.raises(RuntimeError, match="time limit of the run"):
+        net.get(URL)
+
+    assert (calls, sleeps) == ([], [])
+
+
+def test_the_time_limit_bounds_the_timeout_and_ends_with_its_block(monkeypatch):
+    calls, _ = _script(monkeypatch, b"a", b"b", b"c")
+
+    with net.time_limit(5):
+        net.get(URL, timeout=30)
+    with pytest.raises(KeyError), net.time_limit(0):
+        raise KeyError
+    net.get(URL, timeout=30)
+    with net.time_limit(100):
+        net.get(URL, timeout=7)
+
+    assert 0 < calls[0][1] <= 5
+    assert [timeout for _, timeout in calls[1:]] == [30, 7]
+
+
+def _read_stream(url: str) -> bytes:
+    with net.open_stream(url) as stream:
+        return stream.read()
+
+
+@pytest.mark.parametrize("read", [net.get, _read_stream])
+def test_the_time_limit_ends_a_body_that_goes_on(server, read):
+    began = time.monotonic()
+    with net.time_limit(0.3), pytest.raises(RuntimeError, match="time limit of the run"):
+        read(server.url("/slow"))
+
+    assert time.monotonic() - began < 2  # the whole body takes 5 s
+    assert server.hits["/slow"] == 1
 
 
 def test_net_does_not_install_global_urllib_opener(monkeypatch):
