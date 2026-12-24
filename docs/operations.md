@@ -139,4 +139,4 @@ First setup, in this order:
 
 ## Change from Trigger.dev
 
-The old Trigger.dev jobs of version `20261223.1` run until one ODIN run and one nightly run pass on Vercel. Then the owner deletes the Trigger.dev project. A later change removes the `live/` objects of the public bucket, the local `.trigger/` folder, and its `.gitignore` line.
+Pause the Trigger.dev `odin` schedule before the storage variables go live on Vercel. Both `odin` jobs rewrite the same day file, and an overlap can lose one slot. The old Trigger.dev `nightly` job of version `20261223.1` runs until one ODIN run and one nightly run pass on Vercel. Then the owner deletes the Trigger.dev project. A later change removes the `live/` objects of the public bucket, the local `.trigger/` folder, and its `.gitignore` line.
