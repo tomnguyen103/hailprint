@@ -87,6 +87,13 @@ def test_get_retries_a_body_read_error_and_raises_the_last_one(monkeypatch):
     assert len(calls) == 3
 
 
+def test_get_retries_a_body_that_stops_early(server, sleeps):
+    with pytest.raises(http.client.IncompleteRead):
+        net.get(server.url("/short"))
+
+    assert server.hits["/short"] == 3
+
+
 def test_get_never_retries_a_404(monkeypatch):
     calls, sleeps = _script(monkeypatch, _http(404))
 

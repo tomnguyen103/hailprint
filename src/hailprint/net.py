@@ -55,7 +55,8 @@ def time_limit(seconds: float) -> Iterator[None]:
     pass the limit by that timeout. The block replaces an outer limit, and its end restores that
     limit.
     """
-    # shortcut: the limit does not reach boto3, add a boto3 timeout when a slow bucket uses up a run
+    # shortcut: the limit does not reach boto3, a redirect body, or the size lines of a chunked
+    # body; add a boto3 timeout or a watchdog when one of these uses up a run
     global _deadline
     previous, _deadline = _deadline, time.monotonic() + seconds
     try:
@@ -109,6 +110,9 @@ def _read_body(response: Any, url: str, max_bytes: int) -> bytes:
         body += piece
         if len(body) > max_bytes:
             raise RuntimeError(f"response exceeds {max_bytes} bytes: {url}")
+    # the bytes that Content-Length promises and the server did not send; None for a chunked body
+    if missing := getattr(response, "length", None):
+        raise http.client.IncompleteRead(bytes(body), missing)
     return bytes(body)
 
 

@@ -73,7 +73,7 @@ uv run hailprint cloud parcels <storm-date>
 
 The last command uploads the two parcel files of each date to the state bucket. The next nightly run publishes the counts when the cloud already has the swath of that date. If it has none, the counts wait until a nightly run ingests the date.
 
-Use the commit of the nightly run that ingested the date, because the counts come from the local swath. `commit` in the oldest run entry of `pipeline.json` that lists the date in `storm_dates` names it. When no entry lists the date, use the newest entry. The command fails when a symlink in the path keeps a file out of the upload.
+Use the commit of the nightly run that ingested the date, because the counts come from the local swath. `commit` in the oldest run entry of `pipeline.json` that lists the date in `storm_dates` names it. The file keeps 50 runs. When no entry lists the date, or the oldest entry of the file already lists it, the commit is not certain. Then compare the local swath with the published `swath.geojson` before the upload. The command fails when a symlink in the path keeps a file out of the upload.
 
 ## Deploy
 
@@ -140,4 +140,4 @@ First setup, in this order:
 
 ## Change from Trigger.dev
 
-Follow the first setup above. Two jobs that write the same files at the same time can lose data, so pause the Trigger.dev `odin` and `nightly` schedules just before the deployment. Do that after the `odin` run of the hour ends, and run `odin` on Vercel before the next hour. Then no hour is lost. When a run fails on Vercel, remove the variables, redeploy, and start the old schedules (version `20261223.1`) again. When both runs pass, the owner deletes the Trigger.dev project. A later change removes the `live/` objects of the public bucket, the local `.trigger/` folder, and its `.gitignore` line.
+Follow the first setup above. Two jobs that write the same files at the same time can lose data, so pause the Trigger.dev `odin` and `nightly` schedules just before the deployment. A pause does not end a run in progress, and an old `nightly` run can take 1 hour. So wait until the run list of Trigger.dev shows no active run. Pause after the `odin` run of the hour, and run `odin` on Vercel before the next hour. Then no hour is lost. When a run fails on Vercel, remove the variables, redeploy, and start the old schedules (version `20261223.1`) again. When both runs pass, the owner deletes the Trigger.dev project. A later change removes the `live/` objects of the public bucket, the local `.trigger/` folder, and its `.gitignore` line.
