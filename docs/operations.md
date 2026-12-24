@@ -49,7 +49,7 @@ Run these commands on a machine that holds the storage variables.
 
 ### Backfill
 
-`backfill` uploads the files of its root folder. Set `HAILPRINT_ROOT` to a new empty folder first, so that no old local file goes up. Nothing locks `backfill` against `nightly`, so do not run it from 15:00 to 15:20 UTC.
+`backfill` uploads the files of its root folder. Set `HAILPRINT_ROOT` to a new empty folder first, so that no old local file goes up. Nothing locks `backfill` against `nightly`. Start `backfill` after 15:20 UTC, and make sure that it ends before the next 15:00 UTC.
 
 ```bash
 uv run hailprint cloud backfill
@@ -73,7 +73,7 @@ uv run hailprint cloud parcels <storm-date>
 
 The last command uploads the two parcel files of each date to the state bucket. The next nightly run publishes the counts when the cloud already has the swath of that date. If it has none, the counts wait until a nightly run ingests the date.
 
-Use the commit that the cloud runs (`commit` in `/api/live`), because the counts come from the local swath. The command fails when a symlink in the path keeps a file out of the upload.
+Use the commit of the nightly run that ingested the date, because the counts come from the local swath. `commit` in the run entry of `pipeline.json` names it. The command fails when a symlink in the path keeps a file out of the upload.
 
 ## Deploy
 
@@ -83,7 +83,7 @@ One merge to `main` deploys the site and the functions. There is no second deplo
 
 Vercel Instant Rollback returns the site, the functions, and the schedules of the older deployment. The free plan can roll back only to the previous deployment. After a rollback, a merge to `main` does not go live until you promote a deployment.
 
-A rollback to a deployment from before the app functions removes the two schedules. That older site reads the `live/` files of the public bucket, which only the old jobs write.
+A rollback to a deployment from before the app functions removes the two schedules. That older site reads the `live/` files of the public bucket, which only the old jobs write. After the Trigger.dev project is gone, do not roll back that far: correct the fault with a new merge.
 
 ## Check a run
 
@@ -139,4 +139,4 @@ First setup, in this order:
 
 ## Change from Trigger.dev
 
-Pause the Trigger.dev `odin` schedule before the storage variables go live on Vercel. Both `odin` jobs rewrite the same day file, and an overlap can lose one slot. The old Trigger.dev `nightly` job of version `20261223.1` runs until one ODIN run and one nightly run pass on Vercel. Then the owner deletes the Trigger.dev project. A later change removes the `live/` objects of the public bucket, the local `.trigger/` folder, and its `.gitignore` line.
+Pause the Trigger.dev `odin` and `nightly` schedules, and let a run in progress end, before the storage variables go live on Vercel. Two jobs that write the same files at the same time can lose data. Then run both jobs on Vercel. When a run fails there, remove the variables, redeploy, and start the old schedules (version `20261223.1`) again. When both runs pass, the owner deletes the Trigger.dev project. A later change removes the `live/` objects of the public bucket, the local `.trigger/` folder, and its `.gitignore` line.

@@ -1,6 +1,8 @@
+import contextlib
 import http.client
 import io
 import threading
+import time
 import urllib.error
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from types import SimpleNamespace
@@ -38,7 +40,7 @@ def _script(monkeypatch, *outcomes):
 
 
 class _BrokenBody(_Response):
-    def read(self, *args):
+    def read1(self, *args):
         raise http.client.IncompleteRead(b"x")
 
 
@@ -131,6 +133,15 @@ def server():
                 self.send_error(404)
             elif self.path == "/down" or (self.path == "/flaky" and count <= 2):
                 self.send_error(503)
+            elif self.path == "/slow":
+                # one byte each 50 ms, so no single socket wait is long
+                self.send_response(200)
+                self.send_header("Content-Length", "100")
+                self.end_headers()
+                with contextlib.suppress(OSError):  # the client leaves before the end
+                    for _ in range(100):
+                        self.wfile.write(b"x")
+                        threading.Event().wait(0.05)
             else:
                 # /short promises 100 bytes, sends 40, and closes the connection
                 body = b"x" * 40 if self.path == "/short" else b"abcdef"
@@ -340,6 +351,21 @@ def test_the_time_limit_bounds_the_timeout_and_ends_with_its_block(monkeypatch):
 
     assert 0 < calls[0][1] <= 5
     assert [timeout for _, timeout in calls[1:]] == [30, 7]
+
+
+def _read_stream(url: str) -> bytes:
+    with net.open_stream(url) as stream:
+        return stream.read()
+
+
+@pytest.mark.parametrize("read", [net.get, _read_stream])
+def test_the_time_limit_ends_a_body_that_goes_on(server, read):
+    began = time.monotonic()
+    with net.time_limit(0.3), pytest.raises(RuntimeError, match="time limit of the run"):
+        read(server.url("/slow"))
+
+    assert time.monotonic() - began < 2  # the whole body takes 5 s
+    assert server.hits["/slow"] == 1
 
 
 def test_net_does_not_install_global_urllib_opener(monkeypatch):

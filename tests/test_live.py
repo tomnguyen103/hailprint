@@ -2,7 +2,6 @@
 
 import gzip
 import json
-import tempfile
 import threading
 import time
 from dataclasses import replace
@@ -564,9 +563,7 @@ class HangingMrms(FakeMrms):
         return super().list_objects_v2(Bucket=Bucket, Prefix=Prefix)
 
 
-def test_hanging_sources_fail_alone_and_share_one_wait(monkeypatch, tmp_path):
-    # a late answer makes its folder again
-    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
+def test_hanging_sources_fail_alone_and_share_one_wait(monkeypatch):
     release = threading.Event()
 
     def hang(*_window):
@@ -597,9 +594,7 @@ def test_hanging_sources_fail_alone_and_share_one_wait(monkeypatch, tmp_path):
     assert docs["now"]["power"] is None
 
 
-def test_a_hanging_mesh_day_file_ends_the_build(monkeypatch, tmp_path):
-    # a late answer makes its folder again
-    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
+def test_a_hanging_mesh_day_file_ends_the_build(monkeypatch):
     release = threading.Event()
     monkeypatch.setattr(live, "SOURCE_WAIT_S", 0.2)
     try:
@@ -608,6 +603,15 @@ def test_a_hanging_mesh_day_file_ends_the_build(monkeypatch, tmp_path):
         assert not release.is_set()
     finally:
         release.set()
+
+
+def test_a_late_mesh_key_makes_no_folder(tmp_path):
+    """The build removed its folder before the key came, so nothing can clean a new one."""
+    removed = tmp_path / "removed"
+    with pytest.raises(RuntimeError, match="the build is over"):
+        live._newest_file(mrms(), mesh.PRODUCT, NOW, removed)
+
+    assert not removed.exists()
 
 
 def test_spc_and_odin_do_not_wait_for_the_mesh_day_file(monkeypatch):

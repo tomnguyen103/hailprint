@@ -103,7 +103,7 @@ files.py      write_atomic() and write_text_atomic(): <name>.<pid>.tmp sibling t
               a lock is evicted on a dead PID or when no run refreshes it for STALE_LOCK_S, otherwise the run stops with exit 1; a hung run keeps the lock until it exits
 paths.py      resolve_root() reads HAILPRINT_ROOT when set, else the repo root; ROOT, RAW_DIR, DERIVED_DIR, OUT_DIR, SITE_DATA_DIR hang from it
 net.py        get(url, timeout): urllib GET, 3 tries, backoff 0.5 s then 1 s; retries 408, 429 (honouring numeric Retry-After up to 30 s), and 5xx; closes retried error bodies; sends User-Agent `hailprint/<version> (+https://hailprint.tomnguyen.me)`;
-              time_limit(seconds): inside the block no request starts past the limit (RuntimeError, not retried) and each socket timeout is at most the time left; urlopen is the one reader
+              time_limit(seconds): inside the block no request and no socket read of a body starts past the limit (RuntimeError, not retried) and each socket timeout is at most the time left at the start of the request; urlopen opens every request and _read_piece reads every body
 __main__.py   argparse wiring, one function per command (every command body stays here; `cloud` calls `cloud.run_cloud`), printing, and the fixed paths under data/, out/, and site/data/; the `--missing` rules, the run loop, and the publish run sit in `runs` and `publish_run`;
               `power --missing` also replaces an ODIN-sourced power file when EAGLE-I now covers its window (docs/DECISIONS.md row 12)
 ```

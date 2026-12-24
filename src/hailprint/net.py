@@ -17,6 +17,7 @@ RETRY_CODES = frozenset({408, 429})
 SERVER_ERROR_MIN = 500
 DEFAULT_TIMEOUT = 30
 CHUNK_BYTES = 1 << 20  # read-ahead buffer of a stream
+PIECE_BYTES = 1 << 16  # the most bytes that one socket read takes
 MAX_BYTES = 64 * 1024 * 1024  # 64 MB cap on whole-body responses
 MAX_STREAM_BYTES = 2 * 1024 * 1024 * 1024  # 2 GiB cap on chunked stream responses
 USER_AGENT = f"hailprint/{version('hailprint')} (+https://hailprint.tomnguyen.me)"
@@ -48,12 +49,13 @@ _deadline: float | None = None  # monotonic; `time_limit` sets it for every thre
 
 @contextlib.contextmanager
 def time_limit(seconds: float) -> Iterator[None]:
-    """No request of the block starts after `seconds`; its socket timeout is at most the time left.
+    """No request and no socket read of the block starts after `seconds`.
 
-    The block replaces an outer limit, and its end restores that limit.
+    The socket timeout is at most the time left at the start of the request, so the last read can
+    pass the limit by that timeout. The block replaces an outer limit, and its end restores that
+    limit.
     """
-    # shortcut: the limit bounds each socket wait, not the whole transfer, and it does not
-    # reach boto3; add a check between reads when a slow body or bucket uses up a run
+    # shortcut: the limit does not reach boto3, add a boto3 timeout when a slow bucket uses up a run
     global _deadline
     previous, _deadline = _deadline, time.monotonic() + seconds
     try:
@@ -67,13 +69,16 @@ def time_left() -> float:
     return float("inf") if _deadline is None else _deadline - time.monotonic()
 
 
+def _need_time() -> float:
+    """The seconds until the limit; RuntimeError when none are left."""
+    if (left := time_left()) <= 0:
+        raise RuntimeError("the time limit of the run is used up")
+    return left
+
+
 def urlopen(url_or_req: str | urllib.request.Request, *, timeout: float) -> Any:
     """Open `url_or_req` with the module opener unless `urllib.request.urlopen` is patched."""
-    if _deadline is not None:
-        left = _deadline - time.monotonic()
-        if left <= 0:
-            raise RuntimeError("the time limit of the run is used up")
-        timeout = min(timeout, left)
+    timeout = min(timeout, _need_time())
     if urllib.request.urlopen is not _STDLIB_URLOPEN:
         return urllib.request.urlopen(url_or_req, timeout=timeout)  # noqa: S310
     return _opener.open(url_or_req, timeout=timeout)
@@ -90,6 +95,21 @@ def _check_redirect(url: str, response: Any) -> None:
     ):
         response.close()
         raise RuntimeError(f"{url}: redirect downgraded from https to http")
+
+
+def _read_piece(response: Any, size: int) -> bytes:
+    """The bytes of one socket read, at most `size`; empty at the end of the body."""
+    _need_time()
+    return response.read1(min(size, PIECE_BYTES))
+
+
+def _read_body(response: Any, url: str, max_bytes: int) -> bytes:
+    body = bytearray()
+    while piece := _read_piece(response, PIECE_BYTES):
+        body += piece
+        if len(body) > max_bytes:
+            raise RuntimeError(f"response exceeds {max_bytes} bytes: {url}")
+    return bytes(body)
 
 
 def _retry[T](attempt_once: Callable[[], T]) -> T:
@@ -138,10 +158,7 @@ def get(url: str, timeout: float = DEFAULT_TIMEOUT, max_bytes: int = MAX_BYTES) 
     def fetch() -> bytes:
         with urlopen(url, timeout=timeout) as response:
             _check_redirect(url, response)
-            data = response.read(max_bytes + 1)
-            if len(data) > max_bytes:
-                raise RuntimeError(f"response exceeds {max_bytes} bytes: {url}")
-            return data
+            return _read_body(response, url, max_bytes)
 
     return _retry(fetch)
 
@@ -162,10 +179,7 @@ def post(
         req = urllib.request.Request(url, data=data, headers=req_headers, method="POST")  # noqa: S310
         with urlopen(req, timeout=timeout) as response:
             _check_redirect(url, response)
-            raw = response.read(max_bytes + 1)
-            if len(raw) > max_bytes:
-                raise RuntimeError(f"response exceeds {max_bytes} bytes: {url}")
-            return raw
+            return _read_body(response, url, max_bytes)
 
     return _retry(attempt)
 
@@ -205,7 +219,9 @@ class _Body(io.RawIOBase):
         return True
 
     def readinto(self, buffer) -> int:
-        count = self._response.readinto(buffer)
+        piece = _read_piece(self._response, len(buffer))
+        count = len(piece)
+        buffer[:count] = piece
         self._read_bytes += count
         if self._read_bytes > self._max_bytes:
             raise ValueError(f"response from {self._url} exceeds {self._max_bytes} bytes")

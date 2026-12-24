@@ -116,6 +116,8 @@ def build_swath(path: Path, storm_date: date) -> tuple[gpd.GeoDataFrame, float |
 def _newest_file(client, product: str, now: datetime, raw_dir: Path) -> tuple[str, Path]:
     """The newest key of the product and its downloaded file."""
     key = newest_key(client, product, now)
+    if not raw_dir.exists():  # the key came after the shared limit; nothing cleans a new folder
+        raise RuntimeError("the build is over")
     # its own folder: on Windows the path check of mesh can fail while a thread makes the folder
     return key, mesh.download_many([key], raw_dir / product, client=client)[0]
 
