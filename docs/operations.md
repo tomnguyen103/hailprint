@@ -73,7 +73,7 @@ uv run hailprint cloud parcels <storm-date>
 
 The last command uploads the two parcel files of each date to the state bucket. The next nightly run publishes the counts when the cloud already has the swath of that date. If it has none, the counts wait until a nightly run ingests the date.
 
-Use the commit of the nightly run that ingested the date, because the counts come from the local swath. `commit` in the run entry of `pipeline.json` names it. The command fails when a symlink in the path keeps a file out of the upload.
+Use the commit of the nightly run that ingested the date, because the counts come from the local swath. `commit` in the oldest run entry of `pipeline.json` that lists the date in `storm_dates` names it. When no entry lists the date, use the newest entry. The command fails when a symlink in the path keeps a file out of the upload.
 
 ## Deploy
 
@@ -83,7 +83,7 @@ One merge to `main` deploys the site and the functions. There is no second deplo
 
 Vercel Instant Rollback returns the site, the functions, and the schedules of the older deployment. The free plan can roll back only to the previous deployment. After a rollback, a merge to `main` does not go live until you promote a deployment.
 
-A rollback to a deployment from before the app functions removes the two schedules. That older site reads the `live/` files of the public bucket, which only the old jobs write. After the Trigger.dev project is gone, do not roll back that far: correct the fault with a new merge.
+A rollback to a deployment from before the app functions removes the two schedules. That older site reads the `live/` files of the public bucket, which only the old jobs write. Start their schedules again after such a rollback. After the Trigger.dev project is gone, do not roll back that far: correct the fault with a new merge.
 
 ## Check a run
 
@@ -134,9 +134,10 @@ Only the owner can enter `SUPABASE_S3_ACCESS_KEY_ID`, `SUPABASE_S3_SECRET_ACCESS
 First setup, in this order:
 
 1. Set the variables in the Vercel project.
-2. Merge to `main`.
-3. Run `schedules invoke odin`, then `schedules invoke nightly`, and read the logs.
+2. Pause the old schedules (see [Change from Trigger.dev](#change-from-triggerdev)).
+3. Merge to `main`, or redeploy production.
+4. Run `schedules invoke odin`, then `schedules invoke nightly`, and read the logs.
 
 ## Change from Trigger.dev
 
-Pause the Trigger.dev `odin` and `nightly` schedules, and let a run in progress end, before the storage variables go live on Vercel. Two jobs that write the same files at the same time can lose data. Then run both jobs on Vercel. When a run fails there, remove the variables, redeploy, and start the old schedules (version `20261223.1`) again. When both runs pass, the owner deletes the Trigger.dev project. A later change removes the `live/` objects of the public bucket, the local `.trigger/` folder, and its `.gitignore` line.
+Follow the first setup above. Two jobs that write the same files at the same time can lose data, so pause the Trigger.dev `odin` and `nightly` schedules just before the deployment. Do that after the `odin` run of the hour ends, and run `odin` on Vercel before the next hour. Then no hour is lost. When a run fails on Vercel, remove the variables, redeploy, and start the old schedules (version `20261223.1`) again. When both runs pass, the owner deletes the Trigger.dev project. A later change removes the `live/` objects of the public bucket, the local `.trigger/` folder, and its `.gitignore` line.
