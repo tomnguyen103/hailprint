@@ -322,6 +322,14 @@ def test_a_null_count_drops_its_whole_county_and_keeps_the_others():
     assert set(frame["fips"]) == set(county.METRO_NAMES) - {"48201"}
 
 
+def test_a_snapshot_with_a_null_count_in_every_county_fails():
+    """An empty frame would name no slot, so a rerun would keep the old rows and report success."""
+    records = [_record(communitydescriptor=f, customers_out=None) for f in county.METRO_NAMES]
+
+    with pytest.raises(ValueError, match="no metro county"):
+        odin.snapshot(_answer(*records), SLOT)
+
+
 def test_a_utility_name_of_80_characters_passes_and_81_fails():
     frame = odin.snapshot(_answer(_record(name="u" * 80)), SLOT)
 

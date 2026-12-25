@@ -99,8 +99,8 @@ def snapshot(response: str | bytes, slot: datetime) -> pd.DataFrame:
     The utility is the `name` text before the comma. Records of one county and utility sum.
     A FIPS outside the metro drops. A metro county with no record gets one row with 0 and an
     empty utility: a successful fetch found no open incident there. A county with a null sum
-    gets no row at all. A body that is not an answer, a bad record, or a truncated answer raises
-    ValueError, so the slot stays a gap.
+    gets no row at all. A body that is not an answer, a bad record, a truncated answer, or an
+    answer with no count for any metro county raises ValueError, so the slot stays a gap.
     """
     try:
         document = json.loads(response)
@@ -132,6 +132,9 @@ def snapshot(response: str | bytes, slot: datetime) -> pd.DataFrame:
     # each count is 0 or more, so the grand total bounds every later int64 sum
     if sum(sums.values()) >= 2**63:
         raise ValueError("ODIN customers_out total is outside int64")
+    # an empty frame names no slot, so `merge` would keep the old rows of the slot
+    if unknown >= set(county.METRO_NAMES):
+        raise ValueError("ODIN answer holds a count for no metro county")
     covered = unknown | {fips for fips, _ in sums}
     sums.update({(fips, NO_INCIDENT): 0 for fips in county.METRO_NAMES if fips not in covered})
     frame = pd.DataFrame(
