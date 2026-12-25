@@ -182,7 +182,8 @@ test.describe("Breadcrumb contract", () => {
     await expect(page.locator(".breadcrumb li")).toHaveCount(1);
     await expect(page.locator('.breadcrumb li [aria-current="page"]')).toHaveText("Storms");
     releaseStorms();
-    await expect(page).toHaveURL(/\/storms\/2026-08-28\/map$/);
+    // the landing rule takes the newest storm with a power file
+    await expect(page).toHaveURL(/\/storms\/2024-03-21\/map$/);
 
     expect(consoleErrors).toEqual([]);
     expect(pageErrors).toEqual([]);
@@ -660,6 +661,8 @@ async function goTo(page: Page, path: string) {
 
 const STORM = "/storms/2026-08-28/map";
 const OTHER = "/storms/2026-06-02/map";
+// the one fixture storm with a power file and a report near the crop edge
+const POWER_STORM = "/storms/2024-03-21/map";
 
 test.describe("Map basemap assets (U-01)", () => {
   test.use({ viewport: { width: 1280, height: 900 } });
@@ -788,28 +791,11 @@ test.describe("Location pin and inspector", () => {
         });
       };
     });
-    const index = JSON.parse(await readFile(join(FIXTURES, "data", "storms.json"), "utf8"));
-    index.storms[0].files.power = "storms/2026-08-28/power.json";
-    const counties = ["48201", "48157", "48339", "48039", "48167", "48473", "48291", "48071"];
-    await page.route("**/data/storms.json*", (route) => route.fulfill({ json: index }));
-    const reports = await readFile(join(FIXTURES, "data", "storms", "2026-08-28", "reports.geojson"), "utf8");
-    const { receipt } = JSON.parse(reports);
-    await page.route(/\/2026-08-28\/power\.json/, (route) =>
-      route.fulfill({
-        json: {
-          receipt: receipt,
-          window: { start: "2026-08-28T12:00:00Z", step_minutes: 15, steps: 192 },
-          source: "eaglei",
-          utilities: null,
-          counties: counties.map((fips) => ({ fips, name: fips, customers: 1000, out: Array(192).fill(0) })),
-        },
-      }),
-    );
-    await page.goto(STORM);
+    await page.goto(POWER_STORM);
     await expect(page.locator(".map-frame .maplibregl-canvas")).toBeVisible();
     await page.waitForLoadState("networkidle");
     await page.getByRole("button", { name: "Pin location" }).click();
-    await goTo(page, "/storms/2026-08-28/data");
+    await goTo(page, POWER_STORM.replace("/map", "/data"));
     const county = page.locator(".pane select").first();
     await expect(county).toHaveValue("48201");
     await page.evaluate(() => (window as unknown as { answer: () => void }).answer());
@@ -894,5 +880,52 @@ test.describe("Storm pane states and overlays", () => {
 
     await goTo(page, "/storms/2026-08-28/map");
     await expect(page.locator(".timeline-empty-reports")).toHaveText("Reports not available");
+  });
+});
+
+test.describe("Storm date with a power file (T-03)", () => {
+  test.use({ viewport: { width: 1280, height: 900 } });
+
+  test("the county fill shows its legend and paints the map", async ({ page }) => {
+    test.skip(!existsSync("public/basemap.pmtiles"), "the map draws its canvas only with a basemap file");
+    // a colour that no other layer holds, so each pixel of it comes from the county fill
+    await page.addInitScript(() => {
+      document.addEventListener("DOMContentLoaded", () => {
+        const style = document.createElement("style");
+        const tokens = [1, 2, 3, 4, 5].map((n) => `--out-${n}: #ff00ff !important;`).join("");
+        style.textContent = `:root:root { ${tokens} }`;
+        document.head.append(style);
+      });
+    });
+    const painted = async () => {
+      const png = await page.locator(".map-frame .maplibregl-canvas").screenshot({
+        // the legend swatches use the same tokens
+        style: ".map-controls, .map-legends, .maplibregl-marker { visibility: hidden !important; }",
+      });
+      return page.evaluate(async (bytes) => {
+        const bitmap = await createImageBitmap(new Blob([new Uint8Array(bytes)], { type: "image/png" }));
+        const context = new OffscreenCanvas(bitmap.width, bitmap.height).getContext("2d")!;
+        context.drawImage(bitmap, 0, 0);
+        const { data } = context.getImageData(0, 0, bitmap.width, bitmap.height);
+        let count = 0;
+        for (let i = 0; i < data.length; i += 4) {
+          if (data[i]! - data[i + 1]! > 80 && data[i + 2]! - data[i + 1]! > 80) count += 1;
+        }
+        return count;
+      }, [...png]);
+    };
+
+    await page.goto(POWER_STORM);
+    await expect(page.getByRole("region", { name: "Customers without power" })).toContainText("Customers out");
+    await expect.poll(painted).toBeGreaterThan(1000);
+
+    await page.getByRole("radio", { name: "None" }).check();
+    await expect.poll(painted).toBe(0);
+  });
+
+  test("the Score tab counts the report near the crop edge", async ({ page }) => {
+    await page.goto(POWER_STORM.replace("/map", "/score"));
+    // Oracle: the storms.json entry that publish wrote, 8 scored and 1 excluded of 9 reports
+    await expect(page.locator(".pane")).toContainText("8 scored reports \u00b7 1 near crop edge");
   });
 });

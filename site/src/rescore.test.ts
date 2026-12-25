@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { DataError } from "./data/types";
 import type { Pairs, PairsClass, StormsIndex } from "./data/types";
+import { expectRows, golden } from "./fixtures/golden";
 import { rescore, skill } from "./rescore";
 import { RULER } from "./ruler";
 
@@ -151,6 +152,15 @@ describe("golden: rescore at R = 5 equals the published table", () => {
       });
     }
     expect(readdirSync(join(dataDir, "storms")).length).toBe(index.storms.length);
+  });
+});
+
+describe("golden of the committed fixture: rescore equals publish.rescore", () => {
+  it.each(Object.entries(golden.radii))("at R %s", (radius, want) => {
+    expect(golden.docs).toHaveLength(want.storms.length);
+    golden.docs.forEach((doc, i) => {
+      expectRows(rescore(doc, Number(radius)), want.storms[i]!, `R ${radius}, ${doc.receipt.storm_date}`);
+    });
   });
 });
 
