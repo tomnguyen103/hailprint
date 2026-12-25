@@ -53,7 +53,7 @@ def parse(text: str) -> gpd.GeoDataFrame:
             )
             for row in reader
         ]
-    except (TypeError, ValueError, csv.Error) as exc:
+    except (TypeError, ValueError, OverflowError, csv.Error) as exc:
         raise ValueError(f"SPC hail CSV has a malformed row: {exc!r:.80}") from exc
     frame = pd.DataFrame(rows, columns=[*COLUMNS, "lat", "lon"])
     return gpd.GeoDataFrame(

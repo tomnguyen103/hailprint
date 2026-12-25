@@ -2271,8 +2271,9 @@ def test_publish_skips_the_power_layer_of_a_power_file_with_an_infinite_count(en
         ("internet", "ioda", internet, "build"),
     ],
 )
+@pytest.mark.parametrize("error", [KeyError, TypeError, OSError])
 def test_a_date_with_a_bad_file_error_does_not_stop_the_later_date(
-    env, request, monkeypatch, capsys, command, boundary, module, name
+    env, request, monkeypatch, capsys, command, boundary, module, name, error
 ):
     if boundary:
         request.getfixturevalue(boundary)
@@ -2282,7 +2283,7 @@ def test_a_date_with_a_bad_file_error_does_not_stop_the_later_date(
 
     def failing_first(*args, **kwargs):
         if EARLIER in args:
-            raise KeyError("fips")
+            raise error("fips")
         return real(*args, **kwargs)
 
     monkeypatch.setattr(module, name, failing_first)
@@ -2291,7 +2292,8 @@ def test_a_date_with_a_bad_file_error_does_not_stop_the_later_date(
 
     captured = capsys.readouterr()
     assert captured.err.splitlines() == [
-        f"{EARLIER}: 'fips'",
+        f"{EARLIER}: {'fips' if error is OSError else repr(error('fips'))}",
         f"{command} failed for: {EARLIER}",
     ]
     assert captured.out.startswith(f"{LATER}: ")
+    assert list(getattr(env, command).glob(f"*{LATER}.parquet"))

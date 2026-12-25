@@ -28,7 +28,7 @@ def _check_url(url: str) -> None:
         raise ValueError(f"unsupported URL scheme: {url}")
 
 
-class _NoDowngradeRedirectHandler(urllib.request.HTTPRedirectHandler):
+class _HttpsOnlyRedirectHandler(urllib.request.HTTPRedirectHandler):
     """Let an HTTPS request redirect to HTTPS only, checked before urllib sends the next one."""
 
     def redirect_request(self, req, fp, code, msg, headers, newurl):  # noqa: PLR0913
@@ -40,7 +40,7 @@ class _NoDowngradeRedirectHandler(urllib.request.HTTPRedirectHandler):
 
 
 _STDLIB_URLOPEN = urllib.request.urlopen
-_opener = urllib.request.build_opener(_NoDowngradeRedirectHandler())
+_opener = urllib.request.build_opener(_HttpsOnlyRedirectHandler())
 _opener.addheaders = [("User-Agent", USER_AGENT)]
 
 
@@ -70,9 +70,9 @@ def time_left() -> float:
     return float("inf") if _deadline is None else _deadline - time.monotonic()
 
 
-def _need_time(pause: float = 0) -> float:
-    """The seconds until the limit; RuntimeError when they are not above `pause`."""
-    if (left := time_left()) <= pause:
+def _need_time() -> float:
+    """The seconds until the limit; RuntimeError when the limit is used up."""
+    if (left := time_left()) <= 0:
         raise RuntimeError("the time limit of the run is used up")
     return left
 
@@ -121,7 +121,8 @@ def _retry[T](attempt_once: Callable[[], T]) -> T:
 
     Any other 4xx raises at once. A numeric `Retry-After` (RFC 9110 10.2.3 delta-seconds) sets
     the sleep, at most `MAX_RETRY_AFTER_S`; any other value uses `BACKOFF_S`. A retried HTTP
-    error is closed before the sleep; the last error goes to the caller open.
+    error is closed before the sleep; the last error goes to the caller open. When the time
+    limit leaves no time for a retry, the caller gets a RuntimeError from the caught error.
     """
     # shortcut: no jitter in the backoff, upgrade if many parallel callers appear
     for attempt in range(TRIES):
@@ -133,13 +134,19 @@ def _retry[T](attempt_once: Callable[[], T]) -> T:
                 exc.code not in RETRY_CODES and exc.code < SERVER_ERROR_MIN
             ) or attempt == TRIES - 1:
                 raise
+            error = exc
             pause = _retry_after(exc.headers, pause)
             exc.close()
-        except (OSError, http.client.HTTPException):
+        except (OSError, http.client.HTTPException) as exc:
             # URLError, timeout, reset, or a short read (IncompleteRead) during the body read
             if attempt == TRIES - 1:
                 raise
-        _need_time(pause)  # a sleep to the limit or past it leaves no time for the next try
+            error = exc
+        # a sleep to the limit or past it leaves no time for the next try
+        if time_left() <= pause:
+            raise RuntimeError(
+                f"the time limit of the run leaves no time for a retry: {error}"
+            ) from error
         time.sleep(pause)
     raise AssertionError("unreachable: the last try returns or raises")
 
@@ -156,7 +163,8 @@ def _retry_after(headers: Any, default: float) -> float:
 def get(url: str, timeout: float = DEFAULT_TIMEOUT, max_bytes: int = MAX_BYTES) -> bytes:
     """Return the body. Retry a network error, a short read, or an HTTP 408, 429, or 5xx.
 
-    After the last try the last error propagates.
+    After the last try the last error propagates. When the time limit leaves no time for a
+    retry, a RuntimeError propagates.
     """
     _check_url(url)
 

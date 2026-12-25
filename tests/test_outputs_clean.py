@@ -146,7 +146,7 @@ def test_site_shell_and_public_files_hold_no_forbidden_word():
     texts = [paths.ROOT / "site" / "index.html"] + [
         path
         for path in (paths.ROOT / "site" / "public").rglob("*")
-        if path.suffix in (".geojson", ".js", ".svg", ".json", ".txt", ".html", ".webmanifest")
+        if path.is_file() and path.suffix not in (".pmtiles", ".png", ".ico")
     ]
     hits = [p for p in texts if FORBIDDEN_WORD in p.read_text(encoding="utf-8").lower()]
     assert hits == []

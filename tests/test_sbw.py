@@ -312,3 +312,22 @@ def test_parse_holds_an_eventid_at_the_int64_bound_and_rejects_one_above_it():
 def test_parse_raises_value_error_naming_an_infinite_eventid():
     with pytest.raises(ValueError, match=r"warning inf has a malformed value"):
         sbw.parse(_with_eventid(float("inf")), STORM_DATE)
+
+
+@pytest.mark.parametrize(
+    ("key", "value"),
+    [
+        ("product_id", ["a"]),
+        ("event_label", {"a": 1}),
+        ("eventid", True),
+        ("eventid", 12.7),
+    ],
+)
+def test_parse_rejects_a_property_of_the_wrong_type(key, value):
+    document = feed()
+    next(f for f in document["features"] if f["properties"]["eventid"] == 101)["properties"][
+        key
+    ] = value
+
+    with pytest.raises(ValueError, match="warning "):
+        sbw.parse(json.dumps(document), STORM_DATE)

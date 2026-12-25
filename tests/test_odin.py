@@ -168,8 +168,15 @@ def test_a_record_without_a_field_fails_the_whole_snapshot():
 def test_a_county_sum_outside_int64_fails_the_snapshot():
     half = _record(customers_out=2**62)
 
-    with pytest.raises(ValueError, match="ODIN customers_out sum of 48201"):
+    with pytest.raises(ValueError, match="outside int64"):
         odin.snapshot(_answer(half, half), SLOT)
+
+
+def test_a_total_of_two_utilities_outside_int64_fails_the_snapshot():
+    records = [_record(customers_out=2**62, name=f"UTILITY {i},{i}") for i in range(2)]
+
+    with pytest.raises(ValueError, match="outside int64"):
+        odin.snapshot(_answer(*records), SLOT)
 
 
 def test_a_truncated_answer_fails_the_snapshot_instead_of_summing_part_of_the_counties():

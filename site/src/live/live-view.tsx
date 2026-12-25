@@ -150,8 +150,7 @@ export function LiveViewContent({
           {live.power.counties.map((county) => (
             <div key={county.fips} class="live-county">
               <dt>{county.name}</dt>
-              {/* the feed rounds a small share to 0, and a count above 0 never reads as 0% */}
-              <dd>{`${formatCount(county.customers_out)} (${county.customers_out > 0 && county.share_out === 0 ? "<0.1%" : percentText(county.share_out)})`}</dd>
+              <dd>{`${formatCount(county.customers_out)} (${percentText(county.share_out, county.customers_out > 0)})`}</dd>
             </div>
           ))}
         </dl>

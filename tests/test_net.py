@@ -274,18 +274,17 @@ def test_get_and_open_stream_reject_https_to_http_downgrade(monkeypatch):
 
 def test_redirect_handler_rejects_https_to_http_before_following():
     req = net.urllib.request.Request(URL)
-    handler = net._NoDowngradeRedirectHandler()
+    handler = net._HttpsOnlyRedirectHandler()
     with pytest.raises(RuntimeError, match="redirect left https"):
         handler.redirect_request(req, None, 302, "Found", {}, "http://example.test/insecure.csv")
 
 
-@pytest.mark.parametrize("target", ["ftp://host/x", "http://host/x"])
-def test_redirect_handler_lets_an_https_request_go_to_https_only(target):
+def test_redirect_handler_lets_an_https_request_go_to_https_only():
     req = net.urllib.request.Request(URL)
-    handler = net._NoDowngradeRedirectHandler()
+    handler = net._HttpsOnlyRedirectHandler()
 
     with pytest.raises(RuntimeError, match="redirect left https"):
-        handler.redirect_request(req, None, 302, "Found", {}, target)
+        handler.redirect_request(req, None, 302, "Found", {}, "ftp://host/x")
     followed = handler.redirect_request(req, None, 302, "Found", {}, "https://host/x")
     assert followed.full_url == "https://host/x"
 
@@ -435,3 +434,14 @@ def test_net_does_not_install_global_urllib_opener(monkeypatch):
     monkeypatch.setattr(urllib.request, "install_opener", lambda opener: calls.append(opener))
     importlib.reload(net)
     assert calls == []
+
+
+def test_a_retry_that_the_limit_refuses_names_the_http_error(monkeypatch):
+    error = _http(429, {"Retry-After": "30"})
+    _, sleeps = _script(monkeypatch, error)
+
+    with net.time_limit(25), pytest.raises(RuntimeError, match="429") as exc:
+        net.get(URL)
+
+    assert exc.value.__cause__ is error
+    assert sleeps == []

@@ -105,7 +105,15 @@ def parse(text: str, storm_date: date) -> gpd.GeoDataFrame:
             raise ValueError(f"warning {_show(eventid)} has no geometry")
         try:
             row = {key: props[FEED_KEY.get(key, key)] for key in ALLOWED}
-            row["eventid"] = int(row["eventid"])
+            # a list or an object breaks the sort and the drop of duplicate rows with a TypeError
+            for key in ("event_label", "product_id"):
+                if not isinstance(row[key], str):
+                    raise ValueError(f"{key} {_show(row[key])} is not text")
+            raw = row["eventid"]
+            # int() would store True as 1 and 12.7 as 12
+            if isinstance(raw, bool) or (isinstance(raw, float) and not raw.is_integer()):
+                raise ValueError(f"eventid {_show(raw)} is not a whole number")
+            row["eventid"] = int(raw)
             if not -(2**63) <= row["eventid"] < 2**63:
                 raise ValueError("eventid is outside int64")
             row["polygon_begin"] = pd.to_datetime(row["polygon_begin"], utc=True)

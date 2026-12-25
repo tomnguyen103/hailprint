@@ -127,7 +127,9 @@ def run_dates(
         try:
             built = build(storm_date)
         except errors as exc:
-            print(f"{storm_date}: {exc}", file=sys.stderr)
+            # the text of a KeyError or a TypeError alone does not name the fault
+            text = exc if isinstance(exc, (RuntimeError, ValueError, OSError)) else repr(exc)
+            print(f"{storm_date}: {text}", file=sys.stderr)
             tally.failed.append(storm_date)
             continue
         (tally.done if built else tally.skipped).append(storm_date)
