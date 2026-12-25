@@ -135,7 +135,7 @@ export function ReportClassifierTable({
                 const distText = swathDistance(r.dist_m);
                 return (
                   <tr key={r.id} data-outcome={r.outcome}>
-                    <td>
+                    <th scope="row">
                       <div class="report-cell">
                         <button
                           type="button"
@@ -148,7 +148,7 @@ export function ReportClassifierTable({
                         </button>
                         {r.location ? <span class="report-loc">{r.location}</span> : null}
                       </div>
-                    </td>
+                    </th>
                     <td class="num">
                       <span class="mono">{formatInches(r.size_in)}</span> ({objectForSize(r.size_in)})
                     </td>

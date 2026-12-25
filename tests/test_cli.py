@@ -1469,6 +1469,21 @@ def test_two_odin_runs_in_one_slot_leave_one_row_per_fips_and_utility(env, odin_
     assert list(env.odin.glob("*.tmp")) == []
 
 
+def test_a_partial_odin_rerun_keeps_the_old_count_and_names_the_county(env, odin_feed, capsys):
+    assert cli.main(["odin"]) == 0
+    answer = json.loads(odin_feed.body)
+    for record in answer["results"]:
+        if record["communitydescriptor"] == "48201":
+            record["customers_out"] = None
+    odin_feed.body = json.dumps(answer).encode()
+
+    assert cli.main(["odin"]) == 0
+
+    frame = pd.read_parquet(_odin_file(env))
+    assert frame.loc[frame["fips"] == "48201", "customers_out"].tolist() == [714]
+    assert "ODIN gave no count for: Harris" in capsys.readouterr().err
+
+
 def test_a_later_slot_adds_its_rows_to_the_day_file(env, odin_feed):
     cli.main(["odin"])
     first = pd.read_parquet(_odin_file(env))

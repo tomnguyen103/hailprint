@@ -68,7 +68,7 @@ Domain terms for Hailprint. Code, tests, docs, commits, and chat use these names
 | Replay frame | One cropped MESH frame of the 2-minute product inside a storm date, for an animation. Cut in PR G: about 720 CONUS GRIB2 files, about 1 GB per storm date (`docs/DECISIONS.md` row 8). |
 | Impact window | 12:00 UTC on storm date D to 12:00 UTC on D+2: 192 steps of 15 minutes. The first 96 steps are the convective day. |
 | Step | One 15-minute interval of the impact window, named by its start time in UTC and numbered 0 to 191. Step 0 starts at 12:00 UTC on D. |
-| Slot | The quarter hour at or before the fetch time of an ODIN snapshot, in UTC (`odin.slot_of`). A rerun of a slot replaces its rows. A step reads the snapshot whose slot equals the step start. |
+| Slot | The quarter hour at or before the fetch time of an ODIN snapshot, in UTC (`odin.slot_of`). A rerun of a slot replaces the rows of each county that has a count. A step reads the snapshot whose slot equals the step start. |
 | Warning polygon | One NWS storm-based warning polygon (`SV`, `TO`, or `FF`, significance `W`) from WFO HGX, with its begin and end time. `hailprint warnings` stores them per storm date. |
 | Impact layer | A map layer with a time axis. There are three: the warnings layer, the power layer, and the internet layer. |
 | Fill spec | `FillSpec` in `site/src/impact/fill-spec.ts`: the edges, bin names, labels, and bin function (`binOf`) of the county fill of one impact layer. `POWER_FILL` and `NET_FILL` are the two fill specs. |

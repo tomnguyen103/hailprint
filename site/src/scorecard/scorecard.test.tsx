@@ -400,7 +400,7 @@ describe("Scorecard empty cohort and ThresholdCurve roving Tab stop (US-12.1, US
         host2 as unknown as HTMLElement,
       ),
     );
-    const classifierHeaders = findDomNodes(host2, (n) => n.tagName === "TH");
+    const classifierHeaders = findDomNodes(host2, (n) => n.tagName === "TH" && n["scope"] === "col");
     expect(classifierHeaders).toHaveLength(4);
   });
 

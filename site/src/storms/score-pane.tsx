@@ -91,7 +91,7 @@ export function ScorePane({
             <tbody>
               {table.rows.map((r) => (
                 <tr key={r.threshold_mm}>
-                  <td>
+                  <th scope="row">
                     <button
                       type="button"
                       class="class-pick"
@@ -103,7 +103,7 @@ export function ScorePane({
                     >
                       &ge; {formatInches(r.threshold_in)}
                     </button>
-                  </td>
+                  </th>
                   {(["csi", "hss"] as const).map((m) => (
                     <td key={m} class="num">
                       <MetricText value={r[m]} />
@@ -139,4 +139,4 @@ export function ScorePane({
       />
     </>
   );
-}
+}

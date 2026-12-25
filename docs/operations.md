@@ -36,7 +36,7 @@ The network reads of a scheduled run stop after 180 s, so that publish and uploa
 `cloud odin`:
 
 1. Downloads the ODIN file of today and of the next UTC day (`derived/odin/odin-<YYYY-MM-DD>.parquet`) when they are present.
-2. Runs `odin` to add one snapshot to the file under its 15-minute slot. A second run in the same slot replaces the rows of that slot. The schedule runs hourly, so an ODIN-sourced power file is null at three steps of each hour.
+2. Runs `odin` to add one snapshot to the file under its 15-minute slot. A second run in the same slot replaces the rows of each county that has a count. The schedule runs hourly, so an ODIN-sourced power file is null at three steps of each hour.
 3. Uploads only the slot, post-slot, and next-day ODIN keys. `nightly` never uploads `derived/odin/`, so the two schedules never race.
 
 In the public bucket, `nightly` and `backfill` read, write, and delete only the published file names, so they leave `live/` alone.

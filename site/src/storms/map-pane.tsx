@@ -51,6 +51,17 @@ export function isPickForStorm(pick: DatedPick | null, stormDate: string): pick 
   return pick !== null && pick.date === stormDate;
 }
 
+/** The data of a load. A new publish loads the file again, and the old data of the same date stays until then. */
+function useHeld<T>(load: Load<T>, date: string): T | null {
+  const last = useRef<{ date: string; data: T } | null>(null);
+  if (load.status === "ready") last.current = { date, data: load.data };
+  if (load.status === "error" || last.current?.date !== date) return null;
+  return last.current.data;
+}
+
+/** The pin whose sheet has opened. It outlives the pane, because another tab unmounts the pane. */
+let openedPin = "";
+
 export function MapPane({ storm, runTime, reports, power, internet, step, onStep, fips, onCounty }: Props) {
   const keyOf = (file: string) => (runTime ? `${runTime}:${file}` : file);
   const swath = useLoad(keyOf(storm.files.swath), (signal) =>
@@ -79,15 +90,15 @@ export function MapPane({ storm, runTime, reports, power, internet, step, onStep
   if (carried.current && carried.current.date !== storm.storm_date) carried.current = null;
   const stormDateRef = useRef(storm.storm_date);
   stormDateRef.current = storm.storm_date;
-  // a new publish reloads the swath of the same date; the old one stays until the new one is ready
-  const lastSwath = useRef<{ date: string; data: SwathFile } | null>(null);
-  if (swath.status === "ready") lastSwath.current = { date: storm.storm_date, data: swath.data };
-  const held = swath.status === "loading" && lastSwath.current?.date === storm.storm_date ? lastSwath.current.data : null;
-  const swathData = swath.status === "ready" ? swath.data : held;
+  const swathData = useHeld(swath, storm.storm_date);
+  const reportsData = useHeld(reports, storm.storm_date);
+  const warningsData = useHeld(warnings, storm.storm_date);
+  const powerData = useHeld(power, storm.storm_date);
+  const internetData = useHeld(internet, storm.storm_date);
   const swathRef = useRef<SwathFile | null>(null);
   swathRef.current = swathData;
   const reportsRef = useRef<ReportsFile | null>(null);
-  reportsRef.current = reports.status === "ready" ? reports.data : null;
+  reportsRef.current = reportsData;
   const outlinesRef = useRef<FeatureCollection<MultiPolygon> | null>(null);
   const onCountyRef = useRef(onCounty);
   onCountyRef.current = onCounty;
@@ -120,10 +131,6 @@ export function MapPane({ storm, runTime, reports, power, internet, step, onStep
   });
 
   // Data: the latest swath, reports, and county go to the sources; the camera fits the swath.
-  const reportsData = reports.status === "ready" ? reports.data : null;
-  const warningsData = warnings.status === "ready" ? warnings.data : null;
-  const powerData = power.status === "ready" ? power.data : null;
-  const internetData = internet.status === "ready" ? internet.data : null;
   const outlines: FeatureCollection<MultiPolygon> | null = metro.status === "ready" ? metro.data : null;
   const countyData = useMemo(() => (outlines !== null ? harrisFeature(outlines) : null), [outlines]);
   outlinesRef.current = outlines;
@@ -139,7 +146,6 @@ export function MapPane({ storm, runTime, reports, power, internet, step, onStep
     if (ready) handle.current?.setFill(fill, fill === "internet" ? internetData : powerData, step);
   }, [ready, fill, powerData, internetData, step]);
   const camera = useRef<{ map: MapHandle; date: string; pin: string } | null>(null);
-  const openedPin = useRef("");
   useEffect(() => {
     if (!ready || !handle.current || !swathData) return;
     // a new publish reloads the swath of the same date; the camera and the pick of the reader stay
@@ -148,8 +154,8 @@ export function MapPane({ storm, runTime, reports, power, internet, step, onStep
     const sameView = last !== null && last.map === handle.current && last.date === storm.storm_date;
     if (sameView && last.pin === pinKey) return;
     camera.current = { map: handle.current, date: storm.storm_date, pin: pinKey };
-    const opened = openedPin.current === pinKey;
-    openedPin.current = pinKey;
+    const opened = openedPin === pinKey;
+    openedPin = pinKey;
     if (carried.current) {
       handle.current.flyTo(carried.current.lngLat, PIN_ZOOM);
       pickCoordinate(carried.current.lngLat);
@@ -243,7 +249,7 @@ export function MapPane({ storm, runTime, reports, power, internet, step, onStep
         handle.current?.setPoint(next.pin.lngLat);
         handle.current?.flyTo(next.pin.lngLat, PIN_ZOOM);
         // the map can be not ready, so the camera effect does not record this sheet
-        openedPin.current = next.pin.lngLat.join();
+        openedPin = next.pin.lngLat.join();
         pickCoordinate(next.pin.lngLat);
       }
     });
@@ -333,7 +339,7 @@ export function MapPane({ storm, runTime, reports, power, internet, step, onStep
                 class="button button-small"
                 aria-label="Inspect map centre"
                 title="Inspect map centre"
-                disabled={!ready}
+                disabled={!ready || swathData === null}
                 onClick={() => {
                   const centre = handle.current?.map.getCenter();
                   if (centre) pickCoordinate([centre.lng, centre.lat]);

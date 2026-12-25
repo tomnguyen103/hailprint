@@ -617,6 +617,17 @@ def test_wcm_zip_rejects_oversized_uncompressed_entry(tmp_path, monkeypatch):
         _harris_days(path)
 
 
+def test_an_oversized_cached_zip_is_refused_before_its_full_read(tmp_path, monkeypatch):
+    path = _wcm_csv(tmp_path)
+    raw = path.read_bytes()
+    monkeypatch.setattr(candidates, "MAX_WCM_UNCOMPRESSED_BYTES", 10)
+    monkeypatch.setattr(zipfile.ZipFile, "testzip", lambda self: pytest.fail("a full read"))
+    monkeypatch.setattr(urllib.request, "urlopen", _fake_urlopen(raw))
+
+    with pytest.raises(RuntimeError, match="zip uncompressed size exceeds 10 bytes"):
+        candidates.fetch_database(path)
+
+
 def test_wcm_chunk_selection_handles_unsorted_dates_midnight_rollovers_nulls_and_non_iso(
     tmp_path, monkeypatch
 ):

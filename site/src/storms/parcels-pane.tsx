@@ -107,7 +107,7 @@ function ParcelsTable({
                   const inches = formatInches(m.threshold_in);
                   return (
                     <tr key={m.threshold_mm}>
-                      <td>
+                      <th scope="row">
                         <div class="class-pick-item">
                           <button
                             type="button"
@@ -124,7 +124,7 @@ function ParcelsTable({
                           </button>
                           <span class="class-object">{obj}</span>
                         </div>
-                      </td>
+                      </th>
                       <td class="num">{formatCount(count)}</td>
                       <td>
                         <ReceiptChip receipt={zip.data.receipt} file={FILE} />
@@ -182,7 +182,7 @@ function ParcelsTable({
                     ) : (
                       filteredRows.map((row) => (
                         <tr key={row.zip}>
-                          <td>
+                          <th scope="row">
                             {row.zip === "unknown" || !index ? (
                               <span
                                 class="mono"
@@ -204,7 +204,7 @@ function ParcelsTable({
                                 {row.zip}
                               </button>
                             )}
-                          </td>
+                          </th>
                           <td class="num">{formatCount(row.parcel_count)}</td>
                           <td class="num">{(row.share * 100).toFixed(1)}%</td>
                         </tr>
@@ -266,7 +266,7 @@ function ParcelsTable({
                   <tbody>
                     {ledgerEntries.map((entry) => (
                       <tr key={entry.storm_date} data-active={entry.storm_date === stormDate}>
-                        <td>
+                        <th scope="row">
                           <button
                             type="button"
                             class="button button-small mono"
@@ -275,7 +275,7 @@ function ParcelsTable({
                           >
                             {entry.storm_date}
                           </button>
-                        </td>
+                        </th>
                         <td class="num">{formatCount(entry.parcel_count)}</td>
                         <td class="num">{formatCount(entry.storm_total)}</td>
                         <td class="num">{(entry.share * 100).toFixed(1)}%</td>

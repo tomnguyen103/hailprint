@@ -536,8 +536,9 @@ def odin_snapshot() -> Path:
     """Add one ODIN snapshot to the file of its UTC day, keyed by the 15-minute slot.
 
     A failed fetch, a bad answer, or an unreadable day file writes nothing and exits 1.
-    A rerun in one slot replaces the rows of that slot. A run that finds the ODIN lock held
-    exits 1, so two overlapping runs never merge from the same stale day file.
+    A rerun in one slot replaces the rows of each county that has a count.
+    A run that finds the ODIN lock held exits 1, so two overlapping runs never merge from the
+    same stale day file.
     """
     slot = odin.slot_of(_utc_now())
     fresh = odin.snapshot(odin.fetch(), slot)
@@ -549,6 +550,10 @@ def odin_snapshot() -> Path:
             raise ValueError(f"{path}: not a readable ODIN day file: {exc}") from exc
         written = files.write_atomic(odin.merge(existing, fresh), path, odin.METADATA)
     print(f"{slot:%Y-%m-%d %H:%M} UTC: {len(fresh)} rows")
+    unknown = sorted(set(county.METRO_NAMES) - set(fresh["fips"]))
+    if unknown:
+        names = ", ".join(county.METRO_NAMES[fips] for fips in unknown)
+        print(f"ODIN gave no count for: {names}", file=sys.stderr)
     return written
 
 

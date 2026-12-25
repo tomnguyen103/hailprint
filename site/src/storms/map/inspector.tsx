@@ -19,7 +19,7 @@ import { href } from "../../router";
 import { objectName } from "../../ruler";
 import { Link } from "../../shell/link";
 import { ReceiptChip } from "../../shell/receipt-chip";
-import { useEscape, useModalFocusTrap } from "../../shell/modal-focus";
+import { modalIsOpen, useEscape, useModalFocusTrap } from "../../shell/modal-focus";
 import { PHONE, useMedia } from "../../state/media";
 import { clearPin, getPinState, isMetroCoordinate, setPin, usePin } from "../../state/pin";
 import {
@@ -505,9 +505,9 @@ export function Inspector(props: InspectorProps) {
 
   useEffect(() => {
     // from 768 to 1279 px the panel sits below the map, and a scroll to it takes the map off the screen
-    if (!isMobile) panel.current?.focus({ preventScroll: true });
+    if (!isMobile && !modalIsOpen()) panel.current?.focus({ preventScroll: true });
   }, [props.onClose]);
-  useEscape(true, props.onClose);
+  useEscape(true, props.onClose, true);
 
   return (
     <InspectorView
