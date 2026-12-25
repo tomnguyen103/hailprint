@@ -140,12 +140,19 @@ def test_site_source_holds_no_forbidden_word():
     assert hits == []
 
 
+# the legal text of third parties, which a licence forbids to change
+BASEMAP = paths.ROOT / "site" / "public" / "basemap"
+LICENCES = (BASEMAP / "fonts" / "OFL.txt", BASEMAP / "sprites" / "LICENSE.md")
+
+
 def test_site_shell_and_public_files_hold_no_forbidden_word():
     """US-05.6"""
     texts = [paths.ROOT / "site" / "index.html"] + [
         path
         for path in (paths.ROOT / "site" / "public").rglob("*")
-        if path.is_file() and path.suffix not in (".pmtiles", ".png", ".ico")
+        if path.is_file()
+        and path.suffix not in (".pmtiles", ".png", ".ico", ".pbf")
+        and path not in LICENCES
     ]
     hits = [p for p in texts if FORBIDDEN_WORD in p.read_text(encoding="utf-8").lower()]
     assert hits == []
