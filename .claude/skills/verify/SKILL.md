@@ -28,3 +28,5 @@ Each line reads `<scenario> — <route or command> — <expected result>`.
 - In-app API US-01.1 — `GET /api/live` on the deployed site — 200 with the four parts; a second request gives `x-vercel-cache: HIT`.
 - In-app API US-01.3 — `GET /api/live?x=1` — 400 and `no-store`.
 - In-app API US-03.6 — `GET` and `POST /api/odin` on the public site — no run starts.
+- Review 2026-12-24 US-03.1 — `/live` with a county count above 0 and a share of 0 — the county row reads `<0.1%`.
+- Review 2026-12-24 US-04.1 — `/storms/2024-05-28/map`, click the map, Pin point, then Unpin — the inspector stays open and the camera does not move.
