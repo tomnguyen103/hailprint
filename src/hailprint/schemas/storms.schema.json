@@ -88,13 +88,13 @@
             "additionalProperties": false,
             "required": ["swath", "reports", "pairs", "zip_counts", "power", "internet", "warnings"],
             "properties": {
-              "swath": { "$ref": "#/$defs/swath_file" },
-              "reports": { "$ref": "#/$defs/reports_file" },
-              "pairs": { "$ref": "#/$defs/pairs_file" },
-              "zip_counts": { "oneOf": [{ "$ref": "#/$defs/zip_counts_file" }, { "type": "null" }] },
-              "power": { "oneOf": [{ "$ref": "#/$defs/power_file" }, { "type": "null" }] },
-              "internet": { "oneOf": [{ "$ref": "#/$defs/internet_file" }, { "type": "null" }] },
-              "warnings": { "oneOf": [{ "$ref": "#/$defs/warnings_file" }, { "type": "null" }] }
+              "swath": { "$ref": "#/$defs/geojson_file", "pattern": "/swath\\.geojson$" },
+              "reports": { "$ref": "#/$defs/geojson_file", "pattern": "/reports\\.geojson$" },
+              "pairs": { "$ref": "#/$defs/json_file", "pattern": "/pairs\\.json$" },
+              "zip_counts": { "oneOf": [{ "$ref": "#/$defs/json_file", "pattern": "/zip-counts\\.json$" }, { "type": "null" }] },
+              "power": { "oneOf": [{ "$ref": "#/$defs/json_file", "pattern": "/power\\.json$" }, { "type": "null" }] },
+              "internet": { "oneOf": [{ "$ref": "#/$defs/json_file", "pattern": "/internet\\.json$" }, { "type": "null" }] },
+              "warnings": { "oneOf": [{ "$ref": "#/$defs/geojson_file", "pattern": "/warnings\\.geojson$" }, { "type": "null" }] }
             }
           }
         }
@@ -102,12 +102,7 @@
     }
   },
   "$defs": {
-    "swath_file": { "type": "string", "pattern": "^storms/\\d{4}-\\d{2}-\\d{2}/swath\\.geojson$" },
-    "reports_file": { "type": "string", "pattern": "^storms/\\d{4}-\\d{2}-\\d{2}/reports\\.geojson$" },
-    "pairs_file": { "type": "string", "pattern": "^storms/\\d{4}-\\d{2}-\\d{2}/pairs\\.json$" },
-    "zip_counts_file": { "type": "string", "pattern": "^storms/\\d{4}-\\d{2}-\\d{2}/zip-counts\\.json$" },
-    "power_file": { "type": "string", "pattern": "^storms/\\d{4}-\\d{2}-\\d{2}/power\\.json$" },
-    "internet_file": { "type": "string", "pattern": "^storms/\\d{4}-\\d{2}-\\d{2}/internet\\.json$" },
-    "warnings_file": { "type": "string", "pattern": "^storms/\\d{4}-\\d{2}-\\d{2}/warnings\\.geojson$" }
+    "geojson_file": { "type": "string", "pattern": "^storms/\\d{4}-\\d{2}-\\d{2}/[a-z-]+\\.geojson$" },
+    "json_file": { "type": "string", "pattern": "^storms/\\d{4}-\\d{2}-\\d{2}/[a-z-]+\\.json$" }
   }
 }
