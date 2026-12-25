@@ -797,6 +797,41 @@ test.describe("Location pin and inspector", () => {
       await expect(page.getByRole("button", { name: "Clear pin" })).toBeVisible();
       await expect(page.locator(".inspector")).toHaveCount(0);
     });
+
+    test("the sheet stays closed after a visit to another tab (U-11)", async ({ page }) => {
+      await page.goto(STORM);
+      await page.getByRole("button", { name: "Pin location" }).click();
+      await page.locator(".inspector").getByRole("button", { name: "Close" }).click();
+      await goTo(page, STORM.replace("/map", "/score"));
+      await expect(page.locator(".map-frame")).toHaveCount(0);
+      await goTo(page, STORM);
+      await expect(page.getByRole("button", { name: "Clear pin" })).toBeVisible();
+      await page.waitForLoadState("networkidle");
+      await page.waitForTimeout(800);
+      await expect(page.locator(".inspector")).toHaveCount(0);
+    });
+  });
+
+  test("a late location answer leaves the search dialog in front (U-08)", async ({ page }) => {
+    await page.addInitScript(() => {
+      navigator.geolocation.getCurrentPosition = (success) => {
+        Object.assign(window, {
+          answer: () => success({ coords: { longitude: -95.37, latitude: 29.76, accuracy: 5 } } as GeolocationPosition),
+        });
+      };
+    });
+    await page.goto(STORM);
+    await page.waitForLoadState("networkidle");
+    await page.getByRole("button", { name: "Pin location" }).click();
+    await page.keyboard.press("Control+k");
+    const dialog = page.locator(".search-dialog");
+    await expect(dialog).toBeVisible();
+    await page.evaluate(() => (window as unknown as { answer: () => void }).answer());
+    await expect(page.locator(".inspector")).toBeVisible();
+    await expect(dialog.locator(":focus")).toHaveCount(1);
+    await page.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
+    await expect(page.locator(".inspector")).toBeVisible();
   });
 
   test("a location answer after the map tab closes picks nothing (U-11)", async ({ page }) => {

@@ -70,6 +70,7 @@ export function usePolledLoad<T>(
       return;
     }
     let live = true;
+    const left = new AbortController();
     const isVisible = () => (document.visibilityState ?? "visible") === "visible";
     const early = earlyRefresh(() => refresh(false), currentRef.current.followUp);
     const arm = (data: T) => early.check(currentRef.current.runTimeOf(data));
@@ -79,7 +80,7 @@ export function usePolledLoad<T>(
       if (!live || !isVisible()) return;
       const { key: curKey, start: curStart, runTimeOf: curRunTimeOf } = currentRef.current;
       runRefresh
-        .current(curStart)
+        .current(() => curStart(left.signal))
         .then((next) => {
           if (!live) return;
           setNow(new Date());
@@ -114,6 +115,7 @@ export function usePolledLoad<T>(
     document.addEventListener("visibilitychange", onVisibility);
     return () => {
       live = false;
+      left.abort();
       window.clearInterval(timer);
       early.cancel();
       armRef.current = null;

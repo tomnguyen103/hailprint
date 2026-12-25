@@ -51,6 +51,9 @@ export function isPickForStorm(pick: DatedPick | null, stormDate: string): pick 
   return pick !== null && pick.date === stormDate;
 }
 
+/** The pin whose sheet has opened. It outlives the pane, because another tab unmounts the pane. */
+let openedPin = "";
+
 export function MapPane({ storm, runTime, reports, power, internet, step, onStep, fips, onCounty }: Props) {
   const keyOf = (file: string) => (runTime ? `${runTime}:${file}` : file);
   const swath = useLoad(keyOf(storm.files.swath), (signal) =>
@@ -139,7 +142,6 @@ export function MapPane({ storm, runTime, reports, power, internet, step, onStep
     if (ready) handle.current?.setFill(fill, fill === "internet" ? internetData : powerData, step);
   }, [ready, fill, powerData, internetData, step]);
   const camera = useRef<{ map: MapHandle; date: string; pin: string } | null>(null);
-  const openedPin = useRef("");
   useEffect(() => {
     if (!ready || !handle.current || !swathData) return;
     // a new publish reloads the swath of the same date; the camera and the pick of the reader stay
@@ -148,8 +150,8 @@ export function MapPane({ storm, runTime, reports, power, internet, step, onStep
     const sameView = last !== null && last.map === handle.current && last.date === storm.storm_date;
     if (sameView && last.pin === pinKey) return;
     camera.current = { map: handle.current, date: storm.storm_date, pin: pinKey };
-    const opened = openedPin.current === pinKey;
-    openedPin.current = pinKey;
+    const opened = openedPin === pinKey;
+    openedPin = pinKey;
     if (carried.current) {
       handle.current.flyTo(carried.current.lngLat, PIN_ZOOM);
       pickCoordinate(carried.current.lngLat);
@@ -243,7 +245,7 @@ export function MapPane({ storm, runTime, reports, power, internet, step, onStep
         handle.current?.setPoint(next.pin.lngLat);
         handle.current?.flyTo(next.pin.lngLat, PIN_ZOOM);
         // the map can be not ready, so the camera effect does not record this sheet
-        openedPin.current = next.pin.lngLat.join();
+        openedPin = next.pin.lngLat.join();
         pickCoordinate(next.pin.lngLat);
       }
     });

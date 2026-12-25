@@ -47,15 +47,22 @@ const modalStack: RefObject<HTMLElement>[] = [];
 /** Every open overlay, modal or not, in the order that it opened. */
 const escapeStack: object[] = [];
 
-/** While `active` is true, one Escape closes this overlay only if it is the last one that opened. */
-export function useEscape(active: boolean, onEscape: () => void): void {
+/** True while a modal drawer or dialog holds the focus. */
+export const modalIsOpen = (): boolean => modalStack.length > 0;
+
+/**
+ * While `active` is true, one Escape closes this overlay only if it is the last one that opened.
+ * An overlay with `under` can open from a late answer behind an open dialog, so it answers last.
+ */
+export function useEscape(active: boolean, onEscape: () => void, under = false): void {
   // a new callback identity must not move the overlay to the top of the stack
   const callback = useRef(onEscape);
   callback.current = onEscape;
   useEffect(() => {
     if (!active) return;
     const entry = {};
-    escapeStack.push(entry);
+    if (under) escapeStack.unshift(entry);
+    else escapeStack.push(entry);
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== "Escape" || event.defaultPrevented || escapeStack[escapeStack.length - 1] !== entry) return;
       event.preventDefault();
@@ -69,7 +76,7 @@ export function useEscape(active: boolean, onEscape: () => void): void {
       escapeStack.splice(escapeStack.indexOf(entry), 1);
       document.removeEventListener?.("keydown", onKey, true);
     };
-  }, [active]);
+  }, [active, under]);
 }
 
 /** Move focus into `root` when `activeModal` becomes true, trap Tab at document level, and restore focus to the opener on close. */

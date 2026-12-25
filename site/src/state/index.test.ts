@@ -189,6 +189,26 @@ describe("useIndex", () => {
     }
   });
 
+  it("aborts a background refresh when the reader leaves (S-01)", async () => {
+    const signals: (AbortSignal | null | undefined)[] = [];
+    setFetch((_input, init) => {
+      signals.push(init?.signal);
+      return signals.length === 1 ? Promise.resolve(jsonResponse(makeIndex(["2024-05-28"]))) : new Promise(() => {});
+    });
+    function Probe() {
+      useIndex();
+      return null;
+    }
+    await act(() => render(h(Probe, null), host));
+    await act(async () => void (await vi.advanceTimersByTimeAsync(10)));
+    await act(async () => void (await vi.advanceTimersByTimeAsync(REFRESH_MS)));
+    expect(signals).toHaveLength(2);
+
+    await act(() => render(null, host));
+    await vi.advanceTimersByTimeAsync(10);
+    expect(signals[1]?.aborted).toBe(true);
+  });
+
   it("does not overwrite a newer refreshed index if the initial load settles later", async () => {
     let resolveInitial!: (r: Response) => void;
     let calls = 0;

@@ -34,6 +34,7 @@ describe("phone targets and text size (U-14)", () => {
   it("sets 16 px text on each text field and select, so iOS does not zoom on focus", () => {
     expect(rules(phone(shell), ".search-input")).toMatch(/font-size:\s*16px/);
     expect(rules(phone(tryCss), ".scope-select select")).toMatch(/font-size:\s*16px/);
+    expect(rules(phone(read("./storms.css")), ".zip-search")).toMatch(/font-size:\s*16px/);
     expect(rules(phone(tryCss), ".point-form input:not([type=\"range\"])")).toMatch(/font-size:\s*16px/);
   });
 
