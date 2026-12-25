@@ -2,8 +2,17 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { StormsIndex } from "../data/types";
+import * as pool from "../pool";
 import * as pairsAll from "../state/pairs-all";
 import { difference, GuessReveal } from "./guess-reveal";
+
+const summaries: (string | undefined)[] = [];
+vi.mock("../shell/receipt-chip", () => ({
+  ReceiptChip: ({ summary }: { summary?: string }) => {
+    summaries.push(summary);
+    return null;
+  },
+}));
 
 interface FakeDomNode {
   nodeType: number;
@@ -131,5 +140,23 @@ describe("GuessReveal", () => {
     expect(spy).toHaveBeenCalledTimes(1);
     expect(spy).toHaveBeenCalledWith(index);
     expect(domText(revealBtn).trim()).toBe("Hide");
+  });
+
+  it("counts one storm date as one date (U-15)", async () => {
+    vi.spyOn(pairsAll, "usePairsAll").mockReturnValue({
+      status: "ready",
+      data: [{ receipt: {}, radius_km_max: 20, edge_margin_m: 1000, classes: [], reports: [] }],
+      error: undefined,
+      showLoading: false,
+      retry: () => {},
+    } as unknown as ReturnType<typeof pairsAll.usePairsAll>);
+    vi.spyOn(pool, "pooledRows").mockReturnValue({ rows: [] } as unknown as ReturnType<typeof pool.pooledRows>);
+    vi.spyOn(pool, "pooledReceipt").mockReturnValue({} as ReturnType<typeof pool.pooledReceipt>);
+    const index = { radius_km_default: 5, storms: [{}] } as unknown as StormsIndex;
+    const host = makeFakeElement("div");
+    await act(() => render(h(GuessReveal, { index }), host as unknown as HTMLElement));
+    const reveal = findDomNodes(host, (n) => n.tagName === "BUTTON" && domText(n).trim() === "Reveal")[0]!;
+    await act(() => void (reveal["on_click"] as (e: { type: string }) => void)({ type: "click" }));
+    expect(summaries.at(-1)).toBe("pooled over 1 storm date");
   });
 });

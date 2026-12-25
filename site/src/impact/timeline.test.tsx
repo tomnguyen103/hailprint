@@ -744,3 +744,18 @@ describe("a county pick during play", () => {
     expect(playing).toBe(false);
   });
 });
+
+it("gives each timeline table header a column scope (U-10)", () => {
+  const trees = [
+    PowerTable({ date: DATE, power: power(), fips: HARRIS_FIPS }),
+    InternetTable({ date: DATE, internet: internet(), fips: HARRIS_FIPS }),
+    TimelineTables({
+      date: DATE,
+      warnings: { type: "FeatureCollection", receipt: {} as Receipt, features: [warning("SV", `${DATE}T20:00:00Z`, `${DATE}T21:00:00Z`, 1)] },
+      reports: { type: "FeatureCollection", receipt: {} as Receipt, features: [report(1, "2000")] },
+    }),
+  ];
+  const headers = trees.flatMap((tree) => findAll(tree, (v) => v.type === "th"));
+  expect(headers).toHaveLength(4 + 4 + 6 + 4);
+  expect(headers.map((th) => (th.props as { scope?: string }).scope)).toEqual(headers.map(() => "col"));
+});

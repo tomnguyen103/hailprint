@@ -62,7 +62,8 @@
   transition: background-color var(--motion), border-color var(--motion);
 }
 
-.top-bar:has(.search-backdrop) {
+.top-bar:has(.search-backdrop),
+.top-bar:has(.theme-menu) {
   z-index: 60;
 }
 
@@ -922,8 +923,7 @@
 
 @media (768px <= width < 1024px) {
   .top-bar {
-    grid-template-columns: auto minmax(200px, 360px) auto;
-    justify-content: space-between;
+    grid-template-columns: minmax(200px, 1fr) minmax(200px, 360px) auto;
   }
 }
 
@@ -974,6 +974,16 @@
   .icon-button,
   .chip {
     min-width: 44px;
+  }
+
+  .theme-menu-item {
+    min-height: 44px;
+  }
+
+  /* iOS zooms the page on focus of a field with text under 16 px. */
+  .search-input {
+    height: 44px;
+    font-size: 16px;
   }
 
   /* Link crumbs keep a 44 px tap width; area and current crumbs truncate while mono dates keep flex-shrink: 0. */

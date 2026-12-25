@@ -22,10 +22,10 @@ export function PowerTable({ date, power, fips }: { date: string; power: PowerFi
         </caption>
         <thead>
           <tr>
-            <th class="num">Step</th>
-            <th>Time (UTC)</th>
-            <th class="num">Customers out</th>
-            <th class="num">Share out</th>
+            <th scope="col" class="num">Step</th>
+            <th scope="col">Time (UTC)</th>
+            <th scope="col" class="num">Customers out</th>
+            <th scope="col" class="num">Share out</th>
           </tr>
         </thead>
         <tbody>
@@ -53,10 +53,10 @@ export function InternetTable({ date, internet, fips }: { date: string; internet
         <caption>{`Internet reachability for ${series.county.name} County, steps from 12:00 UTC on ${date}`}</caption>
         <thead>
           <tr>
-            <th class="num">Step</th>
-            <th>Time (UTC)</th>
-            <th class="num">Ratio to baseline</th>
-            <th class="num">Drop below baseline</th>
+            <th scope="col" class="num">Step</th>
+            <th scope="col">Time (UTC)</th>
+            <th scope="col" class="num">Ratio to baseline</th>
+            <th scope="col" class="num">Drop below baseline</th>
           </tr>
         </thead>
         <tbody>
@@ -88,12 +88,12 @@ export function TimelineTables({ date, warnings, reports }: { date: string; warn
             <caption>Warnings in the window, steps from 12:00 UTC on {date}</caption>
             <thead>
               <tr>
-                <th>Type</th>
-                <th class="num">Event</th>
-                <th class="num">From step</th>
-                <th class="num">To step</th>
-                <th>Begin (UTC)</th>
-                <th>End (UTC)</th>
+                <th scope="col">Type</th>
+                <th scope="col" class="num">Event</th>
+                <th scope="col" class="num">From step</th>
+                <th scope="col" class="num">To step</th>
+                <th scope="col">Begin (UTC)</th>
+                <th scope="col">End (UTC)</th>
               </tr>
             </thead>
             <tbody>
@@ -119,10 +119,10 @@ export function TimelineTables({ date, warnings, reports }: { date: string; warn
             <caption>Reports in the window, steps from 12:00 UTC on {date}</caption>
             <thead>
               <tr>
-                <th class="num">Step</th>
-                <th>Time (UTC)</th>
-                <th>Location</th>
-                <th class="num">Size</th>
+                <th scope="col" class="num">Step</th>
+                <th scope="col">Time (UTC)</th>
+                <th scope="col">Location</th>
+                <th scope="col" class="num">Size</th>
               </tr>
             </thead>
             <tbody>

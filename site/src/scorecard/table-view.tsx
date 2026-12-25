@@ -47,7 +47,7 @@ export function TableView({
               const mark = RULER.find((m) => m.threshold_mm === r.threshold_mm);
               return (
                 <tr key={r.threshold_mm}>
-                  <td>
+                  <th scope="row">
                     {mark ? (
                       <ClassPick
                         mark={mark}
@@ -60,7 +60,7 @@ export function TableView({
                     ) : (
                       <span>{r.label}</span>
                     )}
-                  </td>
+                  </th>
                   <td class="num">
                     <MetricText value={r.csi} />
                   </td>

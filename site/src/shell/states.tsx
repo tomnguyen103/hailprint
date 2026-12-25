@@ -27,7 +27,7 @@ export function ErrorState({ error, onRetry }: { error: DataError; onRetry: () =
     <div class="state state-error" role="alert">
       <GlyphIcon size={32} />
       <p>{error.message}</p>
-      <button type="button" class="button button-primary" onClick={onRetry}>
+      <button type="button" class="button button-primary" aria-label={`Retry ${error.file}`} onClick={onRetry}>
         Retry
       </button>
     </div>

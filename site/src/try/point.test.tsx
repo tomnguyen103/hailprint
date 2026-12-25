@@ -434,7 +434,7 @@ describe("PointCheck workbench (US-04.1, US-04.2, US-04.4)", () => {
       expect(words.length).toBeLessThanOrEqual(3);
     }
 
-    const headers = findDomNodes(host, (n) => n.tagName === "TH");
+    const headers = findDomNodes(host, (n) => n.tagName === "TH" && n["scope"] === "col");
     expect(headers).toHaveLength(7);
     expect(storageWrites).toEqual([]);
   });
@@ -771,6 +771,12 @@ describe("PointCheck workbench (US-04.1, US-04.2, US-04.4)", () => {
     expect(rows).toHaveLength(2);
     expect(rows[0]).toContain("(at pin)");
     expect(rows[1]).toContain("Swath off (");
+    // U-10: a row header per date, and names that tell the rows apart.
+    const headers = findDomNodes(host, (n) => n.tagName === "TH" && n["scope"] === "row");
+    expect(headers).toHaveLength(2);
+    const buttons = findDomNodes(host, (n) => n.tagName === "BUTTON").map((n) => n["aria-label"]);
+    expect(buttons).toContain("Preview 2024-05-16 on the map");
+    expect(buttons).toContain("Retry swath.geojson for 2024-05-16");
     expect(domText(host)).toContain("(no data for 1 date)");
 
     const preview = findDomNodes(host, (n) => n.tagName === "BUTTON" && domText(n) === "Preview").at(-1)!;
@@ -812,7 +818,7 @@ describe("PointCheck workbench (US-04.1, US-04.2, US-04.4)", () => {
     expect(text).toContain("Worst county peak: no data");
     const rows = findDomNodes(host, (n) => n.tagName === "TR")
       .slice(1)
-      .map((row) => findDomNodes(row, (n) => n.tagName === "TD").map(domText));
+      .map((row) => findDomNodes(row, (n) => n.tagName === "TD" || n.tagName === "TH").map(domText));
     expect(rows).toHaveLength(2);
     expect(rows[0]![1]).toContain("(at pin)");
     expect(rows[0]![2]).toContain("max 1.5");

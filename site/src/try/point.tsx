@@ -102,11 +102,11 @@ function noDataText(dates: number): string {
   return dates === 0 ? "" : ` (no data for ${dates} ${dates === 1 ? "date" : "dates"})`;
 }
 
-function renderCellError(label: string, err: DataError, onRetry: () => void) {
+function renderCellError(label: string, date: string, err: DataError, onRetry: () => void) {
   return (
     <span>
       {label} off ({err.message}){" "}
-      <button type="button" class="button button-small" onClick={onRetry}>
+      <button type="button" class="button button-small" aria-label={`Retry ${err.file} for ${date}`} onClick={onRetry}>
         Retry
       </button>
     </span>
@@ -428,7 +428,7 @@ export function PointCheck({ index }: { index: StormsIndex }) {
                       const internetErr = rowIdx >= 0 ? (internetAll.itemErrors[rowIdx] ?? null) : null;
                       return (
                         <tr key={row.stormDate} data-active={row.hasActivityNearPin}>
-                          <td class="point-date-cell">
+                          <th scope="row" class="point-date-cell">
                             <Link
                               class="mono"
                               href={href({ area: "storms", date: row.stormDate, tab: "map", step: jumpStep })}
@@ -439,32 +439,33 @@ export function PointCheck({ index }: { index: StormsIndex }) {
                               type="button"
                               class="button button-small"
                               aria-pressed={previewDate === row.stormDate}
+                              aria-label={`Preview ${row.stormDate} on the map`}
                               onClick={() => setPreviewDate(row.stormDate)}
                             >
                               Preview
                             </button>
-                          </td>
+                          </th>
                           <td>
-                            {swathErr ? renderCellError("Swath", swathErr, swaths.retry) : renderSwathCell(row)}
+                            {swathErr ? renderCellError("Swath", row.stormDate, swathErr, swaths.retry) : renderSwathCell(row)}
                           </td>
                           <td class="mono">
                             {reportsErr
-                              ? renderCellError("Reports", reportsErr, reportsAll.retry)
+                              ? renderCellError("Reports", row.stormDate, reportsErr, reportsAll.retry)
                               : renderReportsCell(row)}
                           </td>
                           <td>
                             {warningsErr
-                              ? renderCellError("Warnings", warningsErr, warningsAll.retry)
+                              ? renderCellError("Warnings", row.stormDate, warningsErr, warningsAll.retry)
                               : renderWarningsCell(row)}
                           </td>
                           <td class="mono">
                             {powerErr
-                              ? renderCellError("Power", powerErr, powerAll.retry)
+                              ? renderCellError("Power", row.stormDate, powerErr, powerAll.retry)
                               : renderPowerCell(row)}
                           </td>
                           <td class="mono">
                             {internetErr
-                              ? renderCellError("Internet", internetErr, internetAll.retry)
+                              ? renderCellError("Internet", row.stormDate, internetErr, internetAll.retry)
                               : renderInternetCell(row)}
                           </td>
                           <td>

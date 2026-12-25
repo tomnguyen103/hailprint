@@ -121,7 +121,7 @@ export function ThresholdCurve({
         <line class="axis" x1={MARGIN.left} y1={yBottom} x2={width - MARGIN.right} y2={yBottom} />
         <line class="axis" x1={MARGIN.left} y1={yOf(1, yMin)} x2={MARGIN.left} y2={yBottom} />
         {yMin < 0 ? (
-          <line class="literature" x1={MARGIN.left} y1={yOf(0, yMin)} x2={width - MARGIN.right} y2={yOf(0, yMin)} />
+          <line class="zero" x1={MARGIN.left} y1={yOf(0, yMin)} x2={width - MARGIN.right} y2={yOf(0, yMin)} />
         ) : null}
         {yTicks.map((t) => (
           <g key={t}>

@@ -8,6 +8,7 @@ import type { PooledRow } from "../pool";
 import { RULER } from "../ruler";
 import { resetRadiusKm, setRadiusKm } from "../state/radius";
 import { Scorecard } from "./scorecard";
+import { TableView } from "./table-view";
 import { ThresholdCurve } from "./threshold-curve";
 
 const mockPairsState = {
@@ -353,7 +354,7 @@ describe("Scorecard empty cohort and ThresholdCurve roving Tab stop (US-12.1, US
 
     const tables = findDomNodes(host, (n) => n.tagName === "TABLE");
     expect(tables.length).toBeGreaterThanOrEqual(1);
-    const primaryHeaders = findDomNodes(tables[0]!, (n) => n.tagName === "TH");
+    const primaryHeaders = findDomNodes(tables[0]!, (n) => n.tagName === "TH" && n["scope"] === "col");
     expect(primaryHeaders).toHaveLength(4);
 
     // Click first class pick button to open PeekDrawer with ContingencyGrid and secondary metrics
@@ -561,5 +562,38 @@ describe("HSS matrix radius limit (S-06)", () => {
     const matrix = findDomNodes(host, (n) => classOf(n).includes("sensitivity-section"))[0]!;
     const radii = findDomNodes(matrix, (n) => n.tagName === "TH" && n["scope"] === "row").map(domText);
     expect(radii).toEqual(["2 km", "5 km", "8 km"]);
+  });
+});
+
+describe("Scorecard names and marks (U-10, U-15)", () => {
+  beforeEach(() => {
+    vi.stubGlobal("document", {
+      createElement: (tag: string) => makeFakeElement(tag),
+      createElementNS: (_ns: string, tag: string) => makeFakeElement(tag),
+      createTextNode: (text: string) => makeFakeElement("#text", text),
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    });
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("marks each size class cell as the row header", async () => {
+    const host = makeFakeElement("div");
+    await act(() =>
+      render(h(TableView, { rows: makeRows(), classMm: RULER[0]!.threshold_mm, onClass: () => {}, receipt: RECEIPT, file: "pairs.json" }), host as unknown as HTMLElement),
+    );
+    expect(findDomNodes(host, (n) => n.tagName === "TH" && n["scope"] === "row")).toHaveLength(RULER.length);
+  });
+
+  it("draws the zero line of the curve apart from the literature line", async () => {
+    const rows = makeRows().map((r) => ({ ...r, hss: -0.1 }));
+    const host = makeFakeElement("div");
+    await act(() => render(h(ThresholdCurve, { rows, metric: "hss", onMetric: () => {} }), host as unknown as HTMLElement));
+    expect(findDomNodes(host, (n) => n.tagName === "LINE" && classOf(n) === "zero")).toHaveLength(1);
+    const css = readFileSync(fileURLToPath(new URL("../styles/scorecard.css", import.meta.url)), "utf8");
+    expect(css).toMatch(/\.curve \.zero \{\s*stroke:/);
   });
 });

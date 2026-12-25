@@ -53,7 +53,7 @@ function GuessResult({ index, guess, classMm }: { index: StormsIndex; guess: num
           <ReceiptChip
             receipt={receipt}
             file={FILE}
-            summary={`pooled over ${index.storms.length} storm dates`}
+            summary={`pooled over ${index.storms.length} storm ${index.storms.length === 1 ? "date" : "dates"}`}
           />
         </div>
       ) : null}
