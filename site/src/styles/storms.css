@@ -459,6 +459,10 @@
     min-width: 44px;
   }
 
+  .data-county-bar select {
+    font-size: 16px;
+  }
+
   .stamp-bar {
     grid-template-columns: repeat(24, 1fr);
     width: 100%;

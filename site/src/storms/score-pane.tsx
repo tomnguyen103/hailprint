@@ -1,5 +1,5 @@
 import { useMemo, useState } from "preact/hooks";
-import { fetchJson } from "../data/fetch";
+import { DATA_BASE, fetchJson } from "../data/fetch";
 import { guardPairs } from "../data/guard";
 import { DataError, type ReportsFile, type Storm, type TableRow } from "../data/types";
 import { METRIC_LABELS, formatInches } from "../format";
@@ -35,7 +35,7 @@ export function ScorePane({
   reports: Load<ReportsFile> & { retry: () => void };
 }) {
   const pairsKey = runTime ? `${runTime}:${storm.files.pairs}` : storm.files.pairs;
-  const pairs = useLoad(pairsKey, () => fetchJson(storm.files.pairs, guardPairs));
+  const pairs = useLoad(pairsKey, (signal) => fetchJson(storm.files.pairs, guardPairs, DATA_BASE, signal));
   const [selected, setSelected] = useState(RULER[0]!.threshold_mm);
   const [openPeek, setPeek] = useState<Peek | null>(null);
   const peek = openPeek?.key === pairsKey ? openPeek : null;

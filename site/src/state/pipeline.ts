@@ -1,4 +1,4 @@
-import { fetchJson } from "../data/fetch";
+import { DATA_BASE, fetchJson } from "../data/fetch";
 import { guardPipeline } from "../data/guard";
 import type { PipelineFile } from "../data/types";
 import { REFRESH_MS, usePolledLoad } from "./index";
@@ -9,7 +9,7 @@ const PIPELINE_FILE = "pipeline.json";
 export function usePipeline() {
   return usePolledLoad<PipelineFile>(
     PIPELINE_FILE,
-    () => fetchJson(PIPELINE_FILE, guardPipeline),
+    (signal) => fetchJson(PIPELINE_FILE, guardPipeline, DATA_BASE, signal),
     REFRESH_MS,
     (d) => d.run_time,
   );

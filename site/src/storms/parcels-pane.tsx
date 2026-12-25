@@ -1,5 +1,5 @@
 import { useMemo, useState } from "preact/hooks";
-import { fetchJson } from "../data/fetch";
+import { DATA_BASE, fetchJson } from "../data/fetch";
 import { guardZipCounts } from "../data/guard";
 import type { Storm, StormsIndex, ZipCounts } from "../data/types";
 import { formatCount, formatInches } from "../format";
@@ -40,7 +40,7 @@ function ParcelsTable({
   runTime?: string;
 }) {
   const zipKey = runTime ? `${runTime}:${path}` : path;
-  const zip = useLoad(zipKey, () => fetchJson(path, guardZipCounts));
+  const zip = useLoad(zipKey, (signal) => fetchJson(path, guardZipCounts, DATA_BASE, signal));
   const [selected, setSelected] = useState(RULER[0]!.threshold_mm);
   const [query, setQuery] = useState("");
   const [pickedZip, setPickedZip] = useState<string | null>(null);

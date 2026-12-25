@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AREAS, AREA_LABELS } from "../router";
 import { setSidebarExpanded } from "../state/sidebar";
 import { Layout } from "./layout";
+import { useEscape } from "./modal-focus";
 import { RouteSidebar } from "./route-sidebar";
 
 interface FakeDomNode {
@@ -466,5 +467,40 @@ describe("RouteSidebar and sidebar-header hamburger (US-01.1, US-01.2, US-01.5)"
     expect(links.length).toBeGreaterThan(0);
     for (const link of links) expect(crumb.contains(link)).toBe(true);
     await act(() => render(null, host as unknown as HTMLElement));
+  });
+
+  it("leaves Escape to the overlay that opened last: the drawer over an earlier one (US-05, U-08)", async () => {
+    desktopMatches = false;
+    const host = makeFakeElement("div");
+    const other = makeFakeElement("div");
+    const closeEarlier = vi.fn();
+    const closeDrawer = vi.fn();
+    function Earlier() {
+      useEscape(true, closeEarlier);
+      return null;
+    }
+    await act(() => render(h(Earlier, {}), other as unknown as HTMLElement));
+    await act(async () => {});
+    await act(() =>
+      render(
+        h(RouteSidebar, { active: "live", isDesktop: false, mobileOpen: true, onCloseMobile: closeDrawer }),
+        host as unknown as HTMLElement,
+      ),
+    );
+    await act(async () => {});
+    const event = {
+      key: "Escape",
+      defaultPrevented: false,
+      preventDefault() {
+        event.defaultPrevented = true;
+      },
+    };
+    await act(() => {
+      for (const fn of docListeners.get("keydown") ?? []) fn(event);
+    });
+    expect(closeDrawer).toHaveBeenCalledTimes(1);
+    expect(closeEarlier).not.toHaveBeenCalled();
+    await act(() => render(null, host as unknown as HTMLElement));
+    await act(() => render(null, other as unknown as HTMLElement));
   });
 });

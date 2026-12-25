@@ -107,6 +107,11 @@ export async function fetchUrlJson<T>(
     inFlight += 1;
   } else {
     await waitForSlot(signal);
+    // the abort can fire after the slot passed on and before this line runs
+    if (signal?.aborted) {
+      releaseSlot();
+      throw signal.reason;
+    }
   }
   const controller = new AbortController();
   const leave = () => controller.abort();

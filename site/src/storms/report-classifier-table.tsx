@@ -82,7 +82,7 @@ export function ReportClassifierTable({
   ];
 
   const inspectOnMap = (lngLat: [number, number], time: string | null) => {
-    carryPick(lngLat);
+    carryPick(stormDate, lngLat);
     const step = time ? (reportStep(time) ?? undefined) : undefined;
     go(href({ area: "storms", date: stormDate, tab: "map", step }));
   };

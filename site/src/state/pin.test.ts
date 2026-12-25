@@ -246,8 +246,8 @@ describe("locateUser geolocation lifecycle and error handling (US-01.4, US-01.5)
 describe("the one-shot map pick (U-05)", () => {
   it("is read once and leaves the pin alone", () => {
     setPresetPin("downtown");
-    carryPick([-95.43, 30.05]);
-    expect(takePick()).toEqual([-95.43, 30.05]);
+    carryPick("2024-05-16", [-95.43, 30.05]);
+    expect(takePick()).toEqual({ date: "2024-05-16", lngLat: [-95.43, 30.05] });
     expect(takePick()).toBeNull();
     expect(getPinState().pin?.lngLat).toEqual(METRO_PRESETS[0]!.lngLat);
   });

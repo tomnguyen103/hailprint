@@ -491,3 +491,23 @@ it("adds the run time to a storm URL once the index gave one (S-02)", async () =
     `${DATA_BASE}storms.json`,
   ]);
 });
+
+it("starts no request for a caller that left after it got a slot", async () => {
+  const calls = heldFetch();
+  const reader = new AbortController();
+  // the guard of the first request runs after its slot passed on and before the waiter resumes
+  const first = fetchUrlJson("/0.json", "0", () => reader.abort());
+  for (let i = 1; i < MAX_IN_FLIGHT; i++) void fetchUrlJson(`/${i}.json`, "held", (v) => v);
+  const gone = fetchUrlJson("/gone.json", "gone", (v) => v, FETCH_TIMEOUT_MS, reader.signal).catch((e: Error) => e.name);
+  await settle();
+  calls[0]!.answer();
+  await first;
+  await expect(gone).resolves.toBe("AbortError");
+  expect(calls.map((c) => c.url)).not.toContain("/gone.json");
+  // the slot is free again
+  void fetchUrlJson("/next.json", "next", (v) => v);
+  await settle();
+  expect(calls.at(-1)!.url).toBe("/next.json");
+  for (const call of calls.slice(1)) call.answer();
+  await settle();
+});

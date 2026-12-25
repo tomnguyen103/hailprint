@@ -2,12 +2,9 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef } from "preact/hooks";
 import type { Receipt } from "../data/types";
-import { useMedia } from "../state/media";
+import { PHONE, useMedia } from "../state/media";
 import { useEscape, useModalFocusTrap } from "./modal-focus";
 import { ReceiptList } from "./receipt-list";
-
-/** Below this width the drawer covers the page, so it acts as a modal. */
-const COVERS_PAGE = "(width < 768px)";
 
 type Props = {
   open: boolean;
@@ -41,7 +38,8 @@ export function PeekDrawer({ open, title, subtitle, receipt, file = "pairs.json"
   }, [open]);
   useEscape(open, onClose);
 
-  const coversPage = useMedia(COVERS_PAGE);
+  // below the phone width the drawer covers the page, so it acts as a modal
+  const coversPage = useMedia(PHONE);
   const modal = open && coversPage;
   useModalFocusTrap(modal, drawerRef);
 

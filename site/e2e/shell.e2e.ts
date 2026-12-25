@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type Page, type Request, test } from "@playwright/test";
 import { FIXTURES, handleE2eRoute, installFixtureRoute } from "./fixtures";
 
 function trackErrors(page: Page) {
@@ -358,6 +358,7 @@ test("a failed report file and county file leave the storm map and Compare in us
   const note = page.locator(".map-note");
   await expect(note).toContainText("Reports off.");
   await expect(note).toContainText("County lines off.");
+  await expect(note.getByRole("button", { name: "Retry County lines" })).toBeVisible();
   await expect(page.locator(".map-overlay")).toHaveCount(0);
   await page.getByRole("checkbox", { name: "Hail swath" }).click();
   await expect(page.getByRole("checkbox", { name: "Hail swath" })).not.toBeChecked();
@@ -739,6 +740,22 @@ test.describe("Location pin and inspector", () => {
     await expect(page.getByRole("button", { name: "Pin location" })).toBeFocused();
   });
 
+  test("Clear pin during a locate request keeps the focus on Pin location (U-09)", async ({ page }) => {
+    // the first request answers, the second one stays open
+    await page.addInitScript(() => {
+      let calls = 0;
+      navigator.geolocation.getCurrentPosition = (success) => {
+        if (calls++ === 0) success({ coords: { longitude: -95.37, latitude: 29.76, accuracy: 10 } } as GeolocationPosition);
+      };
+    });
+    await page.goto(STORM);
+    await page.getByRole("button", { name: "Pin location" }).click();
+    await expect(page.getByRole("button", { name: "Clear pin" })).toBeVisible();
+    await page.getByRole("button", { name: "Pin location" }).click();
+    await page.getByRole("button", { name: "Clear pin" }).click();
+    await expect(page.getByRole("button", { name: "Pin location" })).toBeFocused();
+  });
+
   test("a new publish keeps the open inspector (U-11)", async ({ page }) => {
     let published = 0;
     let release = () => {};
@@ -871,6 +888,26 @@ test.describe("Storm pane states and overlays", () => {
     await expect(page.locator("main")).not.toContainText(coordinates);
   });
 
+  test("a date change before the map is ready drops the point of Inspect on map (U-05)", async ({ page }) => {
+    let release = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    await page.route("**/basemap.pmtiles", async (route) => {
+      if (route.request().method() === "HEAD") await held;
+      await route.continue();
+    });
+    await page.goto("/storms/2026-08-28/score");
+    await page.getByRole("button", { name: /^Inspect #/ }).first().click();
+    await page.getByRole("button", { name: "Inspect on map" }).click();
+    await expect(page.getByRole("region", { name: "Map of the hail swath" })).toBeVisible();
+    const swath = page.waitForResponse(/2026-06-02\/swath\.geojson/);
+    await goTo(page, OTHER);
+    await swath;
+    release();
+    await expect(page.locator(".map-overlay")).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Inspect map centre" })).toBeEnabled();
+    await expect(page.locator(".inspector")).toHaveCount(0);
+  });
+
   test("a failed reports file shows an error on the Score tab and a note on the timeline (U-07)", async ({ page }) => {
     await page.route("**/reports.geojson*", (route) => route.fulfill({ status: 500 }));
     await page.goto("/storms/2026-08-28/score");
@@ -928,4 +965,26 @@ test.describe("Storm date with a power file (T-03)", () => {
     // Oracle: the storms.json entry that publish wrote, 8 scored and 1 excluded of 9 reports
     await expect(page.locator(".pane")).toContainText("8 scored reports \u00b7 1 near crop edge");
   });
+});
+
+test("Live starts its request at once and the loads of the left storm dates abort (S-01)", async ({ page }) => {
+  const held: Request[] = [];
+  const failed = new Set<Request>();
+  page.on("requestfailed", (request) => failed.add(request));
+  await page.route("**/data/storms/**", (route) => {
+    held.push(route.request());
+  });
+  const dates = ["2026-08-28", "2026-06-02", "2026-04-30"];
+  const asked = (date: string) => held.some((request) => request.url().includes(`/${date}/`));
+  await page.goto(STORM);
+  for (const date of dates) {
+    await goTo(page, `/storms/${date}/map`);
+    await expect(page.locator(".breadcrumb")).toContainText(date);
+    // the third date can wait for a slot, so only the first two must hold a request
+    if (date !== dates[2]) await expect.poll(() => asked(date)).toBe(true);
+  }
+  const live = page.waitForRequest((request) => new URL(request.url()).pathname === "/api/live", { timeout: 1000 });
+  await page.getByRole("link", { name: "Live", exact: true }).click();
+  await live;
+  await expect.poll(() => held.filter((request) => !failed.has(request)).length).toBe(0);
 });

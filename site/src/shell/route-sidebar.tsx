@@ -3,7 +3,7 @@ import { AREAS, AREA_LABELS, type Area, href } from "../router";
 import { useSidebar } from "../state/sidebar";
 import { AREA_ICONS, CloseIcon, GlyphIcon } from "./icons";
 import { Link } from "./link";
-import { useModalFocusTrap } from "./modal-focus";
+import { useEscape, useModalFocusTrap } from "./modal-focus";
 import { SidebarToggle } from "./sidebar-toggle";
 
 interface Props {
@@ -21,6 +21,7 @@ export function RouteSidebar({ active, isDesktop, mobileOpen, onToggleMobile, on
   const isMobileModal = mobileOpen && !isDesktop;
 
   useModalFocusTrap(isMobileModal, asideRef);
+  useEscape(isMobileModal, onCloseMobile);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -30,16 +31,11 @@ export function RouteSidebar({ active, isDesktop, mobileOpen, onToggleMobile, on
         if (isDesktop) toggle();
         else if (onToggleMobile) onToggleMobile();
         else toggle();
-      } else if (isMobileModal && event.key === "Escape") {
-        event.preventDefault();
-        event.stopImmediatePropagation?.();
-        event.stopPropagation?.();
-        onCloseMobile();
       }
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [isDesktop, isMobileModal, onCloseMobile, onToggleMobile, toggle]);
+  }, [isDesktop, onToggleMobile, toggle]);
 
   return (
     <>

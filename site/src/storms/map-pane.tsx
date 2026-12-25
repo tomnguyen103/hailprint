@@ -1,7 +1,7 @@
 import type { FeatureCollection, MultiPolygon } from "geojson";
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { fetchCounties, harrisFeature } from "../county";
-import { fetchJson } from "../data/fetch";
+import { DATA_BASE, fetchJson } from "../data/fetch";
 import { guardSwath, guardWarnings } from "../data/guard";
 import { type InternetFile, type PowerFile, type ReportsFile, type Storm, type SwathFile, type WarningsFile } from "../data/types";
 import type { Fill } from "../impact/power";
@@ -9,8 +9,9 @@ import { fillNotes, InternetLegend, PowerFillControl, PowerLegend } from "../imp
 import { Timeline } from "../impact/timeline";
 import { ErrorState, LoadingState } from "../shell/states";
 import { countyAt } from "../state/county";
-import { type Load, useLoad } from "../state/load";
-import { setPinCounties, takePick, usePin } from "../state/pin";
+import { type Load, SHOW_AFTER_MS, useLoad } from "../state/load";
+import { PHONE } from "../state/media";
+import { type CarriedPick, getPinState, setPinCounties, takePick, usePin } from "../state/pin";
 import { useTheme } from "../state/theme";
 import "../styles/map.css";
 import { TimeSlider, eventJumpChips } from "../time/slider";
@@ -27,8 +28,6 @@ import { defaultFill } from "./select";
 
 const SWATH_FILE = "swath.geojson";
 const PIN_ZOOM = 11;
-/** The inspector is a full-screen sheet below this width, as `map.css` states. */
-const SHEET = "(width < 768px)";
 
 interface Props {
   storm: Storm;
@@ -54,11 +53,13 @@ export function isPickForStorm(pick: DatedPick | null, stormDate: string): pick 
 
 export function MapPane({ storm, runTime, reports, power, internet, step, onStep, fips, onCounty }: Props) {
   const keyOf = (file: string) => (runTime ? `${runTime}:${file}` : file);
-  const swath = useLoad(keyOf(storm.files.swath), () => fetchJson(storm.files.swath, guardSwath));
+  const swath = useLoad(keyOf(storm.files.swath), (signal) =>
+    fetchJson(storm.files.swath, guardSwath, DATA_BASE, signal),
+  );
   const metro = useLoad("counties", fetchCounties);
   const warningsFile = storm.files.warnings;
-  const warnings = useLoad<WarningsFile | null>(warningsFile === null ? "warnings:none" : keyOf(warningsFile), () =>
-    warningsFile === null ? Promise.resolve(null) : fetchJson(warningsFile, guardWarnings),
+  const warnings = useLoad<WarningsFile | null>(warningsFile === null ? "warnings:none" : keyOf(warningsFile), (signal) =>
+    warningsFile === null ? Promise.resolve(null) : fetchJson(warningsFile, guardWarnings, DATA_BASE, signal),
   );
   const { resolved: theme } = useTheme();
   const { pin, geoStatus, message: geoMessage, clearPin, locateUser } = usePin();
@@ -72,8 +73,10 @@ export function MapPane({ storm, runTime, reports, power, internet, step, onStep
     setFill(defaultFill(storm.files));
   }, [storm.storm_date, storm.files.power, storm.files.internet]);
   // the point of "Inspect on map", read once
-  const carried = useRef<[number, number] | null>();
+  const carried = useRef<CarriedPick | null>();
   if (carried.current === undefined) carried.current = takePick();
+  // the map can be not ready yet, so another storm date drops the point here
+  if (carried.current && carried.current.date !== storm.storm_date) carried.current = null;
   const stormDateRef = useRef(storm.storm_date);
   stormDateRef.current = storm.storm_date;
   // a new publish reloads the swath of the same date; the old one stays until the new one is ready
@@ -148,14 +151,14 @@ export function MapPane({ storm, runTime, reports, power, internet, step, onStep
     const opened = openedPin.current === pinKey;
     openedPin.current = pinKey;
     if (carried.current) {
-      handle.current.flyTo(carried.current, PIN_ZOOM);
-      pickCoordinate(carried.current);
+      handle.current.flyTo(carried.current.lngLat, PIN_ZOOM);
+      pickCoordinate(carried.current.lngLat);
       carried.current = null;
     } else if (pin !== null) {
       handle.current.setPoint(pin.lngLat);
       handle.current.flyTo(pin.lngLat, PIN_ZOOM);
       // the sheet covers the map, so it opens once for a pin and not again on each date
-      if (!opened || !window.matchMedia(SHEET).matches) pickCoordinate(pin.lngLat);
+      if (!opened || !window.matchMedia(PHONE).matches) pickCoordinate(pin.lngLat);
     } else if (!sameView) {
       // a cleared pin leaves the reader on the point that they inspect
       handle.current.fit(boundsOf(swathData));
@@ -202,7 +205,7 @@ export function MapPane({ storm, runTime, reports, power, internet, step, onStep
   const [mapSlow, setMapSlow] = useState(false);
   useEffect(() => {
     if (ready || mapError) return;
-    const timer = setTimeout(() => setMapSlow(true), 300);
+    const timer = setTimeout(() => setMapSlow(true), SHOW_AFTER_MS);
     return () => {
       clearTimeout(timer);
       setMapSlow(false);
@@ -233,6 +236,8 @@ export function MapPane({ storm, runTime, reports, power, internet, step, onStep
   );
   const pinButton = useRef<HTMLButtonElement>(null);
   const onPinMyLocation = useCallback(() => {
+    // `aria-disabled` keeps the focus on the button, so the click still arrives
+    if (getPinState().geoStatus === "locating") return;
     void locateUser().then((next) => {
       if (mounted.current && next.geoStatus === "ready" && next.pin !== null) {
         handle.current?.setPoint(next.pin.lngLat);
@@ -304,7 +309,7 @@ export function MapPane({ storm, runTime, reports, power, internet, step, onStep
                 ref={pinButton}
                 type="button"
                 class="button button-small"
-                disabled={geoStatus === "locating"}
+                aria-disabled={geoStatus === "locating"}
                 aria-busy={geoStatus === "locating"}
                 onClick={onPinMyLocation}
               >

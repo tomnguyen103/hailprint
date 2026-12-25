@@ -1,5 +1,8 @@
 import { useEffect, useState } from "preact/hooks";
 
+/** A phone viewport, as the style sheets state it. */
+export const PHONE = "(width < 768px)";
+
 /** Whether the media query matches, kept current; `fallback` answers where the page has no `matchMedia`. */
 export function useMedia(query: string, fallback = false): boolean {
   const read = () =>

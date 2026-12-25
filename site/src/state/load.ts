@@ -7,7 +7,7 @@ export type Load<T> =
   | { status: "ready"; data: T; error?: undefined }
   | { status: "error"; data?: undefined; error: DataError };
 
-const SHOW_AFTER_MS = 300;
+export const SHOW_AFTER_MS = 300;
 const KEEP_FOR_MS = 500;
 
 /**

@@ -20,7 +20,7 @@ import { objectName } from "../../ruler";
 import { Link } from "../../shell/link";
 import { ReceiptChip } from "../../shell/receipt-chip";
 import { useEscape, useModalFocusTrap } from "../../shell/modal-focus";
-import { useMedia } from "../../state/media";
+import { PHONE, useMedia } from "../../state/media";
 import { clearPin, getPinState, isMetroCoordinate, setPin, usePin } from "../../state/pin";
 import {
   type DirectWarning,
@@ -494,7 +494,7 @@ export function Inspector(props: InspectorProps) {
     setCopiedNote(true);
     copyTimerRef.current = setTimeout(() => setCopiedNote(false), 2000);
   };
-  const isMobile = useMedia("(width < 768px)");
+  const isMobile = useMedia(PHONE);
   useModalFocusTrap(isMobile, panel);
   useEffect(() => {
     if (!isMobile || typeof document === "undefined" || typeof document.querySelector !== "function") return;
