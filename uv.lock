@@ -251,8 +251,8 @@ dev = [
 requires-dist = [
     { name = "boto3" },
     { name = "botocore" },
-    { name = "eccodes" },
-    { name = "eccodeslib", marker = "sys_platform == 'linux'" },
+    { name = "eccodes", specifier = "==2.50.0" },
+    { name = "eccodeslib", marker = "sys_platform == 'linux'", specifier = "==2.50.2.38" },
     { name = "geopandas" },
     { name = "jsonschema", specifier = ">=4.26.0" },
     { name = "matplotlib" },

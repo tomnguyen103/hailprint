@@ -5,9 +5,9 @@ description = "Hail exposure map for Harris County from MRMS MESH."
 requires-python = ">=3.12,<3.13"
 dependencies = [
     "botocore",
-    "eccodes",
+    "eccodes==2.50.0",
     # shortcut: the Python bundle needs the large functions beta of Vercel, replace eccodes with the GRIB reader of rasterio when the beta ends
-    "eccodeslib; sys_platform == 'linux'",
+    "eccodeslib==2.50.2.38; sys_platform == 'linux'",
     "xarray",
     "numpy",
     "rasterio",
