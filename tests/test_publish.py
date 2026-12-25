@@ -1528,7 +1528,7 @@ def test_the_power_schema_pins_the_window_and_the_source():
 
 @pytest.mark.parametrize(
     ("source", "utilities"),
-    [("eaglei", ["CENTERPOINT ENERGY"]), ("odin", None), ("odin", [])],
+    [("eaglei", ["CENTERPOINT ENERGY"]), ("odin", None)],
 )
 def test_the_power_schema_pairs_each_source_with_its_utilities(source, utilities):
     doc = _power_doc()

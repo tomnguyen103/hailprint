@@ -453,10 +453,9 @@ export function guardPower(value: unknown): PowerFile {
   }
   if (root["source"] === "eaglei") {
     if (root["utilities"] !== null) throw new DataError(file, "utilities is not null");
-  } else if (list(file, root["utilities"], "utilities").length === 0) {
-    throw new DataError(file, "utilities is empty");
   } else {
-    (root["utilities"] as unknown[]).forEach((item, i) => str(file, item, `utilities[${i}]`));
+    // an ODIN window with no incident names no utility
+    list(file, root["utilities"], "utilities").forEach((item, i) => str(file, item, `utilities[${i}]`));
   }
   const counties = list(file, root["counties"], "counties");
   if (counties.length !== METRO_FIPS.length) {

@@ -499,6 +499,11 @@ def power_days(storm_dates: list[date], missing: bool = False) -> list[Path]:
                 for year in power.years_of(storm_date)
                 if not (EAGLEI_DIR / power.file_name(year)).exists()
             ]
+            if not absent:
+                raise runs.NoSource(
+                    f"{storm_date}: the window has no value in the EAGLE-I year files "
+                    "and no ODIN snapshot"
+                )
             raise runs.NoSource(
                 f"{storm_date}: no EAGLE-I file for {' and '.join(absent)} and no ODIN "
                 f"snapshot in the window, run hailprint eaglei {' '.join(absent)} first"

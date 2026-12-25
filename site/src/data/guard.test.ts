@@ -835,6 +835,8 @@ describe("guardPower", () => {
     expect(guardPower(power)).toBe(power);
     const odin = { ...power, source: "odin", utilities: ["CenterPoint"] };
     expect(guardPower(odin)).toBe(odin);
+    const noIncident = { ...power, source: "odin", utilities: [] };
+    expect(guardPower(noIncident)).toBe(noIncident);
   });
 
   it("throws on 191 values, 193 values, and a value that is not a count", () => {
@@ -872,7 +874,6 @@ describe("guardPower", () => {
     expect(() => guardPower({ ...power, source: "iem" })).toThrow(/^power\.json: source is not eaglei or odin/);
     expect(() => guardPower({ ...power, utilities: ["CenterPoint"] })).toThrow(/^power\.json: utilities is not null/);
     expect(() => guardPower({ ...power, source: "odin", utilities: null })).toThrow(/^power\.json: utilities is not an array/);
-    expect(() => guardPower({ ...power, source: "odin", utilities: [] })).toThrow(/^power\.json: utilities is empty/);
   });
 
   it("throws on a window that is not 192 steps of 15 minutes from 12:00 UTC", () => {
