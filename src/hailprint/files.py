@@ -37,14 +37,31 @@ OWNER_FIELDS: tuple[str, ...] = (
 )
 
 
+# the locks this process holds; an event is set once the heartbeat sees another pid in the file
+_HELD: dict[Path, threading.Event] = {}
+
+
+def _check_locks() -> None:
+    """Raise RuntimeError when another run took a lock that this process holds."""
+    # shortcut: a run that takes and removes the lock between two heartbeats is not seen; use an
+    # OS file lock (the filelock package) when a second writer is real
+    for held, lost in list(_HELD.items()):
+        if lost.is_set() or _lock_owner(held) not in (None, str(os.getpid())):
+            raise RuntimeError(f"lost the lock {held}: another run holds it")
+
+
 @contextmanager
 def _atomic(path: Path) -> Iterator[Path]:
-    """Yield a per-process .tmp sibling; rename it over the path on success, drop it on failure."""
+    """Yield a .tmp sibling of this thread; sync it and rename it over the path, or drop it."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    # the pid keeps two concurrent runs (cron and a manual run) off one .tmp file
-    tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
+    # the pid and thread id keep two concurrent writers off one .tmp file
+    tmp = path.with_name(f"{path.name}.{os.getpid()}.{threading.get_ident()}.tmp")
     try:
         yield tmp
+        # Windows refuses fsync on a read-only handle
+        with tmp.open("rb+") as handle:
+            os.fsync(handle.fileno())
+        _check_locks()
         tmp.replace(path)
     except BaseException:
         tmp.unlink(missing_ok=True)
@@ -119,9 +136,12 @@ def _is_stale_lock(path: Path) -> bool:
 
 def _evict_stale_lock(path: Path) -> bool:
     """Atomically claim and remove a stale lock at `path`; return True if evicted."""
+    owner = _lock_owner(path)
     if not _is_stale_lock(path):
         return False
     claim = path.with_name(f".{path.name}.stale.{os.getpid()}.{time.time_ns()}")
+    if _lock_owner(path) != owner:  # another run took the lock after the stale test
+        return False
     try:
         os.replace(path, claim)
     except OSError:
@@ -167,7 +187,8 @@ def lock(path: Path) -> Iterator[None]:
 
     The lock file holds the pid of the run, and a heartbeat thread refreshes its mtime every
     HEARTBEAT_S. A lock from a dead pid, or one no run refreshes for STALE_LOCK_S, is evicted
-    once; an active lock raises RuntimeError and leaves the file in place.
+    once; an active lock raises RuntimeError and leaves the file in place. A holder that finds
+    another pid in its lock raises RuntimeError at its next atomic write.
     """
     path.parent.mkdir(parents=True, exist_ok=True)
     try:
@@ -185,6 +206,7 @@ def lock(path: Path) -> Iterator[None]:
                 f"{path} exists: another run holds it, or delete it after a crash"
             ) from None
     stop = threading.Event()
+    lost = threading.Event()
 
     def beat() -> None:
         # utime changes the mtime only, so a crash never leaves a half-written pid
@@ -193,6 +215,7 @@ def lock(path: Path) -> Iterator[None]:
             if owner is None:  # an eviction check can remove the path for a moment; retry
                 continue
             if owner != str(os.getpid()):
+                lost.set()
                 return
             try:
                 os.utime(path)
@@ -201,11 +224,17 @@ def lock(path: Path) -> Iterator[None]:
 
     heartbeat = threading.Thread(target=beat, name="lock-heartbeat", daemon=True)
     try:
-        with os.fdopen(fd, "w", encoding="utf-8") as handle:
-            handle.write(str(os.getpid()))
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as handle:
+                handle.write(str(os.getpid()))
+        except BaseException:
+            path.unlink(missing_ok=True)  # an empty lock holds out each run for STALE_LOCK_S
+            raise
         heartbeat.start()
+        _HELD[path] = lost
         yield
     finally:
+        _HELD.pop(path, None)
         stop.set()
         if heartbeat.is_alive():
             heartbeat.join()
@@ -230,7 +259,7 @@ def write_text_atomic(text: str, path: Path) -> Path:
 
 
 def write_atomic(frame: pd.DataFrame, path: Path, metadata: dict[str, str] | None = None) -> Path:
-    """Write to a per-process .tmp sibling, then rename over the target.
+    """Write to a .tmp sibling, sync it, then rename over the target.
 
     CSV by suffix, else Parquet (GeoParquet for a GeoDataFrame) with the source, product, and
     confidence metadata. The optional metadata adds keys or overrides these defaults.
@@ -254,13 +283,15 @@ def write_atomic(frame: pd.DataFrame, path: Path, metadata: dict[str, str] | Non
         for field in OWNER_FIELDS:
             if field.lower() in lowered:
                 raise ValueError(f"owner field {field!r} in {col!r}")
-    for col_name in frame.select_dtypes(include=["object", "string"]).columns:
+    # numbers, booleans, and times hold no text; WKB geometry is not text
+    for col_name in frame.select_dtypes(exclude=["number", "bool", "datetime", "datetimetz"]):
+        if isinstance(frame[col_name].dtype, gpd.array.GeometryDtype):
+            continue
         for cell in frame[col_name].dropna():
-            if not isinstance(cell, str):
-                continue
-            lowered = cell.lower()
+            text = cell.decode(errors="ignore") if isinstance(cell, bytes) else str(cell)
+            lowered = text.lower()
             if FORBIDDEN_WORD in lowered:
-                raise ValueError(f"forbidden word in cell of {col_name!r}: {cell!r}")
+                raise ValueError(f"forbidden word in cell of {col_name!r}: {text!r}")
             for field in OWNER_FIELDS:
                 if field.lower() in lowered:
                     raise ValueError(f"owner field {field!r} in cell of {col_name!r}")

@@ -51,12 +51,12 @@ def scan(dirs):
 
 
 def forbidden_cells(frame):
-    """The columns of the frame with a string cell that holds the forbidden word."""
+    """The columns of the frame with a cell that holds the forbidden word as text."""
     return [
         str(column)
         for column in frame.columns
         # a loop: `map` keeps the datetime dtype of an empty column, and `any` then raises
-        if any(isinstance(cell, str) and FORBIDDEN_WORD in cell.lower() for cell in frame[column])
+        if any(FORBIDDEN_WORD in str(cell).lower() for cell in frame[column])
     ]
 
 
@@ -285,3 +285,9 @@ def test_non_json_tokens_flags_nan_and_infinity_and_allows_quoted_strings(tmp_pa
 def test_the_repository_holds_no_github_workflow():
     # Actions stay disabled; scheduling runs on Vercel
     assert not (paths.ROOT / ".github" / "workflows").exists()
+
+
+def test_forbidden_cells_reads_a_cell_that_is_not_text_as_text():
+    frame = pd.DataFrame({"note": pd.Series([["fine"], ["Hail DAMAGE"]])})
+
+    assert forbidden_cells(frame) == ["note"]
