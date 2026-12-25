@@ -117,6 +117,7 @@ def run_dates(
 
     `build` returns True for a done date and False for a skipped date. A member of `errors`
     prints `<storm_date>: <message>` to stderr, puts the date in `failed`, and the loop goes on.
+    The message of an error that is no RuntimeError, ValueError, or OSError is its `repr`.
     Any other error, `NoSource` included, leaves the loop.
     """
     # shortcut: an explicit date runs for an open window too and writes a file that `--missing`
