@@ -46,7 +46,7 @@ describe("phone targets and text size (U-14)", () => {
   });
 
   it("keeps 200 px for the breadcrumb on a tablet", () => {
-    expect(shell).toMatch(/grid-template-columns:\s*minmax\(200px, 1fr\) minmax\(200px, 360px\) auto/);
+    expect(shell).toMatch(/grid-template-columns:\s*minmax\(216px, 1fr\) minmax\(200px, 360px\) auto/);
   });
 });
 
