@@ -147,7 +147,8 @@ Conventions that span modules:
   `reports.nearby_reports` does. See `docs/solutions/geo/` (local only).
 - **Report frames** carry `time, location, county, state, size_in, geometry`. `reports.BUFFER_KM`
   is the neighbourhood buffer. `candidates.all_days` caches each daily CSV older than
-  `FRESH_DAYS` at `data/raw/spc/daily/<yymmdd>.csv`. `skipped-days.json` beside
+  `FRESH_DAYS` at `data/raw/spc/daily/<yymmdd>.csv`, and fetches it once more at an age in
+  `SECOND_FETCH_DAYS` (the `.final` marker records that). `skipped-days.json` beside
   `candidate-days.csv` names the days whose CSV failed, and `publish` keeps the known report facts of those days only. `candidate-days.csv` columns are
   `storm_date, report_count, max_size_in, has_12z, report_source`.
 - **Published files**: every file under `site/data/` goes through `publish.validate`, which checks the

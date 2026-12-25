@@ -755,6 +755,50 @@ def test_all_days_asks_again_for_an_absent_day_only_after_recheck_days(tmp_path,
     assert asked.count(gone) == 2
 
 
+def test_a_cached_day_is_fetched_once_more_at_30_days(tmp_path, monkeypatch, capsys):
+    """P-03"""
+    day, edge = date(2026, 1, 5), candidates.SECOND_FETCH_DAYS.start
+    late = THREE_HARRIS + THREE_HARRIS.splitlines()[-1] + "\n"
+    served = iter([THREE_HARRIS, late])
+    monkeypatch.setattr(candidates.reports, "fetch_hail_csv", lambda _: next(served))
+
+    def read(age: int) -> str | None:
+        return candidates.daily_csv(day, tmp_path, day + timedelta(days=age))
+
+    assert [read(4), read(edge - 1)] == [THREE_HARRIS, THREE_HARRIS]
+    assert read(edge) == late
+    assert "SPC changed the daily CSV for 2026-01-05" in capsys.readouterr().err
+    # the marker makes the day final: a third fetch would raise StopIteration
+    assert [read(edge), read(edge + 5), read(400)] == [late, late, late]
+
+
+@pytest.mark.parametrize("answer", [urllib.error.URLError("down"), "<html>busy</html>"])
+def test_a_failed_second_fetch_keeps_the_cached_day_and_asks_again(tmp_path, monkeypatch, answer):
+    """P-03"""
+    day = date(2026, 1, 5)
+    today = day + timedelta(days=candidates.SECOND_FETCH_DAYS.start)
+    (tmp_path / "260105.csv").write_text(THREE_HARRIS, encoding="utf-8")
+    _serve(monkeypatch, {day: answer})
+
+    assert candidates.daily_csv(day, tmp_path, today) == THREE_HARRIS
+    assert (tmp_path / "260105.csv").read_text(encoding="utf-8") == THREE_HARRIS
+    assert not (tmp_path / "260105.final").exists()
+
+    _serve(monkeypatch, {day: THREE_HARRIS})
+    candidates.daily_csv(day, tmp_path, today)
+    assert (tmp_path / "260105.final").exists()
+
+
+def test_an_old_cached_day_gets_no_second_fetch(tmp_path, monkeypatch):
+    """P-03: a first run on an old cache does not fetch each day of the archive again."""
+    day = date(2026, 1, 5)
+    (tmp_path / "260105.csv").write_text(THREE_HARRIS, encoding="utf-8")
+    _serve(monkeypatch, {})
+
+    today = day + timedelta(days=candidates.SECOND_FETCH_DAYS.stop)
+    assert candidates.daily_csv(day, tmp_path, today) == THREE_HARRIS
+
+
 def test_all_days_never_marks_a_fresh_day_as_absent(tmp_path, monkeypatch):
     gone, there = date(2026, 1, 5), date(2026, 1, 6)
     not_found = urllib.error.HTTPError("u", 404, "Not Found", EmailMessage(), None)

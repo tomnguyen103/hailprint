@@ -27,6 +27,7 @@ CANDIDATES_PATH = DERIVED_DIR / "index" / "candidate-days.csv"
 DAILY_DIR = RAW_DIR / "spc" / "daily"
 COLUMNS = ["storm_date", "report_count", "max_size_in", "has_12z", "report_source"]
 FRESH_DAYS = 3  # SPC may still change a day this young, so it never lands in the cache
+SECOND_FETCH_DAYS = range(30, 60)  # the ages at which a cached day is fetched once more
 RECHECK_DAYS = 7  # a day that SPC never published is asked for again after this many days
 FAILURES_FILE = "ingest-failures.json"  # beside the candidate file: failed ingests per storm date
 SKIPPED_FILE = "skipped-days.json"  # beside the candidate file: days left out by a failed CSV
@@ -180,19 +181,52 @@ def _known_absent(marker: Path, today: date) -> bool:
     return 0 <= (today - seen).days < RECHECK_DAYS
 
 
+def _write_cache(storm_date: date, text: str, path: Path) -> None:
+    try:
+        files.write_text_atomic(text, path)
+    except OSError as exc:
+        reason = exc.strerror or type(exc).__name__
+        raise RuntimeError(f"SPC daily CSV cache write for {storm_date} failed: {reason}") from exc
+
+
+def _second_fetch(storm_date: date, cached: str, cache: Path, final: Path, today: date) -> str:
+    """The text of a cached day after its second fetch. A failed fetch keeps the cached text."""
+    try:
+        text = reports.fetch_hail_csv(storm_date)
+        reports.parse(text)
+    except (OSError, http.client.HTTPException, ValueError, RuntimeError) as exc:
+        print(
+            f"SPC daily CSV for {storm_date}: second fetch failed, the cached file stays: {exc}",
+            file=sys.stderr,
+        )
+        return cached
+    if text != cached:
+        print(f"SPC changed the daily CSV for {storm_date}", file=sys.stderr)
+        _write_cache(storm_date, text, cache)
+    _write_cache(storm_date, today.isoformat(), final)
+    return text
+
+
 def daily_csv(storm_date: date, cache_dir: Path, today: date) -> str | None:
     """SPC daily hail CSV text; None for an HTTP 404. A day older than FRESH_DAYS is cached.
 
     Only text that parses is cached. A cache file that no longer parses is fetched again.
+    SPC can add a report late, so a day at an age in SECOND_FETCH_DAYS is fetched once more.
+    The `.final` marker beside the cache file records that fetch.
     """
     cache = cache_dir / f"{storm_date:%y%m%d}.csv"
+    final = cache.with_suffix(".final")
+    age = (today - storm_date).days
     if cache.exists():
         try:
             cached = cache.read_text(encoding="utf-8")
             reports.parse(cached)
-            return cached
         except (OSError, ValueError):
             print(f"SPC daily CSV cache {cache.name} is invalid, fetched again", file=sys.stderr)
+        else:
+            if age not in SECOND_FETCH_DAYS or final.exists():
+                return cached
+            return _second_fetch(storm_date, cached, cache, final, today)
     if _known_absent(cache.with_suffix(".404"), today):
         return None
     try:
@@ -205,14 +239,10 @@ def daily_csv(storm_date: date, cache_dir: Path, today: date) -> str | None:
         return None
     except (OSError, http.client.HTTPException, ValueError, RuntimeError) as exc:
         raise BadDay(f"SPC daily CSV for {storm_date} failed: {exc}") from exc
-    if (today - storm_date).days > FRESH_DAYS:
-        try:
-            files.write_text_atomic(text, cache)
-        except OSError as exc:
-            reason = exc.strerror or type(exc).__name__
-            raise RuntimeError(
-                f"SPC daily CSV cache write for {storm_date} failed: {reason}"
-            ) from exc
+    if age > FRESH_DAYS:
+        _write_cache(storm_date, text, cache)
+        if age in SECOND_FETCH_DAYS:
+            _write_cache(storm_date, today.isoformat(), final)
     return text
 
 

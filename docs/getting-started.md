@@ -24,7 +24,7 @@ Every data path hangs from the repo root (`src/hailprint/paths.py`), so a comman
 |---|---|---|
 | MESH 12Z files | NOAA MRMS bucket `noaa-mrms-pds` on S3 | `hailprint ingest` downloads them with anonymous access |
 | SPC WCM hail database | `1955-2025_hail.csv.zip` from the SPC WCM page | `hailprint candidates` downloads it to `data/raw/spc/` |
-| SPC daily hail CSVs | SPC storm report pages | `candidates`, `score`, and `publish` download them; days older than `FRESH_DAYS` stay cached in `data/raw/spc/daily/` |
+| SPC daily hail CSVs | SPC storm report pages | `candidates`, `score`, and `publish` download them; days older than `FRESH_DAYS` stay cached in `data/raw/spc/daily/`, with one more fetch at 30 days |
 | HCAD parcels | HCAD GIS downloads (hcad.org/pdata/pdata-gis-downloads.html) | Manual: extract `Parcels.gdb` to `data/raw/hcad/extracted/Parcels.gdb` |
 
 The HCAD gdb is necessary only for `hailprint parcels`. Without it, `publish` writes the site files without ZIP counts.
