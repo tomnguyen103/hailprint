@@ -12,6 +12,7 @@ Every document in the repo, grouped by purpose. The guides in this folder descri
 | [../site/README.md](../site/README.md) | The site commands, routes, data path, basemap, Vercel fields, and dev harness |
 | [../GLOSSARY.md](../GLOSSARY.md) | The domain terms used in code, tests, commits, and chat |
 | [../design.md](../design.md) | The locked design system: tokens, archetypes, and layout rules |
+| [drafts/hcad-gis-reuse-email.md](drafts/hcad-gis-reuse-email.md) | The draft request to HCAD for the reuse terms of the parcel GIS download |
 
 ## Design and audits
 

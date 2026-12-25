@@ -1,7 +1,7 @@
 """Command line entry for the hailprint commands.
 
 The commands are ``ingest``, ``index``, ``candidates``, ``parcels``, ``score``, ``warnings``,
-``eaglei``, ``power``, ``odin``, ``internet``, ``publish``, ``cloud``, and ``live``.
+``eaglei``, ``power``, ``odin``, ``internet``, ``publish``, and ``cloud``.
 Run ``hailprint <command> --help`` for the arguments of one command.
 """
 
@@ -142,7 +142,8 @@ def build_parser() -> argparse.ArgumentParser:
     power_cmd.add_argument(
         "--missing",
         action="store_true",
-        help="build storm dates whose file is not settled and whose impact window has closed",
+        help="build storm dates with a closed impact window and no power file, "
+        "or an ODIN file that EAGLE-I now covers",
     )
     commands.add_parser(
         "odin", help="store one ODIN snapshot of the customers out of the metro counties"

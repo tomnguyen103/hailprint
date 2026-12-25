@@ -1,5 +1,7 @@
 # Remediation plan, 2026-12-22
 
+Status: `docs/DECISIONS.md` row 21 supersedes the Trigger.dev steps, and `publish` reads `VERCEL_GIT_COMMIT_SHA`.
+
 This plan follows a full review of the repository at `09fa089`. It covers the pipeline, the Trigger.dev tasks, the site, the tests, the configuration, and the documents. It has three parts: the fixes that are done, the list for the owner to review, and the plan for the rest.
 
 Finding IDs: `P` pipeline and cloud, `S` site logic, `U` site UI, `D` documents and config.
