@@ -156,7 +156,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--missing",
         action="store_true",
         help="build storm dates with a closed impact window and no power file, "
-        "or an ODIN file that EAGLE-I now covers",
+        "an ODIN file of an old gap rule, or an ODIN file that EAGLE-I now covers",
     )
     commands.add_parser(
         "odin", help="store one ODIN snapshot of the customers out of the metro counties"

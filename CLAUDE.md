@@ -105,7 +105,7 @@ paths.py      resolve_root() reads HAILPRINT_ROOT when set, else the repo root; 
 net.py        get(url, timeout): urllib GET, 3 tries, backoff 0.5 s then 1 s; retries 408, 429 (honouring numeric Retry-After up to 30 s), and 5xx; closes retried error bodies; an `https` request follows a redirect to `https` only; sends User-Agent `hailprint/<version> (+https://hailprint.tomnguyen.me)`;
               time_limit(seconds): inside the block no request and no socket read of a body starts past the limit (RuntimeError, not retried) and each socket timeout is at most the time left at the start of the request; a retry whose sleep reaches the limit raises that RuntimeError before the sleep; urlopen opens every request and _read_piece reads the body of every final response
 __main__.py   argparse wiring, one function per command (every command body stays here; `cloud` calls `cloud.run_cloud`), printing, and the fixed paths under data/, out/, and site/data/; the `--missing` rules, the run loop, and the publish run sit in `runs` and `publish_run`;
-              `power --missing` also replaces an ODIN-sourced power file when EAGLE-I now covers its window (docs/DECISIONS.md row 12)
+              `power --missing` also builds an ODIN-sourced power file again when a value of EAGLE-I now lies in its window, or when the file is of an old gap rule (docs/DECISIONS.md rows 12, 22, and 23)
 ```
 
 `site/` is the static site (Preact 10, Vite 8, TypeScript strict, MapLibre GL 6). Routes:
