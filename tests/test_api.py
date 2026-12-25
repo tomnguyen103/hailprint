@@ -3,6 +3,7 @@
 import http.client
 import importlib.util
 import json
+import socket
 import threading
 import tomllib
 import urllib.error
@@ -11,6 +12,7 @@ from contextlib import contextmanager
 from dataclasses import replace
 from datetime import timedelta
 from http.server import ThreadingHTTPServer
+from urllib.parse import urlsplit
 
 import pytest
 
@@ -485,3 +487,14 @@ def test_a_deploy_uploads_only_the_folders_of_the_build():
         "!/vercel.json",
     }
     assert "/site/data" in rules
+
+
+def test_live_answers_a_head_request_with_headers_only(live_url, upstream):
+    port = urlsplit(live_url).port
+    with socket.create_connection(("127.0.0.1", port), timeout=10) as conn:
+        conn.sendall(b"HEAD /api/live HTTP/1.0\r\n\r\n")
+        answer = b"".join(iter(lambda: conn.recv(4096), b""))
+
+    assert answer.startswith(b"HTTP/1.0 501 ")
+    assert answer.endswith(b"\r\n\r\n")  # no byte after the headers
+    assert upstream["clients"] == 0

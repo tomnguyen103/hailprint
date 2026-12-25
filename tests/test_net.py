@@ -531,3 +531,16 @@ def test_a_redirect_is_followed_without_a_read_of_its_body():
         stop.set()
         httpd.shutdown()
         httpd.server_close()
+
+
+def test_get_retries_a_500(monkeypatch):
+    calls, _ = _script(monkeypatch, _http(500), b"ok")
+
+    assert net.get(URL) == b"ok"
+    assert len(calls) == 2
+
+
+def test_get_accepts_a_response_of_exactly_max_bytes(monkeypatch):
+    _script(monkeypatch, b"x" * 10)
+
+    assert net.get(URL, max_bytes=10) == b"x" * 10
