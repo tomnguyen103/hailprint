@@ -3,7 +3,7 @@ import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Storm } from "../data/types";
 import { getSelectedCounty, resetSelectedCounty } from "../state/county";
-import { GlobalSearch } from "./global-search";
+import { GlobalSearch, IndexStatus } from "./global-search";
 import { ScopeDrawer } from "./scope-drawer";
 
 const navMock = vi.hoisted(() => ({
@@ -550,6 +550,33 @@ describe("GlobalSearch Ctrl+K and / dialog (US-01.1, US-01.2, US-01.3, US-01.5)"
     expect(navMock.go).not.toHaveBeenCalled();
     expect(findDomNodes(host, (n) => n["role"] === "dialog")).toHaveLength(1);
 
+    await act(() => render(null, host as unknown as HTMLElement));
+  });
+});
+
+describe("GlobalSearch before the index is ready (S-06)", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it.each([
+    ["loading", "Storm dates still load."],
+    ["error", "Storm dates are not available."],
+  ] as const)("says so when the index is %s, and still matches the fixed items", async (status, note) => {
+    vi.stubGlobal("document", {
+      activeElement: null,
+      createElement: (tag: string) => makeFakeElement(tag),
+      createElementNS: (_ns: string, tag: string) => makeFakeElement(tag),
+      createTextNode: (text: string) => makeFakeElement("#text", text),
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    });
+    const host = makeFakeElement("div");
+    await act(() => render(h(IndexStatus.Provider, { value: status }, h(GlobalSearch, {})), host as unknown as HTMLElement));
+    const trigger = findDomNodes(host, (n) => n.tagName === "BUTTON")[0]!;
+    await act(() => (trigger["on_click"] as (e: unknown) => void)({ type: "click" }));
+    const input = findDomNodes(host, (n) => n.tagName === "INPUT")[0]!;
+    await act(() => (input["on_input"] as (e: unknown) => void)({ type: "input", currentTarget: { value: "tune" } }));
+    expect(domText(host)).toContain(note);
+    expect(domText(host)).toContain("Tune");
     await act(() => render(null, host as unknown as HTMLElement));
   });
 });

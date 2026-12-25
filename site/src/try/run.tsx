@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "preact/hooks";
-import { fetchJson, setFetchCacheScope } from "../data/fetch";
+import { DATA_BASE, fetchJson, setFetchCacheScope } from "../data/fetch";
 import { guardPairs, guardPower } from "../data/guard";
 import type { Pairs, PowerFile, Storm, StormsIndex } from "../data/types";
 import { pool, scoredCount } from "../pool";
@@ -56,10 +56,10 @@ export function Run({ index }: { index: StormsIndex }) {
   const storm = index.storms.find((s) => s.storm_date === date);
   const pairs = useAllFiles<Pairs>(storm ? [storm.files.pairs] : [], guardPairs, index.run_time);
   const powerPath = storm?.files.power ?? null;
-  const powerLoad = useLoad<PowerFile | null>(powerPath ? `run:${index.run_time}:${powerPath}` : "run:power:none", () => {
+  const powerLoad = useLoad<PowerFile | null>(powerPath ? `run:${index.run_time}:${powerPath}` : "run:power:none", (signal) => {
     if (powerPath === null) return Promise.resolve(null);
     setFetchCacheScope(index.run_time);
-    return fetchJson(powerPath, guardPower);
+    return fetchJson(powerPath, guardPower, DATA_BASE, signal);
   });
   const powerSource = powerLoad.status === "ready" && powerLoad.data !== null ? powerLoad.data.source : null;
   const [copied, setCopied] = useState<number | null>(null);
@@ -72,6 +72,9 @@ export function Run({ index }: { index: StormsIndex }) {
   const [radiusKm, setRadiusKm] = useRadiusKm(defaultRadius);
   const maxRadius = pairsDoc ? pairsDoc.radius_km_max : indexMaxRadiusKm(index);
   const activeRadius = clampRadiusKm(radiusKm, maxRadius) ?? 0;
+
+  const [csvFailure, setCsvFailure] = useState<{ key: string; reason: string } | null>(null);
+  const csvKey = `${date}:${activeRadius}`;
 
   const copy = async (i: number, text: string) => {
     const node = codes.current[i];
@@ -91,8 +94,13 @@ export function Run({ index }: { index: StormsIndex }) {
   };
 
   const downloadCsv = (p: Pairs, radius: number) => {
-    const rows = pool([rescore(p, radius)], [scoredCount(p, radius)]);
-    saveCsv(`score-${date}-R${radius}.csv`, csvOf(rows));
+    try {
+      const rows = pool([rescore(p, radius)], [scoredCount(p, radius)]);
+      saveCsv(`score-${date}-R${radius}.csv`, csvOf(rows));
+      setCsvFailure(null);
+    } catch (error) {
+      setCsvFailure({ key: csvKey, reason: error instanceof Error ? error.message : String(error) });
+    }
   };
 
   return (
@@ -131,6 +139,7 @@ export function Run({ index }: { index: StormsIndex }) {
           <h2>Score CSV export</h2>
           {pairs.status === "error" ? <ErrorState error={pairs.error} onRetry={pairs.retry} /> : null}
           {pairs.status === "loading" && pairs.showLoading ? <LoadingState file={PAIRS_FILE} shape="text" /> : null}
+          {csvFailure?.key === csvKey ? <p role="alert">No CSV. {csvFailure.reason}</p> : null}
           {pairsDoc ? (
             <p class="csv-row">
               <button type="button" class="button" onClick={() => downloadCsv(pairsDoc, activeRadius)}>

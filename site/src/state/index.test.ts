@@ -1,9 +1,12 @@
+import { SIZE_CLASSES_MM } from "../data/constants";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { setFetch } from "../data/fetch";
 import type { StormsIndex } from "../data/types";
 import { REFRESH_MS, useIndex } from "./index";
+
+const TABLE = SIZE_CLASSES_MM.map((threshold_mm) => ({ threshold_mm, threshold_in: 1, label: "a", hits: 0, misses: 0, false_alarms: 0, correct_negatives: 0, pod: null, far: null, csi: null, hss: null, swath_km2: 0, unverifiable_km2: 0 }));
 
 function makeIndex(dates: string[], run_time = "2026-10-29T12:00:00Z"): StormsIndex {
   return {
@@ -19,7 +22,7 @@ function makeIndex(dates: string[], run_time = "2026-10-29T12:00:00Z"): StormsIn
       max_mesh_mm: 30,
       scored_reports: 2,
       excluded_reports: 0,
-      table: [],
+      table: TABLE,
       parcel_total: null,
       files: {
         swath: `storms/${storm_date}/swath.geojson`,

@@ -7,6 +7,7 @@ import { Pipeline } from "./pipeline/pipeline";
 import { href, replace, type Area } from "./router";
 import { Scorecard } from "./scorecard/scorecard";
 import { AreaBoundary } from "./shell/area-boundary";
+import { IndexStatus } from "./shell/global-search";
 import { pageTitle } from "./shell/breadcrumb";
 import { Layout } from "./shell/layout";
 import { EmptyState, ErrorState, LoadingState, PageHeader } from "./shell/states";
@@ -34,6 +35,11 @@ export function App() {
       replace(href({ area: "storms", date: landing.storm_date, tab: "map" }));
     }
   }, [route.kind, landing]);
+  // A step that does not exist parses as no step, so the address drops it to match the default that shows.
+  const badStep = route.kind === "storms" && route.step === null && path.split("/").filter(Boolean).length > 3;
+  useEffect(() => {
+    if (badStep && route.kind === "storms") replace(href({ area: "storms", date: route.date, tab: "map" }));
+  }, [path]);
   useEffect(() => {
     document.title = pageTitle(path);
   }, [path]);
@@ -80,15 +86,17 @@ export function App() {
   const stale =
     usesIndex && index.status === "ready" && index.now.getTime() - Date.parse(index.data.run_time) > STALE_INDEX_MS;
   return (
-    <Layout active={active} routePath={path} storms={index.status === "ready" ? index.data.storms : undefined}>
-      <AreaBoundary resetKey={path}>
-        {stale ? (
-          <p class="stale-note" role="status">
-            Storm data was last published {ageOf(index.data.run_time, index.now)}. Newer storm dates can be missing.
-          </p>
-        ) : null}
-        {body}
-      </AreaBoundary>
-    </Layout>
+    <IndexStatus.Provider value={index.status}>
+      <Layout active={active} routePath={path} storms={index.status === "ready" ? index.data.storms : undefined}>
+        <AreaBoundary resetKey={path}>
+          {stale ? (
+            <p class="stale-note" role="status">
+              Storm data was last published {ageOf(index.data.run_time, index.now)}. Newer storm dates can be missing.
+            </p>
+          ) : null}
+          {body}
+        </AreaBoundary>
+      </Layout>
+    </IndexStatus.Provider>
   );
 }

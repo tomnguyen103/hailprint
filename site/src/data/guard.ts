@@ -2,7 +2,7 @@
 // and the first missing or mistyped key, so the error state can name the problem.
 // Each guard checks every key the site reads from that file, and nothing more.
 import type { FeatureCollection, MultiPolygon } from "geojson";
-import { METRO_FIPS, STEP_MINUTES, STEPS, isValidCalendarDate } from "./constants";
+import { METRO_FIPS, STEP_MINUTES, STEPS, isValidCalendarDate, SIZE_CLASSES_MM } from "./constants";
 import type {
   InternetFile,
   LiveFile,
@@ -150,7 +150,7 @@ export function guardIndex(value: unknown): StormsIndex {
     }
     seenDates.add(stormDate);
     prevDate = stormDate;
-    for (const key of ["scored_reports", "excluded_reports"]) num(file, storm[key], `${at}.${key}`);
+    for (const key of ["scored_reports", "excluded_reports"]) count(file, storm[key], `${at}.${key}`);
     numOrNull(file, storm["report_count"], `${at}.report_count`);
     if (
       typeof storm["report_count"] === "number" &&
@@ -167,10 +167,16 @@ export function guardIndex(value: unknown): StormsIndex {
     }
     // A missing key is undefined, and outValue throws on it, as the schema requires the key.
     outValue(file, storm["parcel_total"], `${at}.parcel_total`);
-    list(file, storm["table"], `${at}.table`).forEach((rowItem, r) => {
+    const table = list(file, storm["table"], `${at}.table`);
+    if (table.length !== SIZE_CLASSES_MM.length) {
+      throw new DataError(file, `${at}.table has ${table.length} rows, not ${SIZE_CLASSES_MM.length}`);
+    }
+    table.forEach((rowItem, r) => {
       const rowAt = `${at}.table[${r}]`;
       const row = rec(file, rowItem, rowAt);
-      posNum(file, row["threshold_mm"], `${rowAt}.threshold_mm`);
+      if (row["threshold_mm"] !== SIZE_CLASSES_MM[r]) {
+        throw new DataError(file, `${rowAt}.threshold_mm is not ${SIZE_CLASSES_MM[r]}`);
+      }
       posNum(file, row["threshold_in"], `${rowAt}.threshold_in`);
       nonEmptyStr(file, row["label"], `${rowAt}.label`);
       for (const key of ["hits", "misses", "false_alarms", "correct_negatives"]) {
@@ -511,6 +517,12 @@ export function guardInternet(value: unknown): InternetFile {
 export function guardOutline(value: unknown): FeatureCollection<MultiPolygon> {
   guardCollection("counties.geojson", value);
   guardMultiPolygons("counties.geojson", value);
+  // the county fills and the pin read these two keys
+  (value as FeatureCollection).features.forEach((feature, i) => {
+    const at = `features[${i}].properties`;
+    const props = rec("counties.geojson", feature.properties, at);
+    for (const key of ["fips", "name"]) nonEmptyStr("counties.geojson", props[key], `${at}.${key}`);
+  });
   return value as FeatureCollection<MultiPolygon>;
 }
 

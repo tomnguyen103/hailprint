@@ -539,3 +539,27 @@ describe("Scorecard empty cohort and ThresholdCurve roving Tab stop (US-12.1, US
   });
 });
 
+
+describe("HSS matrix radius limit (S-06)", () => {
+  afterEach(() => {
+    resetRadiusKm();
+    vi.unstubAllGlobals();
+  });
+
+  it("draws no row for a radius above the maximum of the files", async () => {
+    vi.stubGlobal("document", {
+      createElement: (tag: string) => makeFakeElement(tag),
+      createElementNS: (_ns: string, tag: string) => makeFakeElement(tag),
+      createTextNode: (text: string) => makeFakeElement("#text", text),
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    });
+    mockPairsState.status = "ready";
+    mockPairsState.data = [makePairs("2024-05-10", 10)];
+    const host = makeFakeElement("div");
+    await act(() => render(h(Scorecard, { index: makeIndex(["wcm"]), view: "curve" }), host as unknown as HTMLElement));
+    const matrix = findDomNodes(host, (n) => classOf(n).includes("sensitivity-section"))[0]!;
+    const radii = findDomNodes(matrix, (n) => n.tagName === "TH" && n["scope"] === "row").map(domText);
+    expect(radii).toEqual(["2 km", "5 km", "8 km"]);
+  });
+});

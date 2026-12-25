@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
-import { STALE, fetchJson, latest, setFetchCacheScope } from "../data/fetch";
+import { DATA_BASE, STALE, fetchJson, latest, setFetchCacheScope } from "../data/fetch";
 import { guardIndex } from "../data/guard";
 import type { StormsIndex } from "../data/types";
 import { type Load, useLoad } from "./load";
@@ -35,7 +35,7 @@ function earlyRefresh(refresh: () => void, followUp: FollowUp | undefined) {
  */
 export function usePolledLoad<T>(
   key: string,
-  start: () => Promise<T>,
+  start: (signal?: AbortSignal) => Promise<T>,
   refreshMs: number,
   runTimeOf: (data: T) => string,
   followUp?: FollowUp,
@@ -153,8 +153,8 @@ export function useIndex(): Load<StormsIndex> & { showLoading: boolean; retry: (
   const latestRunTime = useRef("");
   return usePolledLoad<StormsIndex>(
     INDEX_FILE,
-    () =>
-      fetchJson(INDEX_FILE, guardIndex).then((data) => {
+    (signal) =>
+      fetchJson(INDEX_FILE, guardIndex, DATA_BASE, signal).then((data) => {
         if (data.run_time >= latestRunTime.current) {
           latestRunTime.current = data.run_time;
           setFetchCacheScope(data.run_time);

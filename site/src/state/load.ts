@@ -16,10 +16,11 @@ const KEEP_FOR_MS = 500;
  * `showLoading` turns on 300 ms after a request starts and stays on at least 500 ms,
  * so a fast response never flashes the loading state.
  * A render with a new key returns loading before the effect runs.
+ * The signal of `start` aborts when the key changes, on retry, and on unmount.
  */
 export function useLoad<T>(
   key: string,
-  start: () => Promise<T>,
+  start: (signal?: AbortSignal) => Promise<T>,
 ): Load<T> & { showLoading: boolean; retry: () => void } {
   const [state, setState] = useState<{ key: string; load: Load<T> }>({ key, load: { status: "loading" } });
   const [showLoading, setShowLoading] = useState(false);
@@ -59,8 +60,9 @@ export function useLoad<T>(
         settleTimer = window.setTimeout(apply, wait);
       }
     };
+    const reader = new AbortController();
     run
-      .current(() => startRef.current())
+      .current(() => startRef.current(reader.signal))
       .then((value) => {
         if (value !== STALE) settle({ status: "ready", data: value });
       })
@@ -71,6 +73,7 @@ export function useLoad<T>(
       });
     return () => {
       live = false;
+      reader.abort();
       window.clearTimeout(show);
       if (settleTimer !== null) window.clearTimeout(settleTimer);
     };

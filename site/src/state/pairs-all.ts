@@ -1,10 +1,10 @@
-import { clearFetchCache, fetchJson, setFetchCacheScope } from "../data/fetch";
+import { DATA_BASE, clearFetchCache, fetchJson, setFetchCacheScope } from "../data/fetch";
 import { guardPairs } from "../data/guard";
 import { DataError, type Pairs, type StormsIndex } from "../data/types";
 import { type Load, useLoad } from "./load";
 
-// One promise per published path for the page session. A rejected path leaves the cache,
-// so Retry refetches the failed files only.
+// One answer per published path for the page session. Only a good answer stays, so Retry
+// refetches the failed files only, and fetchJson shares a request that is still open.
 // shortcut: a file that passes guardPairs but fails rescore stays cached, so Retry re-reads it; evict the path on a rescore error when a published file first fails rescore
 const cache = new Map<string, Promise<unknown>>();
 let cachedRunTime: string | null = null;
@@ -16,7 +16,7 @@ export function clearFileCache(): void {
   clearFetchCache();
 }
 
-function cached<T>(runTime: string, path: string, guard: (value: unknown) => T): Promise<T> {
+function cached<T>(runTime: string, path: string, guard: (value: unknown) => T, signal?: AbortSignal): Promise<T> {
   if (runTime) setFetchCacheScope(runTime);
   if (cachedRunTime !== null && cachedRunTime !== runTime) {
     cache.clear();
@@ -25,8 +25,12 @@ function cached<T>(runTime: string, path: string, guard: (value: unknown) => T):
   const key = `${runTime}:${path}`;
   let promise = cache.get(key) as Promise<T> | undefined;
   if (promise === undefined) {
-    promise = fetchJson(path, guard);
-    cache.set(key, promise);
+    const request = fetchJson(path, guard, DATA_BASE, signal);
+    void request.then(
+      () => cache.set(key, request),
+      () => {},
+    );
+    return request;
   }
   return promise;
 }
@@ -35,9 +39,10 @@ async function loadEntries<T>(
   paths: readonly (string | null)[],
   guard: (value: unknown) => T,
   runTime: string,
+  signal?: AbortSignal,
 ): Promise<(T | null)[]> {
   const settled = await Promise.allSettled(
-    paths.map((path) => (path === null ? Promise.resolve(null) : cached(runTime, path, guard))),
+    paths.map((path) => (path === null ? Promise.resolve(null) : cached(runTime, path, guard, signal))),
   );
   const values: (T | null)[] = [];
   let first: { path: string; reason: unknown } | null = null;
@@ -47,7 +52,6 @@ async function loadEntries<T>(
     if (result.status === "fulfilled") {
       values.push(result.value);
     } else if (path !== null) {
-      cache.delete(`${runTime}:${path}`);
       first ??= { path, reason: result.reason };
     }
   }
@@ -62,7 +66,7 @@ async function loadEntries<T>(
 export function useAllFiles<T>(paths: string[], guard: (value: unknown) => T, runTime = "") {
   return useLoad<T[]>(
     `${runTime}\n${paths.join("\n")}`,
-    async () => (await loadEntries(paths, guard, runTime)) as T[],
+    async (signal) => (await loadEntries(paths, guard, runTime, signal)) as T[],
   );
 }
 
@@ -75,9 +79,10 @@ async function loadSparseEntries<T>(
   paths: readonly (string | null)[],
   guard: (value: unknown) => T,
   runTime: string,
+  signal?: AbortSignal,
 ): Promise<SparsePayload<T>> {
   const settled = await Promise.allSettled(
-    paths.map((path) => (path === null ? Promise.resolve(null) : cached(runTime, path, guard))),
+    paths.map((path) => (path === null ? Promise.resolve(null) : cached(runTime, path, guard, signal))),
   );
   const values: (T | null)[] = [];
   const itemErrors: (DataError | null)[] = [];
@@ -92,7 +97,6 @@ async function loadSparseEntries<T>(
       values.push(result.value);
       itemErrors.push(null);
     } else if (path !== null) {
-      cache.delete(`${runTime}:${path}`);
       failedCount += 1;
       const message = result.reason instanceof Error ? result.reason.message : String(result.reason);
       const dataErr = result.reason instanceof DataError ? result.reason : new DataError(path, message);
@@ -126,11 +130,11 @@ export function useSparseFiles<T>(
   itemErrors: readonly (DataError | null)[];
 } {
   const key = `${enabled ? "1" : "0"}:${runTime}\n${paths.map((p) => p ?? "").join("\n")}`;
-  const res = useLoad<SparsePayload<T>>(key, async () => {
+  const res = useLoad<SparsePayload<T>>(key, async (signal) => {
     if (!enabled) {
       return { values: paths.map(() => null), itemErrors: paths.map(() => null) };
     }
-    return loadSparseEntries(paths, guard, runTime);
+    return loadSparseEntries(paths, guard, runTime, signal);
   });
   if (res.status === "loading") {
     return {

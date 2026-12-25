@@ -67,7 +67,11 @@ export function Scorecard({ index, view }: { index: StormsIndex; view: Scorecard
     [data, activeRadius],
   );
   const scored = table !== null && !("error" in table) ? table.scored : null;
-  const matrix = useMemo(() => (view !== "curve" || data === null || data.length === 0 ? [] : sensitivityMatrix(data)), [data, view]);
+  const matrixRadii = useMemo(() => SENSITIVITY_RADII_KM.filter((r) => r <= maxRadiusKm), [maxRadiusKm]);
+  const matrix = useMemo(
+    () => (view !== "curve" || data === null || data.length === 0 ? [] : sensitivityMatrix(data, matrixRadii)),
+    [data, view, matrixRadii],
+  );
   const receipt = useMemo(() => (data === null ? null : pooledReceipt(data)), [data]);
   const summary = `pooled over ${activeStormCount} storm ${activeStormCount === 1 ? "date" : "dates"}`;
 
@@ -185,7 +189,7 @@ export function Scorecard({ index, view }: { index: StormsIndex; view: Scorecard
                 </thead>
                 <tbody>
                   {matrix.map((rowCells, idx) => {
-                    const rKm = SENSITIVITY_RADII_KM[idx]!;
+                    const rKm = matrixRadii[idx]!;
                     return (
                       <tr key={rKm} data-active={rKm === activeRadius}>
                         <th scope="row" class="mono">

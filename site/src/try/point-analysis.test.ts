@@ -223,7 +223,7 @@ describe("useSparseFiles and impact-all hooks (US-02.1, US-02.2)", () => {
     expect(calls).toHaveLength(2);
     expect(seen.at(-1)).toEqual({
       status: "ready",
-      data: ["/data/storms/2024-05-28/a.json", null, "/data/storms/2024-05-28/b.json"],
+      data: ["/data/storms/2024-05-28/a.json?v=2024-05-29T12%3A00%3A00Z", null, "/data/storms/2024-05-28/b.json?v=2024-05-29T12%3A00%3A00Z"],
     });
 
     // Changing runTime mid-flight immediately returns loading, never stale data from old runTime (US-02.2)

@@ -134,3 +134,23 @@ describe("useLoad", () => {
     }
   });
 });
+
+it("aborts the signal of a request when the reader leaves (S-01)", async () => {
+  vi.stubGlobal("document", {});
+  vi.stubGlobal("window", { setTimeout: () => 0, clearTimeout: () => {} });
+  let seen: AbortSignal | undefined;
+  function Probe() {
+    useLoad("k", (signal) => {
+      seen = signal;
+      return new Promise<string>(() => {});
+    });
+    return null;
+  }
+  const host = { firstChild: null, childNodes: [], namespaceURI: "http://www.w3.org/1999/xhtml" } as unknown as HTMLElement;
+  await act(() => render(h(Probe, {}), host));
+  await act(async () => {});
+  expect(seen?.aborted).toBe(false);
+  await act(() => render(null, host));
+  expect(seen?.aborted).toBe(true);
+  vi.unstubAllGlobals();
+});

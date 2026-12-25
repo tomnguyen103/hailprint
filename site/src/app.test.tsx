@@ -8,6 +8,10 @@ import { setFetch } from "./data/fetch";
 import { match } from "./router";
 import { AreaBoundary } from "./shell/area-boundary";
 
+/** A request that settles only when its caller leaves, as the real fetch does, so a test frees its slots. */
+const hangUntilAbort = (_url: string, init?: RequestInit) =>
+  new Promise<Response>((_resolve, reject) => init?.signal?.addEventListener("abort", () => reject(new Error("aborted"))));
+
 type Current = { path: string; route: object };
 
 // Every module that loads DOM, CSS, or MapLibre is a stub. The router and the boundary stay real.
@@ -229,7 +233,7 @@ describe("primary region (US-06.1)", () => {
     });
     // The real useLoad and usePolledLoad hooks read window timers; fetch never settles, so every load stays pending.
     vi.stubGlobal("window", { setTimeout, clearTimeout, setInterval, clearInterval, addEventListener() {}, removeEventListener() {} });
-    setFetch(() => new Promise<Response>(() => {}));
+    setFetch(hangUntilAbort);
     host = makeFakeNode("div") as unknown as HTMLElement;
     vi.spyOn(console, "error").mockImplementation(() => {});
     stub.real = true;
@@ -423,7 +427,7 @@ describe("App", () => {
     const { ScorePane } = await import("./storms/score-pane");
     const { resetRadiusKm } = await import("./state/radius");
     resetRadiusKm();
-    setFetch(() => new Promise<Response>(() => {}));
+    setFetch(hangUntilAbort);
     vi.stubGlobal("window", { setTimeout, clearTimeout });
     const storm = {
       storm_date: "2024-05-28",
@@ -608,13 +612,13 @@ describe("ReceiptChip & ScopeDrawer accessibility", () => {
 
     setFetch(async (url) => {
       fetches += 1;
-      if (String(url).endsWith("reports.geojson")) {
+      if (String(url).split("?")[0]!.endsWith("reports.geojson")) {
         return new Response(
           JSON.stringify({ type: "FeatureCollection", receipt: sampleReceipt, features: [] }),
           { status: 200, headers: { "content-type": "application/json" } },
         );
       }
-      if (String(url).endsWith("pairs.json")) {
+      if (String(url).split("?")[0]!.endsWith("pairs.json")) {
         return new Response(
           JSON.stringify({
             receipt: sampleReceipt,
@@ -1018,3 +1022,22 @@ describe("ReceiptChip & ScopeDrawer accessibility", () => {
   });
 });
 
+
+describe("App invalid step (S-06)", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    stub.current = { path: "/method/data", route: { kind: "method", page: "data" } };
+    stub.replaced.length = 0;
+  });
+
+  it("replaces a step that does not exist with the address of the default step", async () => {
+    vi.stubGlobal("document", { title: "", createElement: (t: string) => makeFakeNode(t), createElementNS: (_n: string, t: string) => makeFakeNode(t), createTextNode: (t: string) => makeFakeNode("#text", t) });
+    stub.replaced.length = 0;
+    stub.current = { path: "/storms/2024-05-28/map/999", route: { kind: "storms", date: "2024-05-28", tab: "map", step: null } };
+    const host = makeFakeNode("div");
+    await act(() => render(h(App, {}), host as unknown as HTMLElement));
+    await act(async () => {});
+    expect(stub.replaced).toEqual(["/storms/2024-05-28/map"]);
+    await act(() => render(null, host as unknown as HTMLElement));
+  });
+});

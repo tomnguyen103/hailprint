@@ -211,7 +211,7 @@ export function PointCheck({ index }: { index: StormsIndex }) {
   const pinnedCountyName = useMemo(() => {
     if (pinnedFips === null || outlines === null) return null;
     const feat = outlines.features.find(
-      (f) => String(f.properties?.["fips"] ?? f.properties?.["GEOID"]) === pinnedFips,
+      (f) => f.properties?.["fips"] === pinnedFips,
     );
     return feat?.properties?.["name"] ? `${String(feat.properties["name"])} County` : `County ${pinnedFips}`;
   }, [pinnedFips, outlines]);
@@ -279,6 +279,7 @@ export function PointCheck({ index }: { index: StormsIndex }) {
     [rows, filterMode, stormIdxByDate, swaths.itemErrors, reportsAll.itemErrors, warningsAll.itemErrors, powerAll.itemErrors, internetAll.itemErrors],
   );
   const swathGaps = swaths.itemErrors.filter((e) => e !== null).length;
+  const powerGaps = rows.filter((r) => (r.powerPeak?.peakOut ?? null) === null).length;
   const activeCount = useMemo(() => rows.filter((r) => r.hasActivityNearPin).length, [rows]);
 
   const countyError = metro.status === "error" ? metro : null;
@@ -347,11 +348,12 @@ export function PointCheck({ index }: { index: StormsIndex }) {
                       <span class="mono">{percentText(summary.worstPowerPeak.peakShare)}</span> (
                       <span class="mono">{summary.worstPowerPeak.stormDate}</span>)
                     </>
-                  ) : countyError !== null ? (
-                    "no data"
+                  ) : powerGaps === rows.length ? (
+                    `no data for ${powerGaps} ${powerGaps === 1 ? "date" : "dates"}`
                   ) : (
                     "none"
                   )}
+                  {powerGaps < rows.length ? noDataText(powerGaps) : ""}
                   {summary.deepestInternetTrough ? (
                     <>
                       {" \u00b7 "}trough{" "}
