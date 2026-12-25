@@ -783,6 +783,38 @@ test.describe("Location pin and inspector", () => {
     await expect(inspector).toHaveAttribute("data-mark", "first");
   });
 
+  test("a new publish keeps the nearest report until its file arrives (U-11)", async ({ page }) => {
+    let published = 0;
+    await page.route("**/data/storms.json*", async (route) => {
+      const index = JSON.parse(await readFile(join(FIXTURES, "data", "storms.json"), "utf8"));
+      index.run_time = `2026-10-31T00:00:0${published}Z`;
+      await route.fulfill({ json: index });
+    });
+    await page.route(/\/2026-08-28\/reports\.geojson/, async (route) => {
+      if (published === 0) await route.fallback(); // the second request stays open
+    });
+    await page.goto(STORM);
+    await page.waitForLoadState("networkidle");
+    await page.getByRole("button", { name: "Pin location" }).click();
+    const inspector = page.locator(".inspector");
+    await expect(inspector).toBeVisible();
+    const before = await inspector.innerText();
+    published = 1;
+    const reload = page.waitForRequest(/\/2026-08-28\/reports\.geojson/);
+    await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+    await reload;
+    await page.waitForTimeout(500);
+    expect(await inspector.innerText()).toBe(before);
+  });
+
+  test("Inspect waits for the swath", async ({ page }) => {
+    await page.route(/\/2026-08-28\/swath\.geojson/, (route) => route.fulfill({ status: 500 }));
+    await page.goto(STORM);
+    await expect(page.locator(".map-frame .maplibregl-canvas")).toBeVisible();
+    await page.waitForLoadState("networkidle");
+    await expect(page.getByRole("button", { name: "Inspect map centre" })).toBeDisabled();
+  });
+
   test.describe("375 px", () => {
     test.use({ viewport: { width: 375, height: 812 } });
 

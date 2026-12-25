@@ -269,12 +269,15 @@ describe("the ids", () => {
   });
 });
 
+/** A data cell or the header cell of a body row. */
+const isBodyCell = (v: Node) => v.type === "td" || (v.type === "th" && v.props["scope"] === "row");
+
 describe("the Data pane tables", () => {
   const props = { date: DATE, warnings: warnings(BEFORE_START, INSIDE, FLOOD), reports: reports(report(1, "1200", "Katy"), report(2, "1145", "Pearland", 2)) };
 
   const cells = (tree: ComponentChild) =>
     findAll(tree, (v) => v.type === "tr")
-      .map((tr) => findAll(tr, (v) => v.type === "td").map((td) => textOf(td).trim()))
+      .map((tr) => findAll(tr, isBodyCell).map((cell) => textOf(cell).trim()))
       .filter((row) => row.length > 0);
 
   it("lists each bar with the same steps as the chart", () => {
@@ -327,7 +330,7 @@ const pointsOf = (line: Node) =>
     .map((part) => part.trim().split(" ").map(Number) as [number, number]);
 const rowsOf = (tree: ComponentChild) =>
   findAll(tree, (v) => v.type === "tr")
-    .map((tr) => findAll(tr, (v) => v.type === "td").map((td) => textOf(td).trim()))
+    .map((tr) => findAll(tr, isBodyCell).map((cell) => textOf(cell).trim()))
     .filter((row) => row.length > 0);
 const powerStrip = (tree: ComponentChild) => findAll(tree, (v) => v.props["data-strip"] === "power");
 
@@ -745,7 +748,7 @@ describe("a county pick during play", () => {
   });
 });
 
-it("gives each timeline table header a column scope (U-10)", () => {
+it("gives each column header and each body row a scope (U-10)", () => {
   const trees = [
     PowerTable({ date: DATE, power: power(), fips: HARRIS_FIPS }),
     InternetTable({ date: DATE, internet: internet(), fips: HARRIS_FIPS }),
@@ -755,9 +758,12 @@ it("gives each timeline table header a column scope (U-10)", () => {
       reports: { type: "FeatureCollection", receipt: {} as Receipt, features: [report(1, "2000")] },
     }),
   ];
-  const headers = trees.flatMap((tree) => findAll(tree, (v) => v.type === "th"));
-  expect(headers).toHaveLength(4 + 4 + 6 + 4);
-  expect(headers.map((th) => (th.props as { scope?: string }).scope)).toEqual(headers.map(() => "col"));
+  const scopes = trees.map((tree) =>
+    findAll(tree, (v) => v.type === "th").map((th) => (th.props as { scope?: string }).scope),
+  );
+  const count = (scope: string) => scopes.map((of) => of.filter((v) => v === scope).length);
+  expect(count("col")).toEqual([4, 4, 6 + 4]);
+  expect(count("row")).toEqual([192, 192, 1 + 1]);
 });
 
 describe("a reports file that is not ready (U-07)", () => {

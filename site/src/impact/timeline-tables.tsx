@@ -31,7 +31,7 @@ export function PowerTable({ date, power, fips }: { date: string; power: PowerFi
         <tbody>
           {series.county.out.map((out, step) => (
             <tr key={step}>
-              <td class="num">{step}</td>
+              <th scope="row" class="num">{step}</th>
               <td class="mono">{UTC_MINUTE(stepTime(date, step).toISOString())}</td>
               <td class="num">{out === null ? NO_DATA : formatCount(out)}</td>
               <td class="num">{percentText(series.shares[step] ?? null)}</td>
@@ -62,7 +62,7 @@ export function InternetTable({ date, internet, fips }: { date: string; internet
         <tbody>
           {series.ratios.map((ratio, step) => (
             <tr key={step}>
-              <td class="num">{step}</td>
+              <th scope="row" class="num">{step}</th>
               <td class="mono">{UTC_MINUTE(stepTime(date, step).toISOString())}</td>
               <td class="num">{ratio === null ? NO_DATA : ratio.toFixed(3)}</td>
               <td class="num">{percentText(dropOf(ratio))}</td>
@@ -100,7 +100,7 @@ export function TimelineTables({ date, warnings, reports }: { date: string; warn
               {bars.map((bar) => (
                 <tr key={barKey(bar)}>
                   <td class="mono">{bar.phenomena}</td>
-                  <td class="num">{bar.eventid}</td>
+                  <th scope="row" class="num">{bar.eventid}</th>
                   <td class="num">{showStep(bar.from)}</td>
                   <td class="num">{showStep(bar.to)}</td>
                   <td class="mono">{UTC_MINUTE(bar.begin)}</td>
@@ -128,7 +128,7 @@ export function TimelineTables({ date, warnings, reports }: { date: string; warn
             <tbody>
               {ticks.map((tick) => (
                 <tr key={tick.id}>
-                  <td class="num">{tick.step}</td>
+                  <th scope="row" class="num">{tick.step}</th>
                   <td class="mono">{`${tick.time.slice(0, 2)}:${tick.time.slice(2)}`}</td>
                   <td>{tick.location}</td>
                   <td class="num">{formatInches(tick.size_in)}</td>
