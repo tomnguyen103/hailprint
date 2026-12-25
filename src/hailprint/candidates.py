@@ -154,6 +154,8 @@ def _harris_days_from_df(df: pd.DataFrame) -> pd.DataFrame:
     other = sorted(set(df["tz"]) - {CST_TZ})
     if other:
         raise ValueError(f"WCM tz code {other} for Harris rows, expected {CST_TZ} (CST)")
+    if not df["mag"].between(0, reports.MAX_SIZE_IN).all():  # a blank mag fails too
+        raise ValueError("WCM hail size out of range in a Harris row")
     stamps = pd.to_datetime(df["date"] + " " + df["time"]) - pd.Timedelta(CST_TO_CONVECTIVE)
     df["storm_date"] = stamps.dt.date
     grouped = df.groupby("storm_date").agg(report_count=("mag", "size"), max_size_in=("mag", "max"))
@@ -304,8 +306,8 @@ def all_days(
         wcm.attrs["skipped_days"] = skipped
         return wcm
     combined = pd.concat([wcm, filled], ignore_index=True)
-    # Sort by report_count desc, max_size_in desc, and prefer "wcm" on ties so the winning row's
-    # report_source matches the row that supplies the larger report count.
+    # report_source names the row with the larger report count, "wcm" on a tie; the size is the
+    # larger of the two rows
     source_rank = [0 if s == "wcm" else 1 for s in combined["report_source"]]
     ordered = combined.assign(_src_rank=source_rank).sort_values(
         ["storm_date", "report_count", "max_size_in", "_src_rank"],
@@ -316,7 +318,7 @@ def all_days(
         ordered.groupby("storm_date", as_index=False, sort=False)
         .agg(
             report_count=("report_count", "max"),
-            max_size_in=("max_size_in", "first"),
+            max_size_in=("max_size_in", "max"),
             report_source=("report_source", "first"),
         )
         .loc[:, list(wcm.columns)]
@@ -353,6 +355,6 @@ def missing_days(
     A date with more failed ingests comes after a date with fewer, so no date blocks the others.
     """
     failed = failures or {}
-    rows = ranked.loc[ranked["has_12z"].astype(bool), "storm_date"]
+    rows = ranked.loc[ranked["has_12z"].eq(True), "storm_date"]  # a blank cell is not True
     missing = (d for d in rows if not (swath_dir / swath.file_name(d)).exists())
     return sorted(missing, key=lambda d: (failed.get(d.isoformat(), 0), -d.toordinal()))

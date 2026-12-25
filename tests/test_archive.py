@@ -130,3 +130,12 @@ def test_index_command_prints_counts(tmp_path, monkeypatch, capsys):
         "days without 12Z file: 1",
     ]
     assert (tmp_path / "mesh-archive.parquet").exists()
+
+
+def test_build_index_rejects_an_object_with_no_size():
+    class NoSize:
+        def list_objects_v2(self, **_):
+            return {"Contents": [{"Key": _key("20240529", "120000")}]}
+
+    with pytest.raises(RuntimeError, match="no size"):
+        archive.build_index(client=NoSize())

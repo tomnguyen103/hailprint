@@ -1,15 +1,22 @@
 import gzip
+import io
 import tracemalloc
 from datetime import date
 from pathlib import Path
 
+import boto3
 import numpy as np
 import pytest
 import xarray as xr
+from botocore import UNSIGNED
+from botocore.config import Config
 from botocore.exceptions import ClientError
+from botocore.response import StreamingBody
+from botocore.stub import Stubber
 
 from hailprint import mesh
 from tests.conftest import RAW_12Z, RAW_DIR, STORM_DATE, needs_raw_mesh
+from tests.test_live import field, grib
 
 PRODUCT = "CONUS/MESH_Max_1440min_00.50"
 KEY_12Z = f"{PRODUCT}/20240529/MRMS_MESH_Max_1440min_00.50_20240529-120000.grib2.gz"
@@ -28,7 +35,7 @@ class FakeS3:
         self.missing = set(missing)
         self.downloaded = []
 
-    def download_file(self, Bucket, Key, Filename):
+    def download_file(self, Bucket, Key, Filename, Callback=None):
         assert Bucket == "noaa-mrms-pds"
         self.downloaded.append(Key)
         if Key in self.missing:
@@ -135,7 +142,7 @@ def test_download_many_skips_an_existing_file_by_name(tmp_path):
 
 def test_download_many_transport_error_names_the_key(tmp_path):
     class Dropping:
-        def download_file(self, Bucket, Key, Filename):
+        def download_file(self, Bucket, Key, Filename, Callback=None):
             raise ConnectionResetError("transport")
 
     key = _key("20240529", "120000")
@@ -145,7 +152,7 @@ def test_download_many_transport_error_names_the_key(tmp_path):
 
 def test_download_many_includes_failed_count_and_root_exception_detail(tmp_path):
     class PartialClient:
-        def download_file(self, Bucket, Key, Filename):
+        def download_file(self, Bucket, Key, Filename, Callback=None):
             if Key.endswith("130000.grib2.gz") or Key.endswith("140000.grib2.gz"):
                 raise ConnectionResetError("upstream reset")
             open(Filename, "wb").write(b"ok")
@@ -168,7 +175,7 @@ def test_download_many_includes_failed_count_and_root_exception_detail(tmp_path)
 
 def test_download_many_truncates_oversized_exception_message(tmp_path):
     class VerboseErrorClient:
-        def download_file(self, Bucket, Key, Filename):
+        def download_file(self, Bucket, Key, Filename, Callback=None):
             raise OSError("x" * 1000)
 
     key = _key("20240529", "120000")
@@ -390,7 +397,7 @@ def test_decode_crops_conus_grid_within_memory_budget(tmp_path, monkeypatch):
 
     def fake_values(handle):
         arr = np.full(3500 * 7000, 31.75, dtype=np.float64)
-        arr[2524 * 7000 + 3464] = -3.0
+        arr[2524 * 7000 + 3464] = -1.0
         return arr
 
     monkeypatch.setattr(mesh.eccodes, "codes_new_from_message", lambda raw: object())
@@ -428,3 +435,50 @@ def test_decode_crops_conus_grid_within_memory_budget(tmp_path, monkeypatch):
 )
 def test_product_of_reads_the_product_from_the_file_name(name, product):
     assert mesh.product_of(Path(name)) == product
+
+
+def _write_grib(tmp_path, cell):
+    values = field(0.0)
+    values[50, 70] = cell
+    path = tmp_path / "MRMS_sample.grib2.gz"
+    path.write_bytes(grib(values))
+    return path
+
+
+@pytest.mark.parametrize(("cell", "text"), [(-3.0, "no radar coverage"), (300.5, "above 300 mm")])
+def test_decode_rejects_a_crop_with_no_coverage_or_an_impossible_size(tmp_path, cell, text):
+    with pytest.raises(ValueError, match=text):
+        mesh.decode(_write_grib(tmp_path, cell))
+
+
+def test_decode_keeps_a_cell_of_300_mm(tmp_path):
+    assert float(mesh.decode(_write_grib(tmp_path, 300.0)).max()) == 300.0
+
+
+def test_a_truncated_listing_with_no_token_raises():
+    class Cut:
+        def list_objects_v2(self, **_):
+            return {"Contents": [{"Key": "a/b", "Size": 1}], "IsTruncated": True}
+
+    with pytest.raises(RuntimeError, match="no continuation token"):
+        list(mesh.list_objects(Cut(), "bucket", "a/"))
+
+
+def test_local_path_rejects_a_drive_prefix(tmp_path):
+    with pytest.raises(ValueError, match="unsafe MESH key"):
+        mesh.local_path(f"{PRODUCT}/20240529/C:evil.grib2.gz", tmp_path)
+
+
+def test_download_many_stops_a_file_over_the_size_limit(tmp_path, monkeypatch):
+    """A real boto3 client: the raise in its progress callback must end the transfer."""
+    client = boto3.client("s3", region_name="us-east-1", config=Config(signature_version=UNSIGNED))
+    stub = Stubber(client)
+    stub.add_response("head_object", {"ContentLength": 11, "ETag": '"x"'})
+    body = StreamingBody(io.BytesIO(b"x" * 11), 11)
+    stub.add_response("get_object", {"Body": body, "ContentLength": 11, "ETag": '"x"'})
+    monkeypatch.setattr(mesh, "MAX_DOWNLOAD_BYTES", 10)
+
+    with stub, pytest.raises(RuntimeError, match="exceeds 10 bytes"):
+        mesh.download_many([KEY_12Z], tmp_path, client=client)
+
+    assert [p for p in tmp_path.rglob("*") if p.is_file()] == []

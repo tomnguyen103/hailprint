@@ -36,6 +36,8 @@ def build_index(client=None) -> pd.DataFrame:
     objects = objects.loc[objects["storm_date"].notna()].copy()
     if objects.empty:
         raise RuntimeError(f"no objects under s3://{BUCKET}/{PREFIX}")
+    if objects["size"].isna().any():
+        raise RuntimeError(f"an object under s3://{BUCKET}/{PREFIX} has no size")
     objects["is_12z"] = objects["key"].str.endswith("-120000.grib2.gz")
     grouped = objects.groupby("folder", as_index=False).agg(
         storm_date=("storm_date", "first"),

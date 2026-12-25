@@ -4,7 +4,7 @@ import pytest
 from matplotlib.colors import to_hex
 from shapely.geometry import MultiPolygon, box
 
-from hailprint import plot
+from hailprint import files, plot
 from hailprint.swath import COLUMNS, SIZE_CLASSES_MM
 
 RAMP = ["#DCEBF2", "#A9D2E3", "#6FB0CF", "#3F86B8", "#2E5E9E", "#33397A", "#2A1748"]
@@ -58,3 +58,19 @@ def test_a_size_class_keeps_its_colour_whatever_other_classes_are_drawn(tmp_path
     alone = _swath_facecolors([25.4], tmp_path, monkeypatch)
 
     assert both[1] == alone[0] == "#a9d2e3"
+
+
+def test_render_keeps_the_old_png_when_the_write_fails(tmp_path, monkeypatch):
+    path = tmp_path / "x.png"
+    path.write_bytes(b"old")
+
+    def fail(*args, **kwargs):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(files.os, "fsync", fail)
+
+    with pytest.raises(OSError, match="disk full"):
+        plot.render(_swaths([19.05]), _outline(), None, "t", path)
+
+    assert path.read_bytes() == b"old"
+    assert [p.name for p in tmp_path.iterdir()] == ["x.png"]

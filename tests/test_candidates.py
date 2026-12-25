@@ -597,7 +597,7 @@ def test_read_facts_types_the_filled_cells_and_gives_none_for_a_blank_one(tmp_pa
     assert type(facts["2023-06-23"]["max_size_in"]) is float
 
 
-def test_all_days_keeps_max_size_from_winning_source_row_not_hybrid_max(tmp_path, monkeypatch):
+def test_all_days_takes_the_larger_size_when_the_smaller_count_has_it(tmp_path, monkeypatch):
     # WCM on WCM_END has 3 reports, max_size_in = 1.75.
     # Daily CSV on WCM_END has 1 report, max_size_in = 3.00.
     one_huge_harris = SPC_HEADER + "1800,300,A,Harris,TX,29.9,-95.4,x\n"
@@ -607,7 +607,7 @@ def test_all_days_keeps_max_size_from_winning_source_row_not_hybrid_max(tmp_path
 
     assert days.loc[WCM_END, "report_count"] == 3
     assert days.loc[WCM_END, "report_source"] == "wcm"
-    assert days.loc[WCM_END, "max_size_in"] == 1.75
+    assert days.loc[WCM_END, "max_size_in"] == 3.00
 
 
 def test_wcm_zip_rejects_oversized_uncompressed_entry(tmp_path, monkeypatch):
@@ -790,3 +790,43 @@ def test_fetch_database_replaces_a_cut_cached_zip(tmp_path, monkeypatch):
     monkeypatch.setattr(urllib.request, "urlopen", _fake_urlopen(whole))
 
     assert candidates.fetch_database(path).read_bytes() == whole
+
+
+def test_all_days_takes_the_larger_size_on_the_wcm_end_day(tmp_path, monkeypatch):
+    # the WCM has 3 reports up to 1.75 in on its end day; the daily CSV has 4 reports of 1.00 in
+    small = SPC_HEADER + "".join(f"180{i},100,A,Harris,TX,29.9,-95.4,x\n" for i in range(4))
+    _serve(monkeypatch, {WCM_END: small})
+
+    days = _all_days(tmp_path, _index(WCM_END)).set_index("storm_date")
+
+    assert days.loc[WCM_END, "report_count"] == 4
+    assert days.loc[WCM_END, "max_size_in"] == 1.75
+
+
+@pytest.mark.parametrize("mag", [-9.0, 99.0, None])
+def test_harris_days_rejects_a_size_out_of_range(mag):
+    rows = pd.DataFrame(
+        {
+            "date": ["2024-05-28"],
+            "time": ["12:00:00"],
+            "tz": [3],
+            "st": ["TX"],
+            "mag": [mag],
+            "f1": [201],
+            "f2": [0],
+            "f3": [0],
+            "f4": [0],
+        }
+    ).astype({"mag": float})
+
+    with pytest.raises(ValueError, match="size out of range"):
+        candidates._harris_days_from_df(rows)
+
+
+def test_a_blank_has_12z_is_not_a_12z_file(tmp_path):
+    path = tmp_path / "candidate-days.csv"
+    path.write_text("storm_date,has_12z\n2024-05-27,True\n2024-05-28,\n", encoding="utf-8")
+    ranked = pd.read_csv(path)
+    ranked["storm_date"] = ranked["storm_date"].map(date.fromisoformat)
+
+    assert candidates.missing_days(ranked, tmp_path) == [date(2024, 5, 27)]

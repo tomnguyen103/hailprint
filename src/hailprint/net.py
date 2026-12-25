@@ -34,13 +34,16 @@ def _check_url(url: str) -> None:
 
 
 class _HttpsOnlyRedirectHandler(urllib.request.HTTPRedirectHandler):
-    """Let an HTTPS request redirect to HTTPS only, checked before urllib sends the next one."""
+    """A redirect stays on HTTPS, or for an HTTP request on HTTP(S); checked before it is sent."""
 
     def redirect_request(self, req, fp, code, msg, headers, newurl):  # noqa: PLR0913
-        if req.full_url.startswith("https://") and not newurl.startswith("https://"):
+        scheme = "https" if req.full_url.startswith("https://") else "http"
+        # the stdlib also follows ftp
+        allowed = ("https://",) if scheme == "https" else ("http://", "https://")
+        if not newurl.startswith(allowed):
             if fp is not None:
                 fp.close()
-            raise RuntimeError(f"{req.full_url}: redirect left https")
+            raise RuntimeError(f"{req.full_url}: redirect left {scheme}")
         followed = super().redirect_request(req, fp, code, msg, headers, newurl)
         # urllib reads the redirect body whole, with no size limit; a closed response reads empty
         if fp is not None:

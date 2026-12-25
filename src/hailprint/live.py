@@ -10,6 +10,7 @@ import http.client
 import re
 import tempfile
 import time
+import urllib.error
 from collections.abc import Callable
 from concurrent.futures import Future, ThreadPoolExecutor, wait
 from dataclasses import dataclass
@@ -25,8 +26,6 @@ from hailprint.score import REPORT_SOURCE
 HOUR_PRODUCT = "MESH_Max_60min_00.50"
 WINDOW = timedelta(hours=24)
 DAYS_BACK = 2  # the UTC day folders that newest_key lists: today and the previous day
-SPC_URL = "https://www.spc.noaa.gov/climo/reports/{day}_hail.csv"
-SPC_FILES = ("yesterday_hail.csv", "today_hail.csv")
 SBW_FILE = "sbw_interval.geojson"
 SHARE_DECIMALS = 4
 # The function stops at 60 s, and one source with its retries can take 91 s. All reads share this.
@@ -51,10 +50,6 @@ _REDACTED_RE = re.compile(
 Doc = publish.Doc
 
 
-def _spc(day: str) -> Callable[[], str]:
-    return lambda: net.get(SPC_URL.format(day=day), timeout=30).decode()
-
-
 def _sbw(start: datetime, end: datetime) -> str:
     if end.second or end.microsecond:
         end = end.replace(second=0, microsecond=0) + timedelta(minutes=1)
@@ -65,8 +60,7 @@ def _sbw(start: datetime, end: datetime) -> str:
 class Fetchers:
     """The network reads of the optional sources; tests replace them with fixed answers."""
 
-    spc_today: Callable[[], str] = _spc("today")
-    spc_yesterday: Callable[[], str] = _spc("yesterday")
+    spc: Callable[[date], str] = reports.fetch_hail_csv  # the dated file of one convective day
     warnings: Callable[[datetime, datetime], str] = _sbw
     odin: Callable[[], str] = odin.fetch
 
@@ -185,37 +179,41 @@ def _last_hour(
 def _report_times(frame: gpd.GeoDataFrame, day: date) -> pd.Series:
     """The UTC time of each row of the SPC file of convective day `day`.
 
-    A time of 1200 or later falls on `day`, an earlier time on the next day. A time that is
-    not four digits raises ValueError.
+    A time of 1200 or later falls on `day`, an earlier time on the next day.
     """
     times = []
     for text in frame["time"]:
-        if not re.fullmatch(r"\d{4}", str(text)) or int(text[:2]) > 23 or int(text[2:]) > 59:
-            raise ValueError(f"SPC hail CSV has a malformed time: {str(text)[:8]!r}")
         moment = datetime(day.year, day.month, day.day, int(text[:2]), int(text[2:]), tzinfo=UTC)
         times.append(moment if text >= "1200" else moment + timedelta(days=1))
     return pd.Series(times, index=frame.index, dtype="datetime64[ns, UTC]")
 
 
 def window_reports(
-    today_text: str, yesterday_text: str, start: datetime, end: datetime, run_time: datetime
+    texts: list[tuple[date, str]], start: datetime, end: datetime
 ) -> gpd.GeoDataFrame:
-    """The SPC rows of today and yesterday in the closed window [start, end] and the buffer.
+    """The SPC rows of (convective day, CSV text) pairs in [start, end] and the buffer.
 
-    SPC flips `today` at 12Z, so today is the convective day of the run time. The rows sort
-    by UTC time and location, and `id` follows that order.
+    The rows sort by UTC time and location, and `id` follows that order.
     """
-    # shortcut: only today and yesterday are read, so just after 12Z the first minutes of the
-    # window (before 12Z two days ago) hold no row; upgrade to the dated CSV when that matters
-    today = convective_date_of(run_time)
     frames = []
-    for text, day in ((yesterday_text, today - timedelta(days=1)), (today_text, today)):
+    for day, text in texts:
         frame = reports.nearby_reports(day, text)
         frames.append(frame.assign(utc=_report_times(frame, day)))
     rows = pd.concat(frames, ignore_index=True)
     rows = rows.loc[(rows["utc"] >= start) & (rows["utc"] <= end)]
     rows = rows.sort_values(["utc", "location"], kind="stable").reset_index(drop=True)
     return gpd.GeoDataFrame(rows[[*reports.COLUMNS, "geometry"]], geometry="geometry")
+
+
+def _spc_text(read: Future[str], deadline: float, day: date, now: datetime) -> str:
+    """The CSV text of one day. SPC answers 404 just after 12Z, before the new day has a file."""
+    try:
+        return _read(read, deadline)
+    except urllib.error.HTTPError as exc:
+        # a finished day always has a file, so its 404 is a fault
+        if exc.code != 404 or day != convective_date_of(now):
+            raise
+        return ",".join(reports.REQUIRED) + "\n"
 
 
 def window_warnings(text: str, start: datetime, run_time: datetime) -> gpd.GeoDataFrame:
@@ -270,20 +268,25 @@ def build(now: datetime, client, fetchers: Fetchers) -> dict[str, Doc]:
     window end as their run time, so a rerun on the same inputs gives the same layer bytes.
     """
     deadline = time.monotonic() + SOURCE_WAIT_S
-    pool = ThreadPoolExecutor(max_workers=6)  # one for each read
+    pool = ThreadPoolExecutor(max_workers=7)  # one for each read
     # a read that hangs can still hold a file here
     with tempfile.TemporaryDirectory(prefix="hailprint-live-", ignore_cleanup_errors=True) as tmp:
         raw_dir = Path(tmp)
         day_file = pool.submit(_newest_file, client, mesh.PRODUCT, now, raw_dir)
         hour_file = pool.submit(_newest_file, client, HOUR_PRODUCT, now, raw_dir)
-        spc_today = pool.submit(fetchers.spc_today)
-        spc_yesterday = pool.submit(fetchers.spc_yesterday)
+        # the two likely days start now; a late MESH key can add the day before them
+        today = convective_date_of(now)
+        spc_reads = {d: pool.submit(fetchers.spc, d) for d in (today - timedelta(days=1), today)}
         odin_text = pool.submit(fetchers.odin)
         try:
             key, path = _read(day_file, deadline)
             end = valid_time(key)
             start = end - WINDOW
             warnings_text = pool.submit(fetchers.warnings, start, now)
+            spc_days = [convective_date_of(start), convective_date_of(end)]
+            for day in spc_days:
+                if day not in spc_reads:
+                    spc_reads[day] = pool.submit(fetchers.spc, day)
             pool.shutdown(wait=False)  # a hanging read ends later on its own
             storm_date = storm_date_of(end)
             swaths, max_mm = build_swath(path, storm_date)
@@ -300,12 +303,16 @@ def build(now: datetime, client, fetchers: Fetchers) -> dict[str, Doc]:
         return {"type": "FeatureCollection", "receipt": rcpt(origins), "features": []}
 
     spc_origins = [
-        {"source": REPORT_SOURCE, "product": publish.SPC_PRODUCT, "file": f} for f in SPC_FILES
+        {
+            "source": REPORT_SOURCE,
+            "product": publish.SPC_PRODUCT,
+            "file": f"{d:%y%m%d}_rpts_hail.csv",
+        }
+        for d in spc_days
     ]
     try:
-        report_rows = window_reports(
-            _read(spc_today, deadline), _read(spc_yesterday, deadline), start, end, now
-        )
+        texts = [(d, _spc_text(spc_reads[d], deadline, d, now)) for d in spc_days]
+        report_rows = window_reports(texts, start, end)
         reports_doc = publish.reports_doc(report_rows, rcpt(spc_origins))
         publish.validate(reports_doc, "reports")
         publish.dumps(reports_doc, "reports")
