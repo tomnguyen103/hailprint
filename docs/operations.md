@@ -18,7 +18,7 @@ The free plan starts a scheduled run up to 15 minutes after its time.
 
 One process also keeps a good answer for 10 minutes, because a request can skip the CDN cache. The CDN time of that answer is the rest of the 10 minutes. The six reads (the two MESH files, SPC today, SPC yesterday, warnings, ODIN) share 25 s. A hanging optional source then fails alone, and a hanging 24-hour MESH file gives the 502 answer.
 
-The two other functions have only the schedule trigger, so they have no public URL. A public request for `/api/nightly` or `/api/odin` gets the site page and starts no run. Each try uses a new empty folder. Exit 0 and exit 3 end the run with status 200, and exit 3 reads `"partial": true`. Status 500 means that the last try failed, or that a storage variable is missing. A missing variable stops the run before the first try, and the log names it. In one process, a second request gets 409 while a run works.
+The two other functions have only the schedule trigger, so they have no public URL. A public request for `/api/nightly` or `/api/odin` gets the site page and starts no run. Each try uses a new empty folder. Exit 0 and exit 3 end the run with status 200, and exit 3 reads `"partial": true`. Status 500 means that the last try failed, or that a storage variable is missing. A missing variable stops the run before the first try, and the log names it. In one process, a second request gets 409 while a run works. A request without the schedule header gets 400, and a body over 64 KiB gets 413.
 
 The network reads of a scheduled run stop after 180 s, so that publish and upload still run. All tries share that time. In `nightly`, publish has at least 40 s, because it reads the newest SPC files again. The limit does not cover the S3 transfers or the Supabase token request.
 
@@ -49,7 +49,7 @@ Run these commands on a machine that holds the storage variables.
 
 ### Backfill
 
-`backfill` uploads the files of its root folder. Set `HAILPRINT_ROOT` to a new empty folder first, so that no old local file goes up. Nothing locks `backfill` against `nightly`. Start `backfill` after 15:20 UTC, and make sure that it ends before the next 15:00 UTC.
+`backfill` uploads the files of its root folder. Set `HAILPRINT_ROOT` to a new empty folder first, so that no old local file goes up. `backfill` and `nightly` refuse a root folder that holds `.git`, so neither runs in a checkout. Nothing locks `backfill` against `nightly`. Start `backfill` after 15:20 UTC, and make sure that it ends before the next 15:00 UTC.
 
 ```bash
 uv run hailprint cloud backfill

@@ -1358,16 +1358,16 @@ def test_run_cloud_nightly_ignores_unmanaged_public_object_and_keeps_local_extra
     assert ("hailprint-public", "pooled-golden.json") not in s3.deletes
 
 
-@pytest.mark.parametrize("public", [False, True])
 @pytest.mark.parametrize(
-    ("prefixes", "bad_key"),
+    ("public", "prefixes", "bad_key"),
     [
-        (("",), "../escape.json"),
-        (("",), "storms/2024-05-28/../evil.html"),
-        (("",), "/abs.json"),
-        (("",), "C:/win.json"),
-        (("",), "a\\b.json"),
-        (("storms/",), "other/secret.json"),
+        (False, ("",), "../escape.json"),
+        (False, ("",), "storms/2024-05-28/../evil.html"),
+        (False, ("",), "/abs.json"),
+        (False, ("",), "C:/win.json"),
+        (False, ("",), "a\\b.json"),
+        (False, ("storms/",), "other/secret.json"),
+        (True, ("storms/",), "other/secret.json"),
     ],
 )
 def test_sync_down_denies_traversal_and_foreign_prefix_keys_before_writes(
@@ -1711,3 +1711,88 @@ def test_the_upload_token_is_minted_after_the_network_limit(monkeypatch):
 
     with net.time_limit(0):
         assert cloud._fetch_session_token("abc", "anon", "a@example.test", "pw") == "t"
+
+
+@pytest.mark.parametrize(
+    "stray",
+    ["live/2026-12-24T02:00.json", "a\\b.json", "live//now.json", "../escape.json", "/abs.json"],
+)
+def test_public_sync_down_skips_a_stray_object_with_an_unsafe_key(tmp_path: Path, stray: str):
+    """US-01.1"""
+    s3 = FakeS3({("hailprint-public", stray): b"x", ("hailprint-public", "storms.json"): b"{}"})
+    site_dir = tmp_path / "site" / "data"
+
+    state = cloud.sync_down(s3, "hailprint-public", ("",), site_dir, public=True)
+
+    assert state.remote_keys == {("hailprint-public", "storms.json")}
+    assert [p.name for p in tmp_path.rglob("*") if p.is_file()] == ["storms.json"]
+
+
+def test_public_sync_down_still_checks_the_path_of_a_published_key(tmp_path: Path, monkeypatch):
+    """US-01.1"""
+    s3 = FakeS3({("hailprint-public", "storms.json"): b"{}"})
+    monkeypatch.setattr(Path, "is_symlink", lambda self: self.name == "storms.json")
+
+    with pytest.raises(ValueError, match="unsafe S3 key"):
+        cloud.sync_down(s3, "hailprint-public", ("",), tmp_path / "data", public=True)
+
+
+@pytest.mark.parametrize("git", ["folder", "file"])
+@pytest.mark.parametrize("task", ["nightly", "backfill"])
+def test_run_cloud_refuses_a_checkout_before_any_network_call(
+    tmp_path: Path, monkeypatch, task: str, git: str
+):
+    """US-01.2"""
+    if git == "folder":
+        (tmp_path / ".git").mkdir()
+    else:
+        (tmp_path / ".git").write_text("gitdir: elsewhere", encoding="utf-8")
+    monkeypatch.setattr(cloud, "s3_client", lambda config: pytest.fail("a network call"))
+
+    with pytest.raises(ValueError, match="HAILPRINT_ROOT"):
+        cloud.run_cloud(task, root=tmp_path, env=VALID_ENV)
+
+
+def test_run_cloud_odin_and_parcels_stay_allowed_in_a_checkout(tmp_path: Path):
+    """US-01.2"""
+    (tmp_path / ".git").mkdir()
+    folder = tmp_path / "data" / "derived" / "parcels"
+    folder.mkdir(parents=True)
+    for kind in ("parcel", "zip"):
+        (folder / f"{kind}-counts-2026-12-13.parquet").write_bytes(b"x")
+
+    args = {"client": FakeS3(), "root": tmp_path, "env": VALID_ENV, "run_cli": lambda argv: 0}
+
+    assert cloud.run_cloud("odin", **args) == 0
+    assert cloud.run_cloud("parcels", [date(2026, 12, 13)], **args) == 0
+
+
+def test_makefile_holds_no_nightly_target():
+    """US-01.2"""
+    assert "nightly" not in (paths.ROOT / "Makefile").read_text(encoding="utf-8")
+
+
+def test_upload_uses_the_first_client_when_the_second_build_fails(
+    tmp_path: Path, monkeypatch, capsys
+):
+    """US-01.5"""
+    first = FakeS3()
+    built: list[FakeS3] = []
+
+    def fake_s3_client(config: cloud.Config) -> FakeS3:
+        if built:
+            raise RuntimeError("POST https://ref.supabase.co/auth failed")
+        built.append(first)
+        return first
+
+    monkeypatch.setattr(cloud, "s3_client", fake_s3_client)
+
+    rc = cloud.run_cloud(
+        "nightly", root=tmp_path, env=VALID_ENV, run_cli=_publish_cli(tmp_path, 0, [])
+    )
+
+    assert rc == 0
+    assert ("hailprint-public", "storms/2024-05-28/swath.geojson") in first.objects
+    err = capsys.readouterr().err + capsys.readouterr().out
+    assert "RuntimeError" in err
+    assert "ref.supabase.co" not in err

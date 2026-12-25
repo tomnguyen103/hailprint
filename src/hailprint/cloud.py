@@ -16,11 +16,13 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
+from http.client import HTTPException
 from pathlib import Path
 from typing import Any
 
 import boto3
 import pandas as pd
+from botocore.exceptions import BotoCoreError
 
 from hailprint import candidates, files, mesh, net, odin, paths, publish_run
 
@@ -183,9 +185,10 @@ def sync_down(
             seen.add(key)
             if not _matches_prefix(key, prefix_tuple):
                 raise ValueError("unsafe S3 key")
-            _validate_key(key, local_base, public=False)
+            # before the path check: a public key that never downloads needs none
             if public and not _PUBLIC_KEY_RE.fullmatch(key):
                 continue
+            _validate_key(key, local_base)
             if size is not None and size > max_bytes:
                 raise RuntimeError(f"S3 object {key} exceeds {max_bytes} bytes")
             dest = local_base / key
@@ -656,6 +659,11 @@ def run_cloud(
 ) -> int:
     config = Config.from_env(env)
     resolved_root = root if root is not None else paths.resolve_root(env)
+    # these two tasks replace and upload every local file, so a checkout would lose work
+    if task in ("nightly", "backfill") and (resolved_root / ".git").exists():
+        raise ValueError(
+            f"cloud {task} refuses a git checkout: set HAILPRINT_ROOT to a new empty folder"
+        )
     s3 = client if client is not None else s3_client(config)
     runner = _timed(
         run_cli
@@ -699,7 +707,11 @@ def run_cloud(
     )
     # a long run outlives the session token, so a client of our own is built again for upload
     if client is None:
-        s3 = s3_client(config)
+        try:
+            s3 = s3_client(config)
+        except (OSError, RuntimeError, ValueError, HTTPException, BotoCoreError) as exc:
+            # the class only: the text can hold the endpoint
+            _log(f"no new S3 client, the upload uses the first one: {type(exc).__name__}")
     started = time.monotonic()
     # state uploads for every exit code: a failed publish keeps the swaths that ingest built
     sync_up(
