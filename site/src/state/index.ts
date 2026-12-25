@@ -106,6 +106,7 @@ export function usePolledLoad<T>(
       window.clearInterval(timer);
       early.cancel();
       if (isVisible()) {
+        setNow(new Date()); // the age must be true while the refresh request runs
         refresh(true);
         timer = window.setInterval(tick, refreshMs);
       }

@@ -44,7 +44,9 @@ export function LiveViewContent({
   const { now: live } = data;
   const state = freshness(live.run_time, now);
   const runAge = ageText(live.run_time, now);
-  const isQuiet = live.mesh.class_count === 0 && live.reports.count === 0;
+  // a failed source sends a count of 0
+  const failed = (source: string) => live.sources.some((s) => s.source === source && !s.ok);
+  const isQuiet = live.mesh.class_count === 0 && live.reports.count === 0 && !failed("spc-daily");
 
   const max24Value = live.mesh.max_mesh_mm !== null ? formatInches(live.mesh.max_mesh_mm / 25.4) : "none";
   const max24Note =
@@ -65,8 +67,6 @@ export function LiveViewContent({
         ? `${live.last_hour.max_mesh_mm.toFixed(1)} mm`
         : NO_VALUE;
 
-  // a failed source sends a count of 0
-  const failed = (source: string) => live.sources.some((s) => s.source === source && !s.ok);
   const reportsValue = failed("spc-daily") ? "\u2014" : formatCount(live.reports.count);
   const reportsNote = failed("spc-daily")
     ? "unavailable"
@@ -150,7 +150,8 @@ export function LiveViewContent({
           {live.power.counties.map((county) => (
             <div key={county.fips} class="live-county">
               <dt>{county.name}</dt>
-              <dd>{`${formatCount(county.customers_out)} (${percentText(county.share_out)})`}</dd>
+              {/* the feed rounds a small share to 0, and a count above 0 never reads as 0% */}
+              <dd>{`${formatCount(county.customers_out)} (${county.customers_out > 0 && county.share_out === 0 ? "<0.1%" : percentText(county.share_out)})`}</dd>
             </div>
           ))}
         </dl>
