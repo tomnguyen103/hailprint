@@ -14,7 +14,7 @@ Domain terms for Hailprint. Code, tests, docs, commits, and chat use these names
 | Candidate day | One storm date in the archive era with at least one Harris County, TX hail report in the WCM database or the daily-CSV fill, ranked by report count then max size. |
 | Parcel count | The number of distinct `hcad_num` values whose parcel intersects one size class. One row per class per storm date. |
 | WCM database | The SPC Warning Coordination Meteorologist hail file `1955-2025_hail.csv.zip`: the quality-controlled record of hail reports with county FIPS in `f1..f4`. |
-| Sentinel | A negative MRMS cell value that is not a size: `-3` means no radar coverage, `-1` means no data. Masked before any arithmetic. |
+| Sentinel | A negative MRMS cell value that is not a size: `-3` means no radar coverage, `-1` means no data. `-1` is masked before any arithmetic; a `-3` cell in the Harris crop stops the decode. |
 | Harris bbox | The bounds of the Harris County outline padded by 0.05 degree. Every raster is cropped to it. |
 | County outline | The Harris County polygon, GEOID `48201`, from the Census cartographic boundary file `cb_2024_us_county_500k`. |
 | Metro counties | Harris and its seven neighbours: Fort Bend, Montgomery, Brazoria, Galveston, Waller, Liberty, and Chambers. The scope of the impact layers only. Hail, scoring, and parcels stay Harris only (`docs/DECISIONS.md` row 11). |
