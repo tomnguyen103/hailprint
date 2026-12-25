@@ -37,6 +37,13 @@ def test_skill_hand_computed_table():
     assert got["hss"] == pytest.approx(8 / 14)
 
 
+def test_skill_divides_false_alarms_and_misses_apart():
+    """US-05.1: the four counts differ, so a swapped denominator changes a score."""
+    got = skill(3, 1, 2, 4)
+
+    assert got == pytest.approx({"pod": 0.75, "far": 0.4, "csi": 0.5, "hss": 0.4})
+
+
 def test_skill_all_zero_counts_give_nan():
     assert all(math.isnan(v) for v in skill(0, 0, 0, 0).values())
 

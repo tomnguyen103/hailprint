@@ -403,6 +403,15 @@ def test_the_time_limit_bounds_the_timeout_and_ends_with_its_block(monkeypatch):
     assert [timeout for _, timeout in calls[1:]] == [30, 7]
 
 
+def test_an_inner_time_limit_restores_the_outer_limit(monkeypatch):
+    """US-05.2"""
+    monkeypatch.setattr(net.time, "monotonic", lambda: 100.0)
+    with net.time_limit(50):
+        with net.time_limit(5):
+            pass
+        assert net.time_left() == 50
+
+
 def _read_stream(url: str) -> bytes:
     with net.open_stream(url) as stream:
         return stream.read()
