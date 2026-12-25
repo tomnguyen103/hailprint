@@ -380,6 +380,19 @@ def test_a_holder_that_lost_its_lock_writes_nothing(tmp_path):
     assert target.read_text(encoding="utf-8") == "new"
 
 
+def test_a_lock_that_a_write_saw_lost_stays_lost(tmp_path):
+    """The publish run catches the error of one day and goes on with the next."""
+    path, target = tmp_path / "publish.lock", tmp_path / "storms.json"
+    with files.lock(path):
+        path.write_text("1", encoding="utf-8")
+        with pytest.raises(RuntimeError, match="lost the lock"):
+            files.write_text_atomic("late", target)
+        path.unlink()  # the other run ends
+        with pytest.raises(RuntimeError, match="lost the lock"):
+            files.write_text_atomic("late", target)
+    assert not target.exists()
+
+
 def test_a_lock_the_heartbeat_saw_lost_stays_lost(tmp_path, monkeypatch):
     path = tmp_path / "publish.lock"
     monkeypatch.setattr(files, "HEARTBEAT_S", 0.01)

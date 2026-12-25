@@ -37,7 +37,7 @@ OWNER_FIELDS: tuple[str, ...] = (
 )
 
 
-# the locks this process holds; an event is set once the heartbeat sees another pid in the file
+# the locks this process holds; an event is set once the heartbeat or a write sees another pid
 _HELD: dict[Path, threading.Event] = {}
 
 
@@ -47,6 +47,7 @@ def _check_locks() -> None:
     # OS file lock (the filelock package) when a second writer is real
     for held, lost in list(_HELD.items()):
         if lost.is_set() or _lock_owner(held) not in (None, str(os.getpid())):
+            lost.set()  # a caller that catches this error must not write after the other run ends
             raise RuntimeError(f"lost the lock {held}: another run holds it")
 
 
