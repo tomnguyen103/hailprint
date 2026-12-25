@@ -1,6 +1,6 @@
 // Focus-trap helpers shared by modal drawers and dialogs. Zero CSS imports.
 import type { RefObject } from "preact";
-import { useEffect, useRef } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 
 const FOCUSABLE_SELECTOR =
   'a[href]:not([tabindex="-1"]), button:not([disabled]):not([tabindex="-1"]), summary, input:not([disabled]), [tabindex]:not([tabindex="-1"])';
@@ -50,6 +50,20 @@ const escapeStack: object[] = [];
 /** True while a modal drawer or dialog holds the focus. */
 export const modalIsOpen = (): boolean => modalStack.length > 0;
 
+const modalListeners = new Set<() => void>();
+
+/** `modalIsOpen` as state: the component renders again when the first modal opens and when the last one closes. */
+export function useModalIsOpen(): boolean {
+  const [open, setOpen] = useState(modalIsOpen);
+  useEffect(() => {
+    const read = () => setOpen(modalIsOpen());
+    modalListeners.add(read);
+    read();
+    return () => void modalListeners.delete(read);
+  }, []);
+  return open;
+}
+
 /**
  * While `active` is true, one Escape closes this overlay only if it is the last one that opened.
  * An overlay with `under` can open from a late answer behind an open dialog, so it answers last.
@@ -85,6 +99,7 @@ export function useModalFocusTrap(activeModal: boolean, rootRef: RefObject<HTMLE
   useEffect(() => {
     if (!activeModal) return;
     modalStack.push(rootRef);
+    modalListeners.forEach((read) => read());
     const prev = document.activeElement;
     opener.current = prev && typeof (prev as HTMLElement).focus === "function" ? (prev as HTMLElement) : null;
     const root = rootRef.current;
@@ -102,6 +117,7 @@ export function useModalFocusTrap(activeModal: boolean, rootRef: RefObject<HTMLE
       if (idx >= 0) modalStack.splice(idx, 1);
       document.removeEventListener("keydown", onKey);
       if (wasTop) opener.current?.focus?.();
+      modalListeners.forEach((read) => read());
     };
   }, [activeModal, rootRef]);
 }
