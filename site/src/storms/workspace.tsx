@@ -7,7 +7,7 @@ import { harrisPeak, reportTicks } from "../impact/series";
 import { TABS, TAB_LABELS, go, href, type Tab } from "../router";
 import { SubTabs } from "../shell/sub-tabs";
 import { useSelectedCounty } from "../state/county";
-import { useLoad } from "../state/load";
+import { useHeld, useLoad } from "../state/load";
 import { indexMaxRadiusKm } from "../state/radius";
 import { useStep } from "../time/use-step";
 import { DataPane } from "./data-pane";
@@ -51,11 +51,13 @@ export function Workspace({ index, storm, tab }: Props) {
   const reports = useLoad(`${index.run_time}:${storm.files.reports}`, (signal) =>
     fetchJson(storm.files.reports, guardReports, DATA_BASE, signal),
   );
-  const firstReportStep = reports.status === "ready" ? (reportTicks(reports.data)[0]?.step ?? null) : null;
+  // held: a reload of the same date must not move the default step
+  const heldReports = useHeld(reports, storm.storm_date);
+  const firstReportStep = heldReports === null ? null : (reportTicks(heldReports)[0]?.step ?? null);
   // The map opens at the Harris power peak when the file is valid, else the earliest SPC report step, else step 48.
   const { step, setStep } = useStep(
     storm.storm_date,
-    harrisPeak(power.status === "ready" ? power.data : null),
+    harrisPeak(useHeld(power, storm.storm_date)),
     firstReportStep,
   );
   const spcCsv = `${storm.storm_date.slice(2, 4)}${storm.storm_date.slice(5, 7)}${storm.storm_date.slice(8, 10)}.csv`;

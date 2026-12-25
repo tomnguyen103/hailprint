@@ -866,6 +866,61 @@ test.describe("Location pin and inspector", () => {
     await expect(page.locator(".inspector")).toBeVisible();
   });
 
+  test.describe("375 px, open dialog", () => {
+    test.use({ viewport: { width: 375, height: 812 } });
+
+    test("a late location answer never opens the sheet behind the search dialog (U-08)", async ({ page }) => {
+      await page.addInitScript(() => {
+        navigator.geolocation.getCurrentPosition = (success) => {
+          Object.assign(window, {
+            answer: () => success({ coords: { longitude: -95.37, latitude: 29.76, accuracy: 5 } } as GeolocationPosition),
+          });
+        };
+      });
+      await page.goto(STORM);
+      await page.waitForLoadState("networkidle");
+      await page.getByRole("button", { name: "Pin location" }).click();
+      await page.keyboard.press("Control+k");
+      const dialog = page.locator(".search-dialog");
+      await expect(dialog).toBeVisible();
+      await page.evaluate(() => (window as unknown as { answer: () => void }).answer());
+      await expect(page.locator(".map-pin-controls").getByText("Clear pin")).toHaveCount(1);
+      await page.waitForTimeout(300);
+      await expect(page.locator(".inspector")).toHaveCount(0);
+      await expect(page.locator(".top-bar[inert]")).toHaveCount(0);
+      await page.keyboard.type("katy");
+      await expect(dialog.getByRole("combobox")).toHaveValue("katy");
+      await page.keyboard.press("Escape");
+      // the sheet did not open for this pin, so the next visit opens it
+      await goTo(page, STORM.replace("/map", "/score"));
+      await expect(page.locator(".map-frame")).toHaveCount(0);
+      await goTo(page, STORM);
+      await expect(page.locator(".inspector")).toBeVisible();
+    });
+  });
+
+  test("a new publish keeps the default step (U-11)", async ({ page }) => {
+    let published = 0;
+    await page.route("**/data/storms.json*", async (route) => {
+      const index = JSON.parse(await readFile(join(FIXTURES, "data", "storms.json"), "utf8"));
+      index.run_time = `2026-10-31T00:00:0${published}Z`;
+      await route.fulfill({ json: index });
+    });
+    await page.route(/\/power\.json/, async (route) => {
+      if (published === 0) await route.fallback(); // the second request stays open
+    });
+    await page.goto(POWER_STORM);
+    await page.waitForLoadState("networkidle");
+    const slider = page.locator(".time-range");
+    const before = await slider.inputValue();
+    published = 1;
+    const reload = page.waitForRequest(/\/power\.json/);
+    await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+    await reload;
+    await page.waitForTimeout(500);
+    await expect(slider).toHaveValue(before);
+  });
+
   test("a location answer after the map tab closes picks nothing (U-11)", async ({ page }) => {
     await page.addInitScript(() => {
       navigator.geolocation.getCurrentPosition = (success) => {

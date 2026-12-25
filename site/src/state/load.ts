@@ -7,6 +7,17 @@ export type Load<T> =
   | { status: "ready"; data: T; error?: undefined }
   | { status: "error"; data?: undefined; error: DataError };
 
+/**
+ * The data of a load. A new publish loads the file again, and the old data of the same date stays until then.
+ * A failed load drops the old data.
+ */
+export function useHeld<T>(load: Load<T>, date: string): T | null {
+  const last = useRef<{ date: string; data: T } | null>(null);
+  if (load.status === "ready") last.current = { date, data: load.data };
+  if (load.status === "error") last.current = null;
+  return last.current?.date === date ? last.current.data : null;
+}
+
 export const SHOW_AFTER_MS = 300;
 const KEEP_FOR_MS = 500;
 

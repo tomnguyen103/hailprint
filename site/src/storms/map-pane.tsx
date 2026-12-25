@@ -7,11 +7,12 @@ import { type InternetFile, type PowerFile, type ReportsFile, type Storm, type S
 import type { Fill } from "../impact/power";
 import { fillNotes, InternetLegend, PowerFillControl, PowerLegend } from "../impact/power-fill";
 import { Timeline } from "../impact/timeline";
+import { modalIsOpen } from "../shell/modal-focus";
 import { ErrorState, LoadingState } from "../shell/states";
 import { countyAt } from "../state/county";
-import { type Load, SHOW_AFTER_MS, useLoad } from "../state/load";
+import { type Load, SHOW_AFTER_MS, useHeld, useLoad } from "../state/load";
 import { PHONE } from "../state/media";
-import { type CarriedPick, getPinState, setPinCounties, takePick, usePin } from "../state/pin";
+import { type CarriedPick, type Pin, getPinState, setPinCounties, takePick, usePin } from "../state/pin";
 import { useTheme } from "../state/theme";
 import "../styles/map.css";
 import { TimeSlider, eventJumpChips } from "../time/slider";
@@ -51,16 +52,11 @@ export function isPickForStorm(pick: DatedPick | null, stormDate: string): pick 
   return pick !== null && pick.date === stormDate;
 }
 
-/** The data of a load. A new publish loads the file again, and the old data of the same date stays until then. */
-function useHeld<T>(load: Load<T>, date: string): T | null {
-  const last = useRef<{ date: string; data: T } | null>(null);
-  if (load.status === "ready") last.current = { date, data: load.data };
-  if (load.status === "error" || last.current?.date !== date) return null;
-  return last.current.data;
-}
-
 /** The pin whose sheet has opened. It outlives the pane, because another tab unmounts the pane. */
-let openedPin = "";
+let openedPin: Pin | null = null;
+
+/** On a phone the sheet covers the page, so a late answer never opens it over a dialog. */
+const dialogHoldsPhone = () => window.matchMedia(PHONE).matches && modalIsOpen();
 
 export function MapPane({ storm, runTime, reports, power, internet, step, onStep, fips, onCounty }: Props) {
   const keyOf = (file: string) => (runTime ? `${runTime}:${file}` : file);
@@ -154,8 +150,6 @@ export function MapPane({ storm, runTime, reports, power, internet, step, onStep
     const sameView = last !== null && last.map === handle.current && last.date === storm.storm_date;
     if (sameView && last.pin === pinKey) return;
     camera.current = { map: handle.current, date: storm.storm_date, pin: pinKey };
-    const opened = openedPin === pinKey;
-    openedPin = pinKey;
     if (carried.current) {
       handle.current.flyTo(carried.current.lngLat, PIN_ZOOM);
       pickCoordinate(carried.current.lngLat);
@@ -164,7 +158,7 @@ export function MapPane({ storm, runTime, reports, power, internet, step, onStep
       handle.current.setPoint(pin.lngLat);
       handle.current.flyTo(pin.lngLat, PIN_ZOOM);
       // the sheet covers the map, so it opens once for a pin and not again on each date
-      if (!opened || !window.matchMedia(PHONE).matches) pickCoordinate(pin.lngLat);
+      if (!window.matchMedia(PHONE).matches || (openedPin !== pin && !modalIsOpen())) pickCoordinate(pin.lngLat);
     } else if (!sameView) {
       // a cleared pin leaves the reader on the point that they inspect
       handle.current.fit(boundsOf(swathData));
@@ -248,9 +242,7 @@ export function MapPane({ storm, runTime, reports, power, internet, step, onStep
       if (mounted.current && next.geoStatus === "ready" && next.pin !== null) {
         handle.current?.setPoint(next.pin.lngLat);
         handle.current?.flyTo(next.pin.lngLat, PIN_ZOOM);
-        // the map can be not ready, so the camera effect does not record this sheet
-        openedPin = next.pin.lngLat.join();
-        pickCoordinate(next.pin.lngLat);
+        if (!dialogHoldsPhone()) pickCoordinate(next.pin.lngLat);
       }
     });
   }, [locateUser, pickCoordinate]);
@@ -290,6 +282,11 @@ export function MapPane({ storm, runTime, reports, power, internet, step, onStep
           : { ...activePick, countyFips: null },
     [activePick, outlines],
   );
+  const inspected = receipt === null ? null : resolvedPick?.lngLat;
+  useEffect(() => {
+    if (pin !== null && inspected?.join() === pin.lngLat.join()) openedPin = pin;
+  }, [pin, inspected]);
+
   return (
     <div class="map-pane" data-inspector={resolvedPick !== null && receipt !== null}>
       <div class="map-main">
