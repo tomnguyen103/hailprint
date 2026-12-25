@@ -141,6 +141,17 @@ def test_site_source_holds_no_forbidden_word():
     assert hits == []
 
 
+def test_site_shell_and_public_files_hold_no_forbidden_word():
+    """US-05.6"""
+    texts = [paths.ROOT / "site" / "index.html"] + [
+        path
+        for path in (paths.ROOT / "site" / "public").rglob("*")
+        if path.is_file() and path.suffix not in (".pmtiles", ".png", ".ico")
+    ]
+    hits = [p for p in texts if FORBIDDEN_WORD in p.read_text(encoding="utf-8").lower()]
+    assert hits == []
+
+
 @pytest.mark.skipif(
     not list(paths.DERIVED_DIR.rglob("*.parquet")), reason="no derived Parquet written yet"
 )

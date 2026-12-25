@@ -103,6 +103,19 @@ describe("rescore", () => {
   });
 });
 
+describe("radius rule at its boundary (US-05.7)", () => {
+  it.each([0, 5, 20])("scores edge_m above the limit and forecasts dist_m up to R at %i km", (radiusKm) => {
+    const r = radiusKm * 1000;
+    const scored = (edge_m: number, dist: number) => {
+      const row = rescore(doc([{ id: 0, size_in: 1, edge_m, dist_m: [dist] }]), radiusKm)[0]!;
+      return [row.hits, row.misses];
+    };
+    expect(scored(r + 1000, r)).toEqual([0, 0]);
+    expect(scored(r + 1001, r)).toEqual([1, 0]);
+    expect(scored(r + 1001, r + 1)).toEqual([0, 1]);
+  });
+});
+
 describe("skill", () => {
   it("matches the hand-computed formulas", () => {
     expect(skill(10, 0, 0, 0)).toEqual({ pod: 1, far: 0, csi: 1, hss: null });

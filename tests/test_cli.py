@@ -2233,3 +2233,67 @@ def test_the_live_commands_are_gone(argv, capsys):
 
     assert exit_info.value.code == 2
     assert "invalid choice: 'live'" in capsys.readouterr().err
+
+
+def test_publish_fails_only_the_date_whose_swath_file_holds_a_nan_maximum(env, capsys):
+    env.add_day(EARLIER)
+    path = env.add_day(LATER)
+    swath.write_swaths(gpd.read_parquet(path), path, 1, float("nan"))
+
+    assert cli.main(["publish"]) == 3
+
+    assert str(LATER) in capsys.readouterr().err
+    assert [e["storm_date"] for e in env.index()["storms"]] == [str(EARLIER)]
+
+
+def test_publish_skips_the_power_layer_of_a_power_file_with_an_infinite_count(env, capsys):
+    env.add_day(LATER)
+    _write_eaglei(env, 2024, *HARRIS_ROWS)
+    cli.main(["power", "2024-05-28"])
+    path = _power_file(env, LATER)
+    frame = pd.read_parquet(path).astype({"customers_out": "float64"})
+    frame.loc[0, "customers_out"] = float("inf")
+    files.write_atomic(frame, path, power.METADATA)
+    capsys.readouterr()
+
+    assert cli.main(["publish", "2024-05-28"]) == 0
+
+    (line,) = [x for x in capsys.readouterr().err.splitlines() if "power layer skipped" in x]
+    assert "power-2024-05-28.parquet" in line
+    assert env.index()["storms"][0]["files"]["power"] is None
+
+
+@pytest.mark.parametrize(
+    ("command", "boundary", "module", "name"),
+    [
+        ("warnings", "iem", sbw, "parse"),
+        ("power", None, power, "build"),
+        ("internet", "ioda", internet, "build"),
+    ],
+)
+@pytest.mark.parametrize("error", [KeyError, TypeError, OSError])
+def test_a_date_with_a_bad_file_error_does_not_stop_the_later_date(
+    env, request, monkeypatch, capsys, command, boundary, module, name, error
+):
+    if boundary:
+        request.getfixturevalue(boundary)
+    _write_eaglei(env, 2023, ("48201", "2023-06-23 22:00", 11))
+    _write_eaglei(env, 2024, *HARRIS_ROWS)
+    real = getattr(module, name)
+
+    def failing_first(*args, **kwargs):
+        if EARLIER in args:
+            raise error("fips")
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(module, name, failing_first)
+
+    assert cli.main([command, str(EARLIER), str(LATER)]) == 1
+
+    captured = capsys.readouterr()
+    assert captured.err.splitlines() == [
+        f"{EARLIER}: {'fips' if error is OSError else repr(error('fips'))}",
+        f"{command} failed for: {EARLIER}",
+    ]
+    assert captured.out.startswith(f"{LATER}: ")
+    assert list(getattr(env, command).glob(f"*{LATER}.parquet"))

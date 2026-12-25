@@ -116,6 +116,9 @@ def snapshot(response: str | bytes, slot: datetime) -> pd.DataFrame:
         fips, utility, count = _record(record, index)
         if fips in county.METRO_NAMES:
             sums[fips, utility] = sums.get((fips, utility), 0) + count
+    # each count is 0 or more, so the grand total bounds every later int64 sum
+    if sum(sums.values()) >= 2**63:
+        raise ValueError("ODIN customers_out total is outside int64")
     covered = {fips for fips, _ in sums}
     sums.update({(fips, NO_INCIDENT): 0 for fips in county.METRO_NAMES if fips not in covered})
     frame = pd.DataFrame(

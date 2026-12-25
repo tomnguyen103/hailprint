@@ -5,7 +5,7 @@ Plan section 16 listed six decisions. Tom approved the plan on 2026-10-24 and ad
 | # | Decision | Adopted answer | Open item |
 |---|---|---|---|
 | 1 | Name | "Hailprint" (working name) | USPTO and domain check in week 1; rename is cheap before launch |
-| 2 | Scheduler | Superseded by row 18. Started with a local or VPS cron job; GitHub Actions stay disabled on the repo | Revisit when the repo goes public at launch |
+| 2 | Scheduler | Superseded by row 21 (through row 18). Started with a local or VPS cron job; GitHub Actions stay disabled on the repo | Revisit when the repo goes public at launch |
 | 3 | Footprints in v1 | HCAD only. No Microsoft or Overture footprints in v1 (ODbL share-alike) | v2 candidate |
 | 4 | Scope | Harris County only | Nine-county metro is a v2 candidate |
 | 5 | Languages | Python for the pipeline (cfgrib, xarray, rasterio, shapely, geopandas, duckdb); TypeScript plus MapLibre GL for the map; PMTiles on Cloudflare R2 or Pages | As built: eccodes replaces cfgrib, duckdb is not used, and the site deploys on Vercel (row 10, superseded by row 19) |

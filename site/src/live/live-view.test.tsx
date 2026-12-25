@@ -175,6 +175,31 @@ describe("LiveViewContent", () => {
     expect(stats[5 - index]).toContain("0");
   });
 
+  it.each([
+    [1, 0, "1 (<0.1%)"],
+    [0, 0, "0 (0%)"],
+    [714, 0.0004, "714 (<0.1%)"],
+  ])("reads %i customers out at share %d as %s (US-03.1, US-03.2)", (customers_out, share_out, text) => {
+    const base = loadFixture("hail");
+    const county = { ...base.now.power!.counties[0]!, customers_out, share_out };
+    const now = { ...base.now, power: { ...base.now.power!, counties: [county] } };
+    const tree = LiveViewContent({ data: { ...base, now }, now: new Date(base.now.run_time) });
+
+    expect(findAll(tree, (v) => v.type === "dd").map(textOf)).toEqual([text]);
+  });
+
+  it("offers no newest storm date link when the SPC source failed (US-03.3)", () => {
+    const base = loadFixture("quiet");
+    const now = {
+      ...base.now,
+      sources: base.now.sources.map((s) => (s.source === "spc-daily" ? { ...s, ok: false } : s)),
+    };
+    const tree = LiveViewContent({ data: { ...base, now }, newest: "2026-08-28", now: new Date(base.now.run_time) });
+
+    expect(findAll(tree, (v) => v.type === "a" && typeof v.props["href"] === "string")).toHaveLength(0);
+    expect(textOf(findAll(tree, (v) => v.props["class"] === "live-stat")[2])).toContain("unavailable");
+  });
+
   it("prints no size for a raster that holds no value", () => {
     const data = loadFixture("quiet");
     const now = {

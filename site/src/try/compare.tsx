@@ -25,10 +25,11 @@ function formatSignedInt(value: number | null): string {
   return `${sign}${formatCount(value)}`;
 }
 
-function formatSignedFloat(value: number | null, digits: number, unit = ""): string {
+export function formatSignedFloat(value: number | null, digits: number, unit = ""): string {
   if (value === null) return "\u2014";
-  const sign = value > 0 ? "+" : "";
-  return `${sign}${value.toFixed(digits)}${unit}`;
+  const rounded = Number(value.toFixed(digits));
+  const sign = rounded > 0 ? "+" : "";
+  return `${sign}${rounded.toFixed(digits)}${unit}`;
 }
 
 /** One side of the compare: the date's swath and optional reports through the shared file cache, drawn on its own map. */

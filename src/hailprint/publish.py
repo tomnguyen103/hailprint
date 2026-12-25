@@ -802,5 +802,7 @@ def build_day(
             "warnings": f"{folder}/{WARNINGS_FILE}" if WARNINGS_FILE in texts else None,
         },
     }
-    validate(storms_doc([entry], run_time), "storms")
+    index = storms_doc([entry], run_time)
+    validate(index, "storms")
+    dumps(index, "storms")  # a nan in the entry fails this date, not the whole index
     return texts, entry

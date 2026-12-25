@@ -46,7 +46,7 @@ uv run hailprint internet 2024-05-17        # IODA county reachability for one o
 uv run hailprint publish                    # needs `ingest` and `candidates`; writes site/data/ (ZIP counts only where `parcels` ran); `--with-internet` adds internet.json
 uv run python api/live.py                   # serves GET /api/live on port 8787; the Vite dev server sends /api there
 uv run hailprint cloud nightly              # syncs Supabase S3 state/public down, runs nightly pipeline, syncs state up on every exit and public up on publish exit 0 or 3
-uv run hailprint cloud odin                 # syncs today's ODIN day file down, runs `odin`, syncs that file up
+uv run hailprint cloud odin                 # downloads the ODIN files of today and the next UTC day, runs `odin`, uploads only the slot, post-slot, and next-day keys
 uv run hailprint cloud backfill             # syncs state/public down, runs warnings/eaglei/power/internet/publish, syncs state up on every exit and public up on publish exit 0 or 3
 ```
 

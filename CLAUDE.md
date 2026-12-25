@@ -31,7 +31,7 @@ uv run hailprint internet --missing         # IODA ping-slash24 reachability per
 uv run hailprint publish                    # needs `ingest` and `candidates`; writes site/data/ (ZIP counts only where `parcels` ran, warnings only where `warnings` ran, power only where `power` ran)
 uv run hailprint publish --with-internet    # also writes internet.json where `internet` ran; cloud nightly passes it only when PUBLISH_INTERNET=1
 uv run hailprint cloud nightly              # syncs Supabase S3 state/public down, runs nightly pipeline, syncs state up on every exit and public up on publish exit 0 or 3; exits 3 when a step failed before a clean publish
-uv run hailprint cloud odin                 # syncs today's ODIN day file down, runs `odin`, syncs that file up
+uv run hailprint cloud odin                 # downloads the ODIN files of today and the next UTC day, runs `odin`, uploads only the slot, post-slot, and next-day keys
 uv run hailprint cloud backfill             # syncs state/public down, runs warnings/eaglei/power/internet/publish, syncs state up on every exit and public up on publish exit 0 or 3
 uv run hailprint cloud parcels 2024-05-28    # uploads the parcel files of the dates to the state bucket; needs `parcels` for each date
 uv run python api/live.py                   # serves GET /api/live on port 8787; the Vite dev server sends /api there
@@ -102,8 +102,8 @@ files.py      write_atomic() and write_text_atomic(): <name>.<pid>.tmp sibling t
               lock(path): one publish run at a time, pid in site/data/publish.lock; the holder refreshes the lock mtime with a heartbeat every HEARTBEAT_S and removes only a lock that holds its own pid;
               a lock is evicted on a dead PID or when no run refreshes it for STALE_LOCK_S, otherwise the run stops with exit 1; a hung run keeps the lock until it exits
 paths.py      resolve_root() reads HAILPRINT_ROOT when set, else the repo root; ROOT, RAW_DIR, DERIVED_DIR, OUT_DIR, SITE_DATA_DIR hang from it
-net.py        get(url, timeout): urllib GET, 3 tries, backoff 0.5 s then 1 s; retries 408, 429 (honouring numeric Retry-After up to 30 s), and 5xx; closes retried error bodies; sends User-Agent `hailprint/<version> (+https://hailprint.tomnguyen.me)`;
-              time_limit(seconds): inside the block no request and no socket read of a body starts past the limit (RuntimeError, not retried) and each socket timeout is at most the time left at the start of the request; urlopen opens every request and _read_piece reads the body of every final response
+net.py        get(url, timeout): urllib GET, 3 tries, backoff 0.5 s then 1 s; retries 408, 429 (honouring numeric Retry-After up to 30 s), and 5xx; closes retried error bodies; an `https` request follows a redirect to `https` only; sends User-Agent `hailprint/<version> (+https://hailprint.tomnguyen.me)`;
+              time_limit(seconds): inside the block no request and no socket read of a body starts past the limit (RuntimeError, not retried) and each socket timeout is at most the time left at the start of the request; a retry whose sleep reaches the limit raises that RuntimeError before the sleep; urlopen opens every request and _read_piece reads the body of every final response
 __main__.py   argparse wiring, one function per command (every command body stays here; `cloud` calls `cloud.run_cloud`), printing, and the fixed paths under data/, out/, and site/data/; the `--missing` rules, the run loop, and the publish run sit in `runs` and `publish_run`;
               `power --missing` also replaces an ODIN-sourced power file when EAGLE-I now covers its window (docs/DECISIONS.md row 12)
 ```

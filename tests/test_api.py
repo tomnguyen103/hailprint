@@ -384,6 +384,12 @@ def test_vercel_config_names_each_function_and_schedule():
     assert len({entry["excludeFiles"] for entry in functions.values()}) == 1
 
 
+def test_the_live_view_stops_its_sources_before_the_function_limit():
+    """US-05.5"""
+    config = json.loads((paths.ROOT / "vercel.json").read_text(encoding="utf-8"))
+    assert live.SOURCE_WAIT_S < config["functions"]["api/live.py"]["maxDuration"]
+
+
 def test_a_deploy_uploads_only_the_folders_of_the_build():
     """The Vercel CLI does not read .gitignore, and data/raw holds the HCAD owner fields."""
     lines = (paths.ROOT / ".vercelignore").read_text(encoding="utf-8").splitlines()

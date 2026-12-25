@@ -508,7 +508,6 @@ export function PointCheck({ index }: { index: StormsIndex }) {
             id={lonId}
             name="longitude"
             class="mono"
-            inputMode="decimal"
             autoComplete="off"
             value={lonText}
             aria-invalid={invalid}

@@ -26,10 +26,11 @@ export function shareOut(out: number | null, customers: number): number | null {
   return out === null ? null : Math.min(1, out / customers);
 }
 
-/** A share as a percent with one decimal; a tiny share reads `<0.1%` so it never rounds to zero. */
-export function percentText(share: number | null): string {
+/** A share as a percent with one decimal; a tiny share reads `<0.1%` so it never rounds to zero.
+ * `someOut` marks a count above 0, whose share the feed can round to 0. */
+export function percentText(share: number | null, someOut = false): string {
   if (share === null) return "no data";
-  if (share === 0) return "0%";
+  if (share === 0) return someOut ? "<0.1%" : "0%";
   const percent = share * 100;
   return percent < 0.05 ? "<0.1%" : `${percent.toFixed(1)}%`;
 }

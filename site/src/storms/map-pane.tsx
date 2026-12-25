@@ -126,18 +126,21 @@ export function MapPane({ storm, runTime, reports, power, internet, step, onStep
   useEffect(() => {
     if (ready) handle.current?.setFill(fill, fill === "internet" ? internetData : powerData, step);
   }, [ready, fill, powerData, internetData, step]);
-  const camera = useRef<{ map: MapHandle; key: string } | null>(null);
+  const camera = useRef<{ map: MapHandle; date: string; pin: string } | null>(null);
   useEffect(() => {
     if (!ready || !handle.current || !swathData) return;
     // a new publish reloads the swath of the same date; the camera and the pick of the reader stay
-    const key = `${storm.storm_date}:${pin?.lngLat.join() ?? ""}`;
-    if (camera.current?.map === handle.current && camera.current.key === key) return;
-    camera.current = { map: handle.current, key };
+    const pinKey = pin?.lngLat.join() ?? "";
+    const last = camera.current;
+    const sameView = last !== null && last.map === handle.current && last.date === storm.storm_date;
+    if (sameView && last.pin === pinKey) return;
+    camera.current = { map: handle.current, date: storm.storm_date, pin: pinKey };
     if (pin !== null) {
       handle.current.setPoint(pin.lngLat);
       handle.current.flyTo(pin.lngLat, PIN_ZOOM);
       pickCoordinate(pin.lngLat);
-    } else {
+    } else if (!sameView) {
+      // a cleared pin leaves the reader on the point that they inspect
       handle.current.fit(boundsOf(swathData));
       setPick(null);
     }

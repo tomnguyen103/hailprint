@@ -1,6 +1,8 @@
 import hashlib
+import importlib
 import json
 import os
+import pkgutil
 import re
 import threading
 import time
@@ -10,6 +12,7 @@ from pathlib import Path
 
 import pytest
 
+import hailprint
 from hailprint import __main__ as cli
 from hailprint import cloud, net, paths, publish_run
 
@@ -462,6 +465,66 @@ def test_cli_cloud_subcommand_routes_to_run_cloud(monkeypatch):
     assert cli.main(["cloud", "odin"]) == 0
     assert cli.main(["cloud", "backfill"]) == 0
     assert recorded == ["nightly", "odin", "backfill"]
+
+
+def test_cli_cloud_returns_the_code_of_run_cloud(monkeypatch):
+    """US-05.3"""
+    monkeypatch.setattr(cloud, "run_cloud", lambda task, storm_dates: 3)
+
+    assert cli.main(["cloud", "backfill"]) == 3
+
+
+@pytest.mark.parametrize("task", [cloud.nightly, cloud.backfill])
+def test_publish_internet_0_leaves_the_internet_layer_out(tmp_path: Path, task):
+    """US-05.4"""
+    calls: list[list[str]] = []
+
+    def fake_cli(argv: list[str]) -> int:
+        calls.append(list(argv))
+        if argv[0] == "candidates":  # nightly stops at a missing candidate file
+            path = tmp_path / "data" / "derived" / "index" / "candidate-days.csv"
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(
+                "storm_date,report_count,max_size_in,has_12z,report_source\n", encoding="utf-8"
+            )
+        return 0
+
+    task(fake_cli, tmp_path, env={"PUBLISH_INTERNET": "0"})
+
+    assert calls[-1] == ["publish"]
+
+
+def test_cli_context_moves_every_path_under_the_root(tmp_path: Path):
+    """US-05.8"""
+    modules = [
+        importlib.import_module(info.name)
+        for info in pkgutil.walk_packages(hailprint.__path__, "hailprint.")
+    ]
+    # these point at the code itself, or only build a moved constant at import time
+    fixed = {
+        ("hailprint.paths", "_REPO_ROOT"),
+        ("hailprint.county", "_METRO"),
+        ("hailprint.archive", "DERIVED_DIR"),
+        ("hailprint.candidates", "DERIVED_DIR"),
+        ("hailprint.candidates", "RAW_DIR"),
+    }
+    found = [
+        (module, name)
+        for module in modules
+        for name, value in vars(module).items()
+        if isinstance(value, Path)
+        and value.is_relative_to(paths.ROOT)
+        and (module.__name__, name) not in fixed
+    ]
+    assert found
+
+    with cloud._cli_context(tmp_path, None):
+        outside = [
+            f"{module.__name__}.{name}"
+            for module, name in found
+            if not getattr(module, name).is_relative_to(tmp_path)
+        ]
+    assert outside == []
 
 
 def test_the_local_cron_scripts_are_gone():

@@ -291,3 +291,43 @@ def test_parse_repairs_a_self_intersecting_bowtie_polygon_and_drops_non_polygon_
     assert geom.geom_type == "MultiPolygon"
     assert len(geom.geoms) == 2
     assert geom.area == pytest.approx(0.02)
+
+
+def _with_eventid(value) -> str:
+    document = feed()
+    next(f for f in document["features"] if f["properties"]["eventid"] == 101)["properties"][
+        "eventid"
+    ] = value
+    return json.dumps(document)
+
+
+def test_parse_holds_an_eventid_at_the_int64_bound_and_rejects_one_above_it():
+    frame = sbw.parse(_with_eventid(9223372036854775807), STORM_DATE)
+
+    assert 9223372036854775807 in frame["eventid"].tolist()
+    with pytest.raises(ValueError, match=r"warning 9223372036854775808 has a malformed value"):
+        sbw.parse(_with_eventid(9223372036854775808), STORM_DATE)
+
+
+def test_parse_raises_value_error_naming_an_infinite_eventid():
+    with pytest.raises(ValueError, match=r"warning inf has a malformed value"):
+        sbw.parse(_with_eventid(float("inf")), STORM_DATE)
+
+
+@pytest.mark.parametrize(
+    ("key", "value"),
+    [
+        ("product_id", ["a"]),
+        ("event_label", {"a": 1}),
+        ("eventid", True),
+        ("eventid", 12.7),
+    ],
+)
+def test_parse_rejects_a_property_of_the_wrong_type(key, value):
+    document = feed()
+    next(f for f in document["features"] if f["properties"]["eventid"] == 101)["properties"][
+        key
+    ] = value
+
+    with pytest.raises(ValueError, match="warning "):
+        sbw.parse(json.dumps(document), STORM_DATE)

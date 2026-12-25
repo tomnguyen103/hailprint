@@ -24,5 +24,6 @@ PR links point to `tomnguyen103/hailprint`.
 ## Open items
 
 - The remediation plan of the 2026-12-22 review: [remediation-2026-12-22.md](remediation-2026-12-22.md).
+- The owner list of the 2026-12-24 review: [review-2026-12-24.md](review-2026-12-24.md).
 - [../DECISIONS.md](../DECISIONS.md) rows 14 and 15 wait for the IODA and ORNL replies. The employer IP clause has no record.
 - The owner sends the HCAD GIS reuse-terms request: [../drafts/hcad-gis-reuse-email.md](../drafts/hcad-gis-reuse-email.md).

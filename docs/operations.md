@@ -41,7 +41,7 @@ The network reads of a scheduled run stop after 180 s, so that publish and uploa
 
 In the public bucket, `nightly` and `backfill` read, write, and delete only the published file names, so they leave `live/` alone.
 
-Outbound HTTP requests in `hailprint.net` send `User-Agent: hailprint/<version> (+https://hailprint.tomnguyen.me)` and retry HTTP 408, 429 (honouring numeric `Retry-After` up to 30 s), and 5xx.
+Outbound HTTP requests in `hailprint.net` send `User-Agent: hailprint/<version> (+https://hailprint.tomnguyen.me)` and retry HTTP 408, 429 (honouring numeric `Retry-After` up to 30 s), and 5xx. When the time limit of a run leaves no time for the sleep, the request fails with a `RuntimeError` before the sleep.
 
 ## By hand
 

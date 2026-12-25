@@ -21,9 +21,11 @@ from hailprint import candidates, impact, internet, odin, power, sbw
 # metadata key, a column of the wrong type (`ArrowTypeError` is a TypeError; `.dt` raises an
 # AttributeError). A geometry column with invalid WKB raises a GEOSException, a ShapelyError.
 # A `crs` entry that pyproj cannot parse raises a CRSError, a ProjError (and a RuntimeError).
+# An infinite float that an `int()` call reads raises an OverflowError.
 UNREADABLE = (
     OSError,
     ValueError,
+    OverflowError,
     KeyError,
     TypeError,
     AttributeError,
@@ -115,6 +117,7 @@ def run_dates(
 
     `build` returns True for a done date and False for a skipped date. A member of `errors`
     prints `<storm_date>: <message>` to stderr, puts the date in `failed`, and the loop goes on.
+    The message of an error that is no RuntimeError, ValueError, or OSError is its `repr`.
     Any other error, `NoSource` included, leaves the loop.
     """
     # shortcut: an explicit date runs for an open window too and writes a file that `--missing`
@@ -125,7 +128,9 @@ def run_dates(
         try:
             built = build(storm_date)
         except errors as exc:
-            print(f"{storm_date}: {exc}", file=sys.stderr)
+            # the text of a KeyError or a TypeError alone does not name the fault
+            text = exc if isinstance(exc, (RuntimeError, ValueError, OSError)) else repr(exc)
+            print(f"{storm_date}: {text}", file=sys.stderr)
             tally.failed.append(storm_date)
             continue
         (tally.done if built else tally.skipped).append(storm_date)

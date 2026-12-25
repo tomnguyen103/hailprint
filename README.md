@@ -16,7 +16,7 @@ Site: https://hailprint.tomnguyen.me
 
 ## Features
 
-- **Live**: the rolling 24-hour Harris County view with the current MESH swath, SPC hail reports, HGX warnings, and ODIN power. Each source clock shows fresh, aging (20 min), or stale (60 min), and the page re-polls every 2 minutes.
+- **Live**: the rolling 24-hour Harris County view with the current MESH swath, SPC hail reports, HGX warnings, and ODIN power. The run time carries the one freshness state: fresh, aging (20 min), or stale (60 min). Each source row shows its fetch age and `ok` or `error`. The page re-polls every 2 minutes.
 - **Storms**: one workspace per storm date, with case-study shortcuts. The map draws seven nested size classes (0.75 to 2.50 in) and the SPC report points on a bundled metro basemap. A map click opens an inspector with the size class at that point and the nearest report.
 - **Impact layers**: NWS warning polygons and a county fill of power out or internet reachability over the 8 metro counties. A time slider steps through the 48-hour impact window in 15-minute steps, and a storm timeline jumps to the first warning, first report, peak power out, and internet trough.
 - **Parcels**: the parcel count per size class and per ZIP code, from HCAD footprints with the owner fields dropped at load.

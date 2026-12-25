@@ -1,7 +1,7 @@
 """Command line entry for the hailprint commands.
 
 The commands are ``ingest``, ``index``, ``candidates``, ``parcels``, ``score``, ``warnings``,
-``eaglei``, ``power``, ``odin``, ``internet``, ``publish``, ``cloud``, and ``live``.
+``eaglei``, ``power``, ``odin``, ``internet``, ``publish``, and ``cloud``.
 Run ``hailprint <command> --help`` for the arguments of one command.
 """
 
@@ -142,7 +142,8 @@ def build_parser() -> argparse.ArgumentParser:
     power_cmd.add_argument(
         "--missing",
         action="store_true",
-        help="build storm dates whose file is not settled and whose impact window has closed",
+        help="build storm dates with a closed impact window and no power file, "
+        "or an ODIN file that EAGLE-I now covers",
     )
     commands.add_parser(
         "odin", help="store one ODIN snapshot of the customers out of the metro counties"
@@ -433,7 +434,7 @@ def warn_days(storm_dates: list[date], missing: bool = False) -> list[Path]:
         print(f"{storm_date}: {len(frame)} warnings")
         return True
 
-    tally = runs.run_dates(storm_dates, build, errors=(RuntimeError, ValueError))
+    tally = runs.run_dates(storm_dates, build, errors=(RuntimeError, *runs.UNREADABLE))
     if tally.failed:
         raise ValueError(f"warnings failed for: {', '.join(d.isoformat() for d in tally.failed)}")
     return written
@@ -495,7 +496,7 @@ def power_days(storm_dates: list[date], missing: bool = False) -> list[Path]:
         return True
 
     try:
-        tally = runs.run_dates(storm_dates, build, errors=(RuntimeError, ValueError, OSError))
+        tally = runs.run_dates(storm_dates, build, errors=(RuntimeError, *runs.UNREADABLE))
     except runs.NoSource as exc:
         raise ValueError(str(exc)) from None
     skipped = len(tally.skipped)
@@ -557,7 +558,7 @@ def internet_days(storm_dates: list[date], missing: bool = False) -> list[Path]:
         print(f"{storm_date}: {frame['ratio'].count()} of {len(frame)} county steps have a ratio")
         return True
 
-    tally = runs.run_dates(storm_dates, build, errors=(RuntimeError, ValueError, OSError))
+    tally = runs.run_dates(storm_dates, build, errors=(RuntimeError, *runs.UNREADABLE))
     if tally.failed:
         raise ValueError(f"internet failed for: {', '.join(d.isoformat() for d in tally.failed)}")
     return written

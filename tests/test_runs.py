@@ -4,11 +4,8 @@ from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 import pandas as pd
-import pyarrow as pa
 import pyarrow.parquet as pq
-import pyproj.exceptions
 import pytest
-import shapely.errors
 
 from hailprint import candidates, files, impact, internet, odin, power, runs, sbw
 
@@ -36,18 +33,6 @@ def _eaglei(directory: Path, storm_date: date) -> None:
 def _power(directory: Path, storm_date: date, metadata: dict[str, str]) -> Path:
     path = directory / power.day_file_name(storm_date)
     return files.write_atomic(pd.DataFrame({"fips": ["48201"]}), path, metadata)
-
-
-UNREADABLE = [
-    OSError("x"),
-    ValueError("x"),
-    KeyError("x"),
-    TypeError("x"),
-    AttributeError("x"),
-    pa.ArrowException("x"),
-    shapely.errors.ShapelyError("x"),
-    pyproj.exceptions.ProjError("x"),
-]
 
 
 def test_a_file_with_content_is_settled_and_a_covered_eaglei_file_needs_no_power_run(tmp_path):
@@ -107,10 +92,12 @@ def test_a_power_file_without_source_metadata_needs_a_power_run(tmp_path):
     assert runs.needs_power(STORM_DATE, tmp_path / "power", tmp_path / "eaglei") is True
 
 
-@pytest.mark.parametrize("error", UNREADABLE, ids=lambda error: type(error).__name__)
+@pytest.mark.parametrize("error_type", runs.UNREADABLE, ids=lambda error: error.__name__)
 def test_a_metadata_read_that_raises_makes_rows_none_and_a_power_file_rebuilt(
-    tmp_path, monkeypatch, error
+    tmp_path, monkeypatch, error_type
 ):
+    error = error_type("x")
+
     def fail(path):
         raise error
 

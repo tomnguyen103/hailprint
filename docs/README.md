@@ -12,6 +12,7 @@ Every document in the repo, grouped by purpose. The guides in this folder descri
 | [../site/README.md](../site/README.md) | The site commands, routes, data path, basemap, Vercel fields, and dev harness |
 | [../GLOSSARY.md](../GLOSSARY.md) | The domain terms used in code, tests, commits, and chat |
 | [../design.md](../design.md) | The locked design system: tokens, archetypes, and layout rules |
+| [drafts/hcad-gis-reuse-email.md](drafts/hcad-gis-reuse-email.md) | The draft request to HCAD for the reuse terms of the parcel GIS download |
 
 ## Design and audits
 
@@ -28,6 +29,7 @@ Every document in the repo, grouped by purpose. The guides in this folder descri
 | Document | Contents |
 |---|---|
 | [plans/consolidated-roadmap.md](plans/consolidated-roadmap.md) | Every phase with its plan, its pull requests, and its status, plus the open items |
+| [plans/review-2026-12-24.md](plans/review-2026-12-24.md) | The 2026-12-24 review: the production check, what is fixed, and the list for the owner with a plan for each row |
 | [plans/remediation-2026-12-22.md](plans/remediation-2026-12-22.md) | The 2026-12-22 review: what is fixed, what the owner decides, and the plan for the rest |
 | [plans/live-data.md](plans/live-data.md) | Plan for the live data refresh through Supabase Storage (shipped) |
 | [plans/refactor-review.md](plans/refactor-review.md) | The refactor plan from the 2026-10-28 codebase review |

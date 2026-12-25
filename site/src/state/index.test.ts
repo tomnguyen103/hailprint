@@ -133,6 +133,32 @@ describe("useIndex", () => {
     expect(states.some((s) => s.showLoading)).toBe(false);
   });
 
+  it("moves the clock on a return to a visible tab, before the slow answer lands (US-03.5)", async () => {
+    vi.setSystemTime(new Date("2026-10-29T10:00:00Z"));
+    let calls = 0;
+    setFetch(() => {
+      calls += 1;
+      return calls === 1 ? Promise.resolve(jsonResponse(makeIndex(["2024-05-28"]))) : new Promise<Response>(() => {});
+    });
+
+    const states: ReturnType<typeof useIndex>[] = [];
+    function Probe() {
+      states.push(useIndex());
+      return null;
+    }
+
+    await act(() => render(h(Probe, null), host));
+    await act(async () => void (await vi.advanceTimersByTimeAsync(10)));
+    visibilityState = "hidden";
+    await act(async () => emitVisibility());
+    vi.setSystemTime(new Date("2026-10-29T13:00:00Z"));
+    visibilityState = "visible";
+    await act(async () => emitVisibility());
+
+    expect(calls).toBe(2);
+    expect(states.at(-1)!.now.toISOString()).toBe("2026-10-29T13:00:00.000Z");
+  });
+
   it("preserves existing ready data when a background refresh fails", async () => {
     let calls = 0;
     setFetch(async () => {
