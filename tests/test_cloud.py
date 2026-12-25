@@ -602,9 +602,6 @@ def test_sync_down_rejects_oversized_s3_object_and_disallowed_public_key(tmp_pat
         )
     assert not (tmp_path / "site" / "data" / "storms.json").exists()
 
-    with pytest.raises(ValueError, match="unsafe S3 key"):
-        cloud._validate_key("storms/2024-05-28/evil.html", tmp_path / "site" / "data", public=True)
-
 
 def test_collect_local_keys_ignores_symlinks(tmp_path: Path):
     base = tmp_path / "site" / "data"

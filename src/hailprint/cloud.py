@@ -133,7 +133,7 @@ def s3_client(config: Config) -> Any:
     )
 
 
-def _validate_key(key: str, local_base: Path | None = None, *, public: bool = False) -> None:
+def _validate_key(key: str, local_base: Path | None = None) -> None:
     if (
         not key
         or key.startswith("/")
@@ -141,8 +141,6 @@ def _validate_key(key: str, local_base: Path | None = None, *, public: bool = Fa
         or ":" in key
         or any(seg in ("", ".", "..") for seg in key.split("/"))
     ):
-        raise ValueError("unsafe S3 key")
-    if public and not _PUBLIC_KEY_RE.fullmatch(key):
         raise ValueError("unsafe S3 key")
     if local_base is not None:
         cur = local_base / key

@@ -548,7 +548,7 @@ def internet_days(storm_dates: list[date], missing: bool = False) -> list[Path]:
     """One internet file per storm date from the IODA county signals of the impact window.
 
     With `missing`, the dates are the swath dates whose window has closed and that have no
-    settled internet file. A file with no ratio at all settles only after `candidates.FRESH_DAYS`,
+    settled internet file. A county with no ratio settles only after `candidates.FRESH_DAYS`,
     so a date with no IODA signal costs no request on a later run once it is old. A failed date
     writes no file and does not stop the other dates. The run prints one line per failed date,
     then exits 1. The next `--missing` run starts again with the failed dates.

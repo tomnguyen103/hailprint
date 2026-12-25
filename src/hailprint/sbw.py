@@ -86,7 +86,10 @@ def parse(text: str, storm_date: date) -> gpd.GeoDataFrame:
     start. A polygon that touches a county edge reaches that county. The rows sort by begin
     time, so the feed order never changes the file. A kept type with no geometry, a missing
     allow-listed property, a null or empty event_label or product_id, or a malformed value
-    raises ValueError that names the eventid. The message cuts each feed value to 40 characters.
+    raises ValueError that names the eventid. So does an end at or before its begin, a
+    coordinate outside the lon and lat range, or an empty geometry. A warning outside the metro
+    fails on its times or its geometry only, never on a property. The message cuts each feed
+    value to 40 characters.
     """
     try:
         document = json.loads(text)

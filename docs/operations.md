@@ -14,7 +14,7 @@ The Vercel project holds the site and the server code. Each file under `api/` is
 
 The free plan starts a scheduled run up to 15 minutes after its time.
 
-`GET /api/live` answers one JSON object with `now`, `swath`, `reports`, and `warnings`. The `Cache-Control` header tells the CDN to keep a good answer for 10 minutes. For 10 minutes more, the CDN serves the old answer and builds the next one. After that, a request waits for a new build. When the build fails, the CDN can serve the last good answer for 1 day. A query string gets 400. A MESH failure gets 502. An SPC, IEM, or ODIN failure gets 200 with `ok: false` on that source.
+`GET /api/live` answers one JSON object with `now`, `swath`, `reports`, and `warnings`. The `Cache-Control` header tells the CDN to keep a good answer for 10 minutes. For 10 minutes more, the CDN serves the old answer and builds the next one. After that, a request waits for a new build. When the build fails, the CDN can serve the last good answer for 1 day. A query string gets 400. A MESH failure gets 502, and for the next 30 s the process answers 502 with no new build. An SPC, IEM, or ODIN failure gets 200 with `ok: false` on that source.
 
 One process also keeps a good answer for 10 minutes, because a request can skip the CDN cache. The CDN time of that answer is the rest of the 10 minutes. The six reads (the two MESH files, SPC today, SPC yesterday, warnings, ODIN) share 25 s. A hanging optional source then fails alone, and a hanging 24-hour MESH file gives the 502 answer.
 
@@ -31,7 +31,7 @@ The network reads of a scheduled run stop after 180 s, so that publish and uploa
 3. Runs `ingest` for each missing candidate day (and `parcels` when `data/raw/hcad/extracted/Parcels.gdb` exists). A failed ingest logs one line and skips to the next date.
 4. Runs `score`, `warnings --missing`, `power --missing`, and `internet --missing`. A failed score or layer step logs `<step> failed; publish goes on`. A `candidates` exit 3, or a failed ingest, parcels, score, or layer step, makes the run return 3 when `publish` exits 0.
 5. Runs `publish` (adding `--with-internet` only when `PUBLISH_INTERNET=1`, per `docs/DECISIONS.md` row 14). Per-date files whose content changes only in `receipt.run_time` keep their existing bytes on disk, so unchanged files are not re-uploaded. A `publish` that fails some dates and builds at least one exits 3 (`PartialPublish`); the run still runs step 6 and then returns 3. Any other non-zero `publish` exit wins over a failed step, uploads the state files, and uploads no public file.
-6. Mints a fresh S3 client, uploads changed state files for every exit code (excluding `derived/odin/`) to `HAILPRINT_STATE_BUCKET`, and then, on exit 0 or 3 only, uploads changed per-date files to `HAILPRINT_PUBLIC_BUCKET` before `storms.json` and `pipeline.json` with `Cache-Control: max-age=60` and deletes stale remote public objects last.
+6. Mints a fresh S3 client (when that fails, it logs one line and keeps the first client), uploads changed state files for every exit code (excluding `derived/odin/`) to `HAILPRINT_STATE_BUCKET`, and then, on exit 0 or 3 only, uploads changed per-date files to `HAILPRINT_PUBLIC_BUCKET` before `storms.json` and `pipeline.json` with `Cache-Control: max-age=60` and deletes stale remote public objects last.
 
 `cloud odin`:
 

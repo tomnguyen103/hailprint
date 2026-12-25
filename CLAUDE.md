@@ -30,9 +30,9 @@ uv run hailprint odin                       # one ODIN snapshot into the day fil
 uv run hailprint internet --missing         # IODA ping-slash24 reachability per metro county and step for each swath date with a closed impact window
 uv run hailprint publish                    # needs `ingest` and `candidates`; writes site/data/ (ZIP counts only where `parcels` ran, warnings only where `warnings` ran, power only where `power` ran)
 uv run hailprint publish --with-internet    # also writes internet.json where `internet` ran; cloud nightly passes it only when PUBLISH_INTERNET=1
-uv run hailprint cloud nightly              # needs HAILPRINT_ROOT outside a git checkout; syncs Supabase S3 state/public down, runs nightly pipeline, syncs state up on every exit and public up on publish exit 0 or 3; exits 3 when a step failed before a clean publish
+uv run hailprint cloud nightly              # needs HAILPRINT_ROOT on a folder with no .git; syncs Supabase S3 state/public down, runs nightly pipeline, syncs state up on every exit and public up on publish exit 0 or 3; exits 3 when a step failed before a clean publish
 uv run hailprint cloud odin                 # downloads the ODIN files of today and the next UTC day, runs `odin`, uploads only the slot, post-slot, and next-day keys
-uv run hailprint cloud backfill             # needs HAILPRINT_ROOT outside a git checkout; syncs state/public down, runs warnings/eaglei/power/internet/publish, syncs state up on every exit and public up on publish exit 0 or 3
+uv run hailprint cloud backfill             # needs HAILPRINT_ROOT on a folder with no .git; syncs state/public down, runs warnings/eaglei/power/internet/publish, syncs state up on every exit and public up on publish exit 0 or 3
 uv run hailprint cloud parcels 2024-05-28    # uploads the parcel files of the dates to the state bucket; needs `parcels` for each date
 uv run python api/live.py                   # serves GET /api/live on port 8787; the Vite dev server sends /api there
 make site                                   # cd site && npm ci && npx playwright install chromium && npm run check && npm run test:e2e

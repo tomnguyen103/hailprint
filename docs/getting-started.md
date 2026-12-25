@@ -45,9 +45,9 @@ uv run hailprint odin                       # one ODIN snapshot into the UTC day
 uv run hailprint internet 2024-05-17        # IODA county reachability for one or more storm dates from 2022-03 to 2024-05; `--missing` fills the gaps
 uv run hailprint publish                    # needs `ingest` and `candidates`; writes site/data/ (ZIP counts only where `parcels` ran); `--with-internet` adds internet.json
 uv run python api/live.py                   # serves GET /api/live on port 8787; the Vite dev server sends /api there
-uv run hailprint cloud nightly              # needs HAILPRINT_ROOT outside a git checkout; syncs Supabase S3 state/public down, runs nightly pipeline, syncs state up on every exit and public up on publish exit 0 or 3
+uv run hailprint cloud nightly              # needs HAILPRINT_ROOT on a folder with no .git; syncs Supabase S3 state/public down, runs nightly pipeline, syncs state up on every exit and public up on publish exit 0 or 3
 uv run hailprint cloud odin                 # downloads the ODIN files of today and the next UTC day, runs `odin`, uploads only the slot, post-slot, and next-day keys
-uv run hailprint cloud backfill             # needs HAILPRINT_ROOT outside a git checkout; syncs state/public down, runs warnings/eaglei/power/internet/publish, syncs state up on every exit and public up on publish exit 0 or 3
+uv run hailprint cloud backfill             # needs HAILPRINT_ROOT on a folder with no .git; syncs state/public down, runs warnings/eaglei/power/internet/publish, syncs state up on every exit and public up on publish exit 0 or 3
 ```
 
 A first run for one storm date:
