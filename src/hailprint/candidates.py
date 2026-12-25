@@ -189,44 +189,38 @@ def _write_cache(storm_date: date, text: str, path: Path) -> None:
         raise RuntimeError(f"SPC daily CSV cache write for {storm_date} failed: {reason}") from exc
 
 
-def _second_fetch(storm_date: date, cached: str, cache: Path, final: Path, today: date) -> str:
-    """The text of a cached day after its second fetch. A failed fetch keeps the cached text."""
+def _second_fetch(storm_date: date, cached: str, cache_dir: Path, today: date) -> str:
+    """The text of a cached day after its second fetch. A failure keeps the cached text."""
+    cache = cache_dir / f"{storm_date:%y%m%d}.csv"
+    kept = cached
     try:
         text = reports.fetch_hail_csv(storm_date)
-        reports.parse(text)
+        if reports.parse(text).empty and not reports.parse(cached).empty:
+            raise ValueError("the new file holds no report")
+        if text.splitlines() != cached.splitlines():
+            _write_cache(storm_date, text, cache)
+            print(f"SPC changed the daily CSV for {storm_date}", file=sys.stderr)
+            kept = text
+        _write_cache(storm_date, today.isoformat(), cache.with_suffix(".final"))
     except (OSError, http.client.HTTPException, ValueError, RuntimeError) as exc:
-        print(
-            f"SPC daily CSV for {storm_date}: second fetch failed, the cached file stays: {exc}",
-            file=sys.stderr,
-        )
-        return cached
-    if text != cached:
-        print(f"SPC changed the daily CSV for {storm_date}", file=sys.stderr)
-        _write_cache(storm_date, text, cache)
-    _write_cache(storm_date, today.isoformat(), final)
-    return text
+        print(f"SPC daily CSV for {storm_date}: second fetch failed: {exc}", file=sys.stderr)
+    return kept
 
 
 def daily_csv(storm_date: date, cache_dir: Path, today: date) -> str | None:
     """SPC daily hail CSV text; None for an HTTP 404. A day older than FRESH_DAYS is cached.
 
     Only text that parses is cached. A cache file that no longer parses is fetched again.
-    SPC can add a report late, so a day at an age in SECOND_FETCH_DAYS is fetched once more.
-    The `.final` marker beside the cache file records that fetch.
     """
     cache = cache_dir / f"{storm_date:%y%m%d}.csv"
-    final = cache.with_suffix(".final")
     age = (today - storm_date).days
     if cache.exists():
         try:
             cached = cache.read_text(encoding="utf-8")
             reports.parse(cached)
+            return cached
         except (OSError, ValueError):
             print(f"SPC daily CSV cache {cache.name} is invalid, fetched again", file=sys.stderr)
-        else:
-            if age not in SECOND_FETCH_DAYS or final.exists():
-                return cached
-            return _second_fetch(storm_date, cached, cache, final, today)
     if _known_absent(cache.with_suffix(".404"), today):
         return None
     try:
@@ -242,7 +236,7 @@ def daily_csv(storm_date: date, cache_dir: Path, today: date) -> str | None:
     if age > FRESH_DAYS:
         _write_cache(storm_date, text, cache)
         if age in SECOND_FETCH_DAYS:
-            _write_cache(storm_date, today.isoformat(), final)
+            _write_cache(storm_date, today.isoformat(), cache.with_suffix(".final"))
     return text
 
 
@@ -307,6 +301,18 @@ def all_days(
     later = sorted({d for d in index["storm_date"] if d >= wcm_end})
     with ThreadPoolExecutor(FETCH_THREADS) as pool:
         fetched = list(pool.map(lambda d: _daily_or_failure(d, resolved_cache_dir, today), later))
+        # SPC can add a report late. One batch per run, after the required days, so that a slow
+        # SPC cannot use up the time limit of the cloud run on optional requests.
+        due = [
+            (i, d, text)
+            for i, (d, text) in enumerate(zip(later, fetched, strict=True))
+            if isinstance(text, str)
+            and (today - d).days in SECOND_FETCH_DAYS
+            and not (resolved_cache_dir / f"{d:%y%m%d}.final").exists()
+        ][:FETCH_THREADS]
+        again = pool.map(lambda x: _second_fetch(x[1], x[2], resolved_cache_dir, today), due)
+        for (i, _, _), text in zip(due, again, strict=True):
+            fetched[i] = text
     failures = [r for r in fetched if isinstance(r, BadDay)]
     if failures and len(failures) == len(later):
         raise failures[0]

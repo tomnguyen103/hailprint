@@ -755,48 +755,82 @@ def test_all_days_asks_again_for_an_absent_day_only_after_recheck_days(tmp_path,
     assert asked.count(gone) == 2
 
 
+EDGE = candidates.SECOND_FETCH_DAYS.start
+
+
+def _cached(tmp_path, *days: date):
+    cache_dir = tmp_path / "daily"
+    cache_dir.mkdir()
+    for day in days:
+        (cache_dir / f"{day:%y%m%d}.csv").write_text(THREE_HARRIS, encoding="utf-8")
+    return cache_dir
+
+
 def test_a_cached_day_is_fetched_once_more_at_30_days(tmp_path, monkeypatch, capsys):
     """P-03"""
-    day, edge = date(2026, 1, 5), candidates.SECOND_FETCH_DAYS.start
+    day = date(2026, 1, 5)
+    cache_dir = _cached(tmp_path, day)
     late = THREE_HARRIS + THREE_HARRIS.splitlines()[-1] + "\n"
-    served = iter([THREE_HARRIS, late])
-    monkeypatch.setattr(candidates.reports, "fetch_hail_csv", lambda _: next(served))
+    calls = _serve(monkeypatch, {day: late})
 
-    def read(age: int) -> str | None:
-        return candidates.daily_csv(day, tmp_path, day + timedelta(days=age))
+    def count(age: int) -> int:
+        ranked = _all_days(tmp_path, _index(day), day + timedelta(days=age))
+        return ranked.set_index("storm_date").loc[day, "report_count"]
 
-    assert [read(4), read(edge - 1)] == [THREE_HARRIS, THREE_HARRIS]
-    assert read(edge) == late
+    assert (count(EDGE - 1), len(calls)) == (3, 0)
+    assert (count(EDGE), len(calls)) == (4, 1)
     assert "SPC changed the daily CSV for 2026-01-05" in capsys.readouterr().err
-    # the marker makes the day final: a third fetch would raise StopIteration
-    assert [read(edge), read(edge + 5), read(400)] == [late, late, late]
+    assert (count(EDGE), count(EDGE + 5), count(400), len(calls)) == (4, 4, 4, 1)
+    assert candidates.daily_csv(day, cache_dir, day + timedelta(days=EDGE)) == late
 
 
-@pytest.mark.parametrize("answer", [urllib.error.URLError("down"), "<html>busy</html>"])
+@pytest.mark.parametrize("answer", [urllib.error.URLError("down"), "<html>busy</html>", SPC_HEADER])
 def test_a_failed_second_fetch_keeps_the_cached_day_and_asks_again(tmp_path, monkeypatch, answer):
     """P-03"""
     day = date(2026, 1, 5)
-    today = day + timedelta(days=candidates.SECOND_FETCH_DAYS.start)
-    (tmp_path / "260105.csv").write_text(THREE_HARRIS, encoding="utf-8")
-    _serve(monkeypatch, {day: answer})
+    cache_dir = _cached(tmp_path, day)
+    calls = _serve(monkeypatch, {day: answer})
 
-    assert candidates.daily_csv(day, tmp_path, today) == THREE_HARRIS
-    assert (tmp_path / "260105.csv").read_text(encoding="utf-8") == THREE_HARRIS
-    assert not (tmp_path / "260105.final").exists()
+    for _ in range(2):
+        ranked = _all_days(tmp_path, _index(day), day + timedelta(days=EDGE))
+        assert ranked.set_index("storm_date").loc[day, "report_count"] == 3
 
-    _serve(monkeypatch, {day: THREE_HARRIS})
-    candidates.daily_csv(day, tmp_path, today)
-    assert (tmp_path / "260105.final").exists()
+    assert len(calls) == 2
+    assert (cache_dir / "260105.csv").read_text(encoding="utf-8") == THREE_HARRIS
+    assert not (cache_dir / "260105.final").exists()
 
 
-def test_an_old_cached_day_gets_no_second_fetch(tmp_path, monkeypatch):
-    """P-03: a first run on an old cache does not fetch each day of the archive again."""
+def test_a_failed_cache_write_of_a_second_fetch_does_not_stop_the_ranking(tmp_path, monkeypatch):
+    """P-03"""
     day = date(2026, 1, 5)
-    (tmp_path / "260105.csv").write_text(THREE_HARRIS, encoding="utf-8")
-    _serve(monkeypatch, {})
+    _cached(tmp_path, day)
+    _serve(monkeypatch, {day: THREE_HARRIS})
 
-    today = day + timedelta(days=candidates.SECOND_FETCH_DAYS.stop)
-    assert candidates.daily_csv(day, tmp_path, today) == THREE_HARRIS
+    def refuse(*_):
+        raise PermissionError(13, "Permission denied")
+
+    monkeypatch.setattr(candidates.files, "write_text_atomic", refuse)
+
+    ranked = _all_days(tmp_path, _index(day), day + timedelta(days=EDGE))
+    assert ranked.set_index("storm_date").loc[day, "report_count"] == 3
+
+
+def test_second_fetches_follow_the_required_days_one_batch_per_run(tmp_path, monkeypatch):
+    """P-03"""
+    today = date(2026, 3, 10)
+    ages = [candidates.SECOND_FETCH_DAYS.stop, *range(EDGE, EDGE + candidates.FETCH_THREADS + 2)]
+    old = [today - timedelta(days=age) for age in ages]
+    fresh = today - timedelta(days=1)
+    _cached(tmp_path, *old)
+    calls = _serve(monkeypatch, dict.fromkeys([*old, fresh], THREE_HARRIS))
+
+    _all_days(tmp_path, _index(*old, fresh), today)
+    assert calls[0] == fresh
+    assert len(calls) == 1 + candidates.FETCH_THREADS
+
+    _all_days(tmp_path, _index(*old, fresh), today)
+    assert len(calls) == 2 + candidates.FETCH_THREADS + 2
+    assert old[0] not in calls
 
 
 def test_all_days_never_marks_a_fresh_day_as_absent(tmp_path, monkeypatch):

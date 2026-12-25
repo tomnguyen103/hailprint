@@ -99,7 +99,7 @@ npx vercel@latest logs
 
 - A malformed SPC daily file leaves its day out of the ranking. `candidates` prints the date and exits 3, and `nightly` still publishes.
 - `nightly` records each date whose ingest failed in `derived/index/ingest-failures.json`. A recorded date ranks after the dates without a failure.
-- A cached SPC day is fetched once more at an age of 30 to 59 days. The marker `raw/spc/daily/<yymmdd>.final` records it. The log names each day that SPC changed.
+- A cached SPC day is fetched once more at an age of 30 to 59 days. The marker `raw/spc/daily/<yymmdd>.final` records it. One run does at most 8 of these fetches. The log names each day that SPC changed.
 - A 404 day older than 3 days gets a marker (`raw/spc/daily/<yymmdd>.404`) once a later day has a file. The marker stops the request for 7 days.
 - Each cloud step prints its name, seconds, and exit code to the Vercel function log. Read these lines before a change to the run time.
 - Vercel does not repeat a failed schedule run. The next run is at the next scheduled time.
