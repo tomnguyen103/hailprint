@@ -12,6 +12,7 @@ interface Node {
   tagName: string;
   childNodes: Node[];
   parentNode: Node | null;
+  insertBefore_: (child: Node, ref: Node | null) => Node;
   [key: string]: unknown;
 }
 

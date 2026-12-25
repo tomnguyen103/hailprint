@@ -444,7 +444,7 @@ describe("App", () => {
     try {
       await act(() =>
         render(
-          h(ScorePane, { storm, reports: { status: "loading" } }),
+          h(ScorePane, { storm, reports: { status: "loading", retry: () => {} } }),
           host,
         ),
       );

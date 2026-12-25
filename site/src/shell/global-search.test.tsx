@@ -570,7 +570,7 @@ describe("GlobalSearch before the index is ready (S-06)", () => {
       removeEventListener: () => {},
     });
     const host = makeFakeElement("div");
-    await act(() => render(h(IndexStatus.Provider, { value: status }, h(GlobalSearch, {})), host as unknown as HTMLElement));
+    await act(() => render(h(IndexStatus.Provider, { value: status }, h(GlobalSearch, { storms: undefined })), host as unknown as HTMLElement));
     const trigger = findDomNodes(host, (n) => n.tagName === "BUTTON")[0]!;
     await act(() => (trigger["on_click"] as (e: unknown) => void)({ type: "click" }));
     const input = findDomNodes(host, (n) => n.tagName === "INPUT")[0]!;
