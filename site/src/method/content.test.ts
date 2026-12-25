@@ -104,6 +104,11 @@ it("says the layers show the same window and never claims a cause", () => {
   expect(causal).toEqual(["No layer says hail caused it."]);
 });
 
+it("states on the Limits page how many parcels have no HCAD number", () => {
+  const items = METHOD_CONTENT.limits.blocks.flatMap((b) => (b.kind === "list" ? b.items : []));
+  expect(items).toContain("No count for 10,793 of 1,546,850 HCAD parcels, which have no HCAD number.");
+});
+
 it("ends the Limits page with the caveat line", () => {
   const caveats = METHOD_CONTENT.limits.blocks.filter((b) => b.kind === "caveat");
   expect(caveats).toEqual([{ kind: "caveat", text: CAVEAT }]);

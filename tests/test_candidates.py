@@ -597,7 +597,7 @@ def test_read_facts_types_the_filled_cells_and_gives_none_for_a_blank_one(tmp_pa
     assert type(facts["2023-06-23"]["max_size_in"]) is float
 
 
-def test_all_days_keeps_max_size_from_winning_source_row_not_hybrid_max(tmp_path, monkeypatch):
+def test_all_days_takes_the_larger_size_when_the_smaller_count_has_it(tmp_path, monkeypatch):
     # WCM on WCM_END has 3 reports, max_size_in = 1.75.
     # Daily CSV on WCM_END has 1 report, max_size_in = 3.00.
     one_huge_harris = SPC_HEADER + "1800,300,A,Harris,TX,29.9,-95.4,x\n"
@@ -607,7 +607,7 @@ def test_all_days_keeps_max_size_from_winning_source_row_not_hybrid_max(tmp_path
 
     assert days.loc[WCM_END, "report_count"] == 3
     assert days.loc[WCM_END, "report_source"] == "wcm"
-    assert days.loc[WCM_END, "max_size_in"] == 1.75
+    assert days.loc[WCM_END, "max_size_in"] == 3.00
 
 
 def test_wcm_zip_rejects_oversized_uncompressed_entry(tmp_path, monkeypatch):
@@ -755,6 +755,96 @@ def test_all_days_asks_again_for_an_absent_day_only_after_recheck_days(tmp_path,
     assert asked.count(gone) == 2
 
 
+EDGE = candidates.SECOND_FETCH_DAYS.start
+
+
+def _cached(tmp_path, *days: date):
+    cache_dir = tmp_path / "daily"
+    cache_dir.mkdir()
+    for day in days:
+        (cache_dir / f"{day:%y%m%d}.csv").write_text(THREE_HARRIS, encoding="utf-8")
+    return cache_dir
+
+
+def test_a_cached_day_is_fetched_once_more_at_30_days(tmp_path, monkeypatch, capsys):
+    """P-03"""
+    day = date(2026, 1, 5)
+    cache_dir = _cached(tmp_path, day)
+    late = THREE_HARRIS + THREE_HARRIS.splitlines()[-1] + "\n"
+    calls = _serve(monkeypatch, {day: late})
+
+    def count(age: int) -> int:
+        ranked = _all_days(tmp_path, _index(day), day + timedelta(days=age))
+        return ranked.set_index("storm_date").loc[day, "report_count"]
+
+    assert (count(EDGE - 1), len(calls)) == (3, 0)
+    assert (count(EDGE), len(calls)) == (4, 1)
+    assert "SPC changed the daily CSV for 2026-01-05" in capsys.readouterr().err
+    assert (count(EDGE), count(EDGE + 5), count(400), len(calls)) == (4, 4, 4, 1)
+    assert candidates.daily_csv(day, cache_dir, day + timedelta(days=EDGE)) == late
+
+
+@pytest.mark.parametrize("answer", [urllib.error.URLError("down"), "<html>busy</html>", SPC_HEADER])
+def test_a_failed_second_fetch_keeps_the_cached_day_and_asks_again(tmp_path, monkeypatch, answer):
+    """P-03"""
+    day = date(2026, 1, 5)
+    cache_dir = _cached(tmp_path, day)
+    calls = _serve(monkeypatch, {day: answer})
+
+    for _ in range(2):
+        ranked = _all_days(tmp_path, _index(day), day + timedelta(days=EDGE))
+        assert ranked.set_index("storm_date").loc[day, "report_count"] == 3
+
+    assert len(calls) == 2
+    assert (cache_dir / "260105.csv").read_text(encoding="utf-8") == THREE_HARRIS
+    assert not (cache_dir / "260105.final").exists()
+
+
+def test_a_failed_cache_write_of_a_second_fetch_does_not_stop_the_ranking(tmp_path, monkeypatch):
+    """P-03"""
+    day = date(2026, 1, 5)
+    _cached(tmp_path, day)
+    _serve(monkeypatch, {day: THREE_HARRIS})
+
+    def refuse(*_):
+        raise PermissionError(13, "Permission denied")
+
+    monkeypatch.setattr(candidates.files, "write_text_atomic", refuse)
+
+    ranked = _all_days(tmp_path, _index(day), day + timedelta(days=EDGE))
+    assert ranked.set_index("storm_date").loc[day, "report_count"] == 3
+
+
+def test_second_fetches_follow_the_required_days_one_batch_per_run(tmp_path, monkeypatch):
+    """P-03"""
+    today = date(2026, 3, 10)
+    ages = [candidates.SECOND_FETCH_DAYS.stop, *range(EDGE, EDGE + candidates.FETCH_THREADS + 2)]
+    old = [today - timedelta(days=age) for age in ages]
+    fresh = today - timedelta(days=1)
+    _cached(tmp_path, *old)
+    calls = _serve(monkeypatch, dict.fromkeys([*old, fresh], THREE_HARRIS))
+
+    _all_days(tmp_path, _index(*old, fresh), today)
+    assert calls[0] == fresh
+    assert len(calls) == 1 + candidates.FETCH_THREADS
+
+    _all_days(tmp_path, _index(*old, fresh), today)
+    assert len(calls) == 2 + candidates.FETCH_THREADS + 2
+    assert old[0] not in calls
+
+
+def test_a_failed_required_day_leaves_out_the_second_fetches(tmp_path, monkeypatch):
+    """P-03: a slow SPC must not take the time limit twice."""
+    due = date(2026, 1, 5)
+    today = due + timedelta(days=EDGE)
+    fresh = today - timedelta(days=1)
+    _cached(tmp_path, due)
+    calls = _serve(monkeypatch, {due: THREE_HARRIS, fresh: urllib.error.URLError("timed out")})
+
+    _all_days(tmp_path, _index(due, fresh), today)
+    assert calls == [fresh]
+
+
 def test_all_days_never_marks_a_fresh_day_as_absent(tmp_path, monkeypatch):
     gone, there = date(2026, 1, 5), date(2026, 1, 6)
     not_found = urllib.error.HTTPError("u", 404, "Not Found", EmailMessage(), None)
@@ -801,3 +891,43 @@ def test_fetch_database_replaces_a_cut_cached_zip(tmp_path, monkeypatch):
     monkeypatch.setattr(urllib.request, "urlopen", _fake_urlopen(whole))
 
     assert candidates.fetch_database(path).read_bytes() == whole
+
+
+def test_all_days_takes_the_larger_size_on_the_wcm_end_day(tmp_path, monkeypatch):
+    # the WCM has 3 reports up to 1.75 in on its end day; the daily CSV has 4 reports of 1.00 in
+    small = SPC_HEADER + "".join(f"180{i},100,A,Harris,TX,29.9,-95.4,x\n" for i in range(4))
+    _serve(monkeypatch, {WCM_END: small})
+
+    days = _all_days(tmp_path, _index(WCM_END)).set_index("storm_date")
+
+    assert days.loc[WCM_END, "report_count"] == 4
+    assert days.loc[WCM_END, "max_size_in"] == 1.75
+
+
+@pytest.mark.parametrize("mag", [-9.0, 99.0, None])
+def test_harris_days_rejects_a_size_out_of_range(mag):
+    rows = pd.DataFrame(
+        {
+            "date": ["2024-05-28"],
+            "time": ["12:00:00"],
+            "tz": [3],
+            "st": ["TX"],
+            "mag": [mag],
+            "f1": [201],
+            "f2": [0],
+            "f3": [0],
+            "f4": [0],
+        }
+    ).astype({"mag": float})
+
+    with pytest.raises(ValueError, match="size out of range"):
+        candidates._harris_days_from_df(rows)
+
+
+def test_a_blank_has_12z_is_not_a_12z_file(tmp_path):
+    path = tmp_path / "candidate-days.csv"
+    path.write_text("storm_date,has_12z\n2024-05-27,True\n2024-05-28,\n", encoding="utf-8")
+    ranked = pd.read_csv(path)
+    ranked["storm_date"] = ranked["storm_date"].map(date.fromisoformat)
+
+    assert candidates.missing_days(ranked, tmp_path) == [date(2024, 5, 27)]

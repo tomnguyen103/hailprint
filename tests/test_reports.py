@@ -5,7 +5,7 @@ import pandas as pd
 import pytest
 import shapely
 
-from hailprint import county
+from hailprint import county, reports
 from hailprint.reports import BUFFER_KM, harris_reports, nearby_reports, parse
 
 HEADER = "Time,Size,Location,County,State,Lat,Lon,Comments\n"
@@ -165,3 +165,9 @@ def test_parse_turns_an_oversized_header_line_into_a_value_error():
 def test_parse_rejects_a_size_of_400_digits():
     with pytest.raises(ValueError, match="malformed row"):
         parse(HEADER + "1200," + "9" * 400 + ",Odd,Harris,TX,30.0,-95.0,x\n")
+
+
+@pytest.mark.parametrize("time", ["", "930", "2400", "1260", "12:00", "abcd"])
+def test_parse_requires_a_time_of_four_digits_hhmm(time):
+    with pytest.raises(ValueError, match="malformed time"):
+        reports.parse(HEADER + f"{time},100,A,Harris,TX,29.9,-95.4,x\n")

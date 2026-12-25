@@ -4,8 +4,10 @@ import gzip
 import json
 import threading
 import time
+import urllib.error
 from dataclasses import replace
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
+from email.message import Message as EmailMessage
 from pathlib import Path
 
 import eccodes
@@ -72,7 +74,7 @@ class FakeMrms:
         keys = sorted(k for k in self.objects if k.startswith(Prefix))
         return {"Contents": [{"Key": k, "Size": len(self.objects[k])} for k in keys]}
 
-    def download_file(self, Bucket, Key, Filename):
+    def download_file(self, Bucket, Key, Filename, Callback=None):
         assert Bucket == mesh.BUCKET
         self.downloaded.append(Key)
         Path(Filename).write_bytes(self.objects[Key])
@@ -98,8 +100,7 @@ EMPTY_SBW = '{"type": "FeatureCollection", "features": []}'
 ODIN_GROUPED = (FIXTURES / "odin_grouped.json").read_text(encoding="utf-8")
 # SPC answers with a header and no row, IEM with no feature, ODIN with the grouped fixture
 QUIET = live.Fetchers(
-    spc_today=lambda: SPC_HEADER,
-    spc_yesterday=lambda: SPC_HEADER,
+    spc=lambda day: SPC_HEADER,
     warnings=lambda start, end: EMPTY_SBW,
     odin=lambda: ODIN_GROUPED,
 )
@@ -260,10 +261,29 @@ SBW = json.dumps(
 )
 
 
+def spc_of(files: dict):
+    """The dated SPC files by convective day; an exception value is raised."""
+
+    def read(day):
+        body = files[day]
+        if isinstance(body, Exception):
+            raise body
+        return body
+
+    return read
+
+
+# NOW is 2026-11-03 14:00, so the live window holds the convective days 11-02 and 11-03
+D2, D1, D0 = date(2026, 11, 1), date(2026, 11, 2), date(2026, 11, 3)
+
+
+def days(today: str | Exception = TODAY_CSV, yesterday: str | Exception = YESTERDAY_CSV):
+    return spc_of({D0: today, D1: yesterday})
+
+
 def busy(**overrides) -> live.Fetchers:
     fields = {
-        "spc_today": lambda: TODAY_CSV,
-        "spc_yesterday": lambda: YESTERDAY_CSV,
+        "spc": days(),
         "warnings": lambda start, end: SBW,
         "odin": lambda: ODIN_GROUPED,
     }
@@ -351,15 +371,20 @@ BAD_POINT = warning(9, "SV", "2026-11-03T13:40:00Z", "2026-11-03T14:30:00Z", {"t
     ("overrides", "failed", "text"),
     [
         (
-            {"spc_today": lambda: TODAY_CSV + "1340,abc,Houston,Harris,TX,29.7,-95.3,x\n"},
+            {"spc": days(today=TODAY_CSV + "1340,abc,Houston,Harris,TX,29.7,-95.3,x\n")},
             "spc-daily",
             "malformed row",
         ),
-        ({"spc_yesterday": _drop}, "spc-daily", "connection reset"),
+        (
+            {"spc": days(yesterday=OSError("connection reset by peer"))},
+            "spc-daily",
+            "connection reset",
+        ),
         (
             {
-                "spc_today": lambda: (
-                    "Size,Location,County,State,Lat,Lon,Comments,Time\n100,Houston,Harris,TX,29.76,-95.37,x\n"
+                "spc": days(
+                    today="Size,Location,County,State,Lat,Lon,Comments,Time\n"
+                    "100,Houston,Harris,TX,29.76,-95.37,x\n"
                 )
             },
             "spc-daily",
@@ -390,8 +415,8 @@ BAD_POINT = warning(9, "SV", "2026-11-03T13:40:00Z", "2026-11-03T14:30:00Z", {"t
         ),
         (
             {
-                "spc_today": lambda: (
-                    SPC_HEADER
+                "spc": days(
+                    today=SPC_HEADER
                     + f"1330,100,Houston {swath.FORBIDDEN_WORD},Harris,TX,29.76,-95.37,x\n"
                 )
             },
@@ -473,8 +498,7 @@ def test_convective_boundary_at_exact_12z():
         }
     )
     fetchers = busy(
-        spc_today=lambda: today_csv,
-        spc_yesterday=lambda: yesterday_csv,
+        spc=spc_of({D0: today_csv, D1: yesterday_csv}),
         warnings=lambda s, e: sbw_12z,
     )
 
@@ -626,7 +650,7 @@ def test_spc_and_odin_do_not_wait_for_the_mesh_day_file(monkeypatch):
     release = threading.Event()
     monkeypatch.setattr(live, "SOURCE_WAIT_S", 5)
 
-    def spc():
+    def spc(day):
         started.wait(5)
         return SPC_HEADER
 
@@ -635,7 +659,7 @@ def test_spc_and_odin_do_not_wait_for_the_mesh_day_file(monkeypatch):
         return ODIN_GROUPED
 
     client = HangingMrms(mrms().objects, live.mesh.PRODUCT, release)
-    fetchers = replace(QUIET, spc_today=spc, spc_yesterday=spc, odin=outages)
+    fetchers = replace(QUIET, spc=spc, odin=outages)
 
     docs = live.build(NOW, client, fetchers)
 
@@ -647,10 +671,61 @@ def test_the_two_mesh_files_share_no_folder():
     folders: list[Path] = []
 
     class Recorder(FakeMrms):
-        def download_file(self, Bucket, Key, Filename):
+        def download_file(self, Bucket, Key, Filename, Callback=None):
             folders.append(Path(Filename).parent)
             super().download_file(Bucket, Key, Filename)
 
     live.build(NOW, Recorder(mrms().objects), QUIET)
 
     assert len(set(folders)) == 2
+
+
+def _not_found() -> urllib.error.HTTPError:
+    return urllib.error.HTTPError("https://spc.test", 404, "Not Found", EmailMessage(), None)
+
+
+def test_reports_read_the_dated_file_of_each_convective_day_of_the_window():
+    # at 12:02 the newest file ends at 11:58, so the window starts on the day before yesterday
+    run_time = datetime(2026, 11, 3, 12, 2, tzinfo=UTC)
+    client = FakeMrms({_key(DAY, "20261103-115800"): grib(field(30.0))})
+    row = "1159,100,Katy,Harris,TX,29.79,-95.82,x\n"
+    fetchers = busy(spc=spc_of({D2: SPC_HEADER + row, D1: SPC_HEADER, D0: _not_found()}))
+
+    doc = answer(run_time, client, fetchers)
+
+    assert doc["now"]["reports"] == {"count": 1, "max_size_in": 1.0}
+    assert [s["file"] for s in doc["reports"]["receipt"]["sources"]] == [
+        "261101_rpts_hail.csv",
+        "261102_rpts_hail.csv",
+    ]
+
+
+@pytest.mark.parametrize(("clock", "ok"), [((14, 59), True), ((15, 0), False)])
+def test_a_404_of_the_present_day_is_a_fault_from_15z(clock, ok):
+    run_time = datetime(2026, 11, 3, *clock, tzinfo=UTC)
+
+    doc = answer(run_time, mrms(), busy(spc=days(today=_not_found())))
+
+    row = next(s for s in doc["now"]["sources"] if s["source"] == "spc-daily")
+    assert row["ok"] is ok
+
+
+def test_a_404_of_the_day_that_just_started_holds_no_report():
+    run_time = datetime(2026, 11, 3, 12, 3, tzinfo=UTC)
+    client = FakeMrms({_key(DAY, "20261103-120000"): grib(field(30.0))})
+    fetchers = busy(spc=spc_of({D1: YESTERDAY_CSV, D0: _not_found()}))
+
+    doc = answer(run_time, client, fetchers)
+
+    row = next(s for s in doc["now"]["sources"] if s["source"] == "spc-daily")
+    assert row["ok"] is True
+    # 1330 and 2200 of 2026-11-02; the 0100 row is outside the buffer
+    assert doc["now"]["reports"] == {"count": 3, "max_size_in": 1.75}
+
+
+def test_a_404_of_a_finished_day_fails_the_reports_source():
+    doc = answer(NOW, mrms(), busy(spc=days(yesterday=_not_found())))
+
+    row = next(s for s in doc["now"]["sources"] if s["source"] == "spc-daily")
+    assert row["ok"] is False
+    assert "404" in row["message"]

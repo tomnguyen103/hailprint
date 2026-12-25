@@ -16,7 +16,7 @@ The free plan starts a scheduled run up to 15 minutes after its time.
 
 `GET /api/live` answers one JSON object with `now`, `swath`, `reports`, and `warnings`. The `Cache-Control` header tells the CDN to keep a good answer for 10 minutes. For 10 minutes more, the CDN serves the old answer and builds the next one. After that, a request waits for a new build. When the build fails, the CDN can serve the last good answer for 1 day. A query string gets 400. A MESH failure gets 502, and for the next 30 s the process answers 502 with no new build. An SPC, IEM, or ODIN failure gets 200 with `ok: false` on that source.
 
-One process also keeps a good answer for 10 minutes, because a request can skip the CDN cache. The CDN time of that answer is the rest of the 10 minutes. The six reads (the two MESH files, SPC today, SPC yesterday, warnings, ODIN) share 25 s. A hanging optional source then fails alone, and a hanging 24-hour MESH file gives the 502 answer.
+One process also keeps a good answer for 10 minutes, because a request can skip the CDN cache. The CDN time of that answer is the rest of the 10 minutes. The reads (the two MESH files, the SPC daily files of the two convective days, warnings, ODIN) share 25 s. A hanging optional source then fails alone, and a hanging 24-hour MESH file gives the 502 answer.
 
 The two other functions have only the schedule trigger, so they have no public URL. A public request for `/api/nightly` or `/api/odin` gets the site page and starts no run. Each try uses a new empty folder. Exit 0 and exit 3 end the run with status 200, and exit 3 reads `"partial": true`. Status 500 means that the last try failed, or that a storage variable is missing. A missing variable stops the run before the first try, and the log names it. In one process, a second request gets 409 while a run works. A request without the schedule header gets 400, and a body over 64 KiB gets 413.
 
@@ -83,6 +83,8 @@ One merge to `main` deploys the site and the functions. There is no second deplo
 
 Vercel Instant Rollback returns the site, the functions, and the schedules of the older deployment. The free plan can roll back only to the previous deployment. After a rollback, a merge to `main` does not go live until you promote a deployment.
 
+A rollback restores the code, not the public bucket. Code from before PR 69 refuses an ODIN `power.json` with an empty `utilities` list, and its `publish` can stop on that file. After such a rollback, correct the fault with a new merge before the next `nightly`.
+
 A rollback to a deployment from before the app functions removes the two schedules. That older site reads the `live/` files of the public bucket, which only the old jobs write. Start their schedules again after such a rollback. After the Trigger.dev project is gone, do not roll back that far: correct the fault with a new merge.
 
 ## Check a run
@@ -99,6 +101,7 @@ npx vercel@latest logs
 
 - A malformed SPC daily file leaves its day out of the ranking. `candidates` prints the date and exits 3, and `nightly` still publishes.
 - `nightly` records each date whose ingest failed in `derived/index/ingest-failures.json`. A recorded date ranks after the dates without a failure.
+- A cached SPC day is fetched once more at an age of 30 to 59 days. The marker `raw/spc/daily/<yymmdd>.final` records it. One run does at most 8 of these fetches. The log names each day that SPC changed.
 - A 404 day older than 3 days gets a marker (`raw/spc/daily/<yymmdd>.404`) once a later day has a file. The marker stops the request for 7 days.
 - Each cloud step prints its name, seconds, and exit code to the Vercel function log. Read these lines before a change to the run time.
 - Vercel does not repeat a failed schedule run. The next run is at the next scheduled time.

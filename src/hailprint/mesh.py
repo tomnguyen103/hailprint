@@ -25,6 +25,9 @@ UNITS_SOURCE = "NSSL MRMS GRIB2 table; the GRIB2 file carries no unit string"
 MAX_DECODE_BYTES = 64 * 1024 * 1024
 MAX_GRID_DIM = 20_000
 MAX_GRID_CELLS = 50_000_000
+MAX_DOWNLOAD_BYTES = 16 * 1024 * 1024  # the largest stored daily file is 1.4 MB
+MAX_MESH_MM = 300
+NO_COVERAGE = -3
 _MAX_FAIL_KEYS = 5
 _MAX_DETAIL_CHARS = 160
 
@@ -45,7 +48,8 @@ def local_path(key: str, raw_dir: Path) -> Path:
     if len(parts) != 4 or not re.fullmatch(r"\d{8}", parts[2]):
         raise ValueError(f"unsafe MESH key: {key!r}")
     filename = parts[3]
-    if not filename or "/" in filename or "\\" in filename or ".." in filename:
+    # a colon makes a Windows drive prefix
+    if not filename or "\\" in filename or ":" in filename or ".." in filename:
         raise ValueError(f"unsafe MESH key: {key!r}")
     base = Path(raw_dir)
     dest = base / parts[2] / filename
@@ -90,7 +94,10 @@ def list_objects(
             break
         token = resp.get("NextContinuationToken")
         if not isinstance(token, str) or not token:
-            break
+            # a partial listing reads as removed objects
+            raise RuntimeError(
+                f"truncated S3 listing of {bucket}/{prefix} with no continuation token"
+            )
         if token in seen_tokens:
             raise RuntimeError("cyclic S3 continuation token")
         seen_tokens.add(token)
@@ -103,6 +110,18 @@ def list_keys(client, product: str, day: date) -> list[str]:
         return [key for key, _, _ in list_objects(client, BUCKET, prefix)]
     except (BotoCoreError, ClientError, OSError) as exc:
         raise RuntimeError(f"MESH list failed for {prefix}: {exc}") from exc
+
+
+def _download(client: Any, key: str, path: Path) -> None:
+    """One transfer; boto3 drops its partial file when the progress callback raises."""
+    counts: list[int] = []  # a retried part reports a negative count
+
+    def limit(count: int) -> None:
+        counts.append(count)
+        if sum(counts) > MAX_DOWNLOAD_BYTES:
+            raise RuntimeError(f"MESH object exceeds {MAX_DOWNLOAD_BYTES} bytes")
+
+    client.download_file(BUCKET, key, str(path), Callback=limit)
 
 
 def download_many(keys: list[str], raw_dir: Path, client=None, workers: int = 8) -> list[Path]:
@@ -120,7 +139,7 @@ def download_many(keys: list[str], raw_dir: Path, client=None, workers: int = 8)
     for p in todo.values():
         p.parent.mkdir(parents=True, exist_ok=True)
     with ThreadPoolExecutor(max_workers=workers) as pool:
-        futures = {k: pool.submit(client.download_file, BUCKET, k, str(p)) for k, p in todo.items()}
+        futures = {k: pool.submit(_download, client, k, p) for k, p in todo.items()}
     failures = [(k, exc) for k, f in futures.items() if (exc := f.exception()) is not None]
     if failures:
         first_exc = failures[0][1]
@@ -149,7 +168,10 @@ def mask_sentinels(da: xr.DataArray) -> xr.DataArray:
 
 
 def decode(path: Path, max_bytes: int = MAX_DECODE_BYTES) -> xr.DataArray:
-    """Read one MESH file: mask sentinels, shift longitude to -180..180, crop to the Harris bbox."""
+    """Read one MESH file: mask sentinels, shift longitude to -180..180, crop to the Harris bbox.
+
+    ValueError for a cropped cell with no radar coverage or above MAX_MESH_MM.
+    """
     path = Path(path)
     opener = gzip.open if path.suffix == ".gz" else open
     # eccodes keys, not cfgrib.open_dataset: cfgrib spends 7 s per file on the
@@ -203,6 +225,11 @@ def decode(path: Path, max_bytes: int = MAX_DECODE_BYTES) -> xr.DataArray:
     lon_order = np.argsort(lon_cropped, kind="stable")
     cropped = values[lat_keep][:, lon_keep][:, lon_order].astype(np.float32)
     del values
+    # a masked no-coverage cell would read as "no hail"
+    if uncovered := int((cropped == NO_COVERAGE).sum()):
+        raise ValueError(f"{path.name}: {uncovered} cell(s) with no radar coverage")
+    if (cropped > MAX_MESH_MM).any():
+        raise ValueError(f"{path.name}: MESH cell above {MAX_MESH_MM} mm")
     da = xr.DataArray(
         cropped,
         dims=("latitude", "longitude"),

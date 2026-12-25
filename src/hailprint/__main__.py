@@ -156,7 +156,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--missing",
         action="store_true",
         help="build storm dates with a closed impact window and no power file, "
-        "or an ODIN file that EAGLE-I now covers",
+        "an ODIN file of an old gap rule, or an ODIN file that EAGLE-I now covers",
     )
     commands.add_parser(
         "odin", help="store one ODIN snapshot of the customers out of the metro counties"
@@ -333,13 +333,15 @@ def count_parcels(storm_date: date) -> Path:
     if not swath_path.exists():
         raise FileNotFoundError(f"run hailprint ingest first: {swath_path}")
     swaths = gpd.read_parquet(swath_path)
-    counts, zips = parcels.count_parcels(swaths, PARCELS_GDB)
-    path = files.write_atomic(counts, PARCELS_DIR / f"parcel-counts-{storm_date}.parquet")
-    files.write_atomic(zips, PARCELS_DIR / f"zip-counts-{storm_date}.parquet")
+    counts, zips, no_id = parcels.count_parcels(swaths, PARCELS_GDB)
+    path = PARCELS_DIR / f"parcel-counts-{storm_date}.parquet"
+    files.write_atomic(counts, path, parcels.METADATA)
+    files.write_atomic(zips, PARCELS_DIR / f"zip-counts-{storm_date}.parquet", parcels.METADATA)
     for threshold_in, parcel_count in zip(
         counts["threshold_in"], counts["parcel_count"], strict=True
     ):
         print(f">= {threshold_in:.2f} in: {parcel_count} parcels")
+    print(f"no HCAD number, not counted: {no_id} parcels")
     print(f"confidence: {swath.CONFIDENCE}")
     return path
 
@@ -473,7 +475,8 @@ def power_days(storm_dates: list[date], missing: bool = False) -> list[Path]:
     """One power file per storm date, from one source: EAGLE-I when it covers the window, else ODIN.
 
     With `missing`, the dates are the swath dates whose window has closed and that have no power
-    file, or whose power file comes from ODIN while the EAGLE-I year files now cover the window.
+    file, or an ODIN file of an old gap rule, or an ODIN file while an EAGLE-I value now lies in
+    the window.
     A date with no source is skipped and counted. An explicit date with no source stops the run
     with exit 1. A failed date does not stop the other dates. The run prints one line per failed
     date, then exits 1.
@@ -497,6 +500,11 @@ def power_days(storm_dates: list[date], missing: bool = False) -> list[Path]:
                 for year in power.years_of(storm_date)
                 if not (EAGLEI_DIR / power.file_name(year)).exists()
             ]
+            if not absent:
+                raise runs.NoSource(
+                    f"{storm_date}: the window has no value in the EAGLE-I year files "
+                    "and no ODIN snapshot"
+                )
             raise runs.NoSource(
                 f"{storm_date}: no EAGLE-I file for {' and '.join(absent)} and no ODIN "
                 f"snapshot in the window, run hailprint eaglei {' '.join(absent)} first"
@@ -517,7 +525,7 @@ def power_days(storm_dates: list[date], missing: bool = False) -> list[Path]:
     if skipped:
         print(
             f"{skipped} date{'s' if skipped > 1 else ''} skipped "
-            "without an EAGLE-I file or an ODIN snapshot"
+            "without an EAGLE-I value or an ODIN snapshot in the window"
         )
     if tally.failed:
         raise ValueError(f"power failed for: {', '.join(d.isoformat() for d in tally.failed)}")

@@ -24,11 +24,17 @@ def _internet(directory: Path, storm_date: date, *, ratio: bool) -> Path:
     return files.write_atomic(frame, directory / internet.file_name(storm_date), internet.METADATA)
 
 
-def _eaglei(directory: Path, storm_date: date) -> None:
+def _eaglei(directory: Path, storm_date: date, out: int | None = 7) -> None:
+    start, _ = impact.window(storm_date)
+    frame = pd.DataFrame(
+        {
+            "fips": ["48201"],
+            "time_utc": [pd.Timestamp(start)],
+            "customers_out": pd.array([out], dtype="Int64"),
+        }
+    )
     for year in power.years_of(storm_date):
-        files.write_atomic(
-            pd.DataFrame({"fips": ["48201"]}), directory / power.file_name(year), power.METADATA
-        )
+        files.write_atomic(frame, directory / power.file_name(year), power.METADATA)
 
 
 def _power(directory: Path, storm_date: date, metadata: dict[str, str]) -> Path:
@@ -113,10 +119,23 @@ def test_a_metadata_read_that_raises_makes_rows_none_and_a_power_file_rebuilt(
 
 
 def test_an_odin_power_file_is_replaced_only_when_eaglei_covers_the_window(tmp_path):
-    _power(tmp_path / "power", STORM_DATE, odin.METADATA)
+    _power(tmp_path / "power", STORM_DATE, {**odin.METADATA, "gap_rule": "snapshot"})
 
     assert runs.needs_power(STORM_DATE, tmp_path / "power", tmp_path / "eaglei") is False
     _eaglei(tmp_path / "eaglei", STORM_DATE)
+    assert runs.needs_power(STORM_DATE, tmp_path / "power", tmp_path / "eaglei") is True
+
+
+def test_an_eaglei_year_with_no_value_in_the_window_does_not_replace_an_odin_file(tmp_path):
+    _power(tmp_path / "power", STORM_DATE, {**odin.METADATA, "gap_rule": "snapshot"})
+    _eaglei(tmp_path / "eaglei", STORM_DATE, out=None)
+
+    assert runs.needs_power(STORM_DATE, tmp_path / "power", tmp_path / "eaglei") is False
+
+
+def test_an_odin_power_file_of_the_old_gap_rule_needs_a_power_run(tmp_path):
+    _power(tmp_path / "power", STORM_DATE, odin.METADATA)
+
     assert runs.needs_power(STORM_DATE, tmp_path / "power", tmp_path / "eaglei") is True
 
 

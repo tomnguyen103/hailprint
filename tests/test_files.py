@@ -334,3 +334,159 @@ def test_write_atomic_rejects_an_owner_field_name_in_metadata_or_a_cell(tmp_path
 def test_the_lock_heartbeat_is_shorter_than_the_stale_age():
     # a longer heartbeat lets a second run evict a live lock
     assert files.HEARTBEAT_S < files.STALE_LOCK_S
+
+
+def test_an_eviction_does_not_move_a_lock_that_changed_after_the_stale_test(tmp_path, monkeypatch):
+    path = tmp_path / "publish.lock"
+    path.write_text("99999999", encoding="utf-8")
+
+    def alive(pid):
+        if pid == 99999999:  # a second run takes the lock between the stale test and the move
+            path.write_text("424242", encoding="utf-8")
+            return False
+        return True
+
+    moved = []
+    real_replace = os.replace
+
+    def spy_replace(src, dst):
+        moved.append(src)
+        return real_replace(src, dst)
+
+    monkeypatch.setattr(files, "_pid_alive", alive)
+    monkeypatch.setattr(files.os, "replace", spy_replace)
+
+    with pytest.raises(RuntimeError, match="another run"):
+        with files.lock(path):
+            pass
+
+    assert moved == []
+    assert path.read_text(encoding="utf-8") == "424242"
+
+
+def test_a_holder_that_lost_its_lock_writes_nothing(tmp_path):
+    path = tmp_path / "publish.lock"
+    target = tmp_path / "storms.json"
+    target.write_text("old", encoding="utf-8")
+
+    with files.lock(path):
+        path.write_text("99999999", encoding="utf-8")
+        with pytest.raises(RuntimeError, match="lost the lock"):
+            files.write_text_atomic("new", target)
+
+    assert target.read_text(encoding="utf-8") == "old"
+    assert list(tmp_path.glob("*.tmp")) == []
+    files.write_text_atomic("new", target)  # the lost lock ends with its block
+    assert target.read_text(encoding="utf-8") == "new"
+
+
+def test_a_lock_that_a_write_saw_lost_stays_lost(tmp_path):
+    """The publish run catches the error of one day and goes on with the next."""
+    path, target = tmp_path / "publish.lock", tmp_path / "storms.json"
+    with files.lock(path):
+        path.write_text("1", encoding="utf-8")
+        with pytest.raises(RuntimeError, match="lost the lock"):
+            files.write_text_atomic("late", target)
+        path.unlink()  # the other run ends
+        with pytest.raises(RuntimeError, match="lost the lock"):
+            files.write_text_atomic("late", target)
+    assert not target.exists()
+
+
+def test_a_lock_the_heartbeat_saw_lost_stays_lost(tmp_path, monkeypatch):
+    path = tmp_path / "publish.lock"
+    monkeypatch.setattr(files, "HEARTBEAT_S", 0.01)
+
+    with files.lock(path):
+        path.write_text("99999999", encoding="utf-8")
+        assert _wait_until(
+            lambda: not [t for t in threading.enumerate() if t.name == "lock-heartbeat"]
+        )
+        path.unlink()  # the other run finished and removed its lock
+        with pytest.raises(RuntimeError, match="lost the lock"):
+            files.write_text_atomic("new", tmp_path / "storms.json")
+
+
+def test_a_failed_pid_write_leaves_no_lock(tmp_path, monkeypatch):
+    path = tmp_path / "publish.lock"
+    real_fdopen = os.fdopen
+
+    def full_disk(fd, *args, **kwargs):
+        handle = real_fdopen(fd, *args, **kwargs)
+
+        def fail(_text):
+            raise OSError("disk full")
+
+        handle.write = fail
+        return handle
+
+    monkeypatch.setattr(files.os, "fdopen", full_disk)
+
+    with pytest.raises(OSError, match="disk full"):
+        with files.lock(path):
+            pass
+
+    assert not path.exists()
+
+
+@pytest.mark.parametrize(
+    "column",
+    [
+        pd.Series(["fine", "Hail DAMAGE"], dtype="category"),
+        pd.Series([["fine"], ["Hail DAMAGE"]]),
+        pd.Series([b"Hail DAMAGE", None]),
+    ],
+)
+def test_write_atomic_scans_each_non_numeric_column_as_text(tmp_path, column):
+    with pytest.raises(ValueError, match="forbidden word in cell"):
+        files.write_atomic(pd.DataFrame({"note": column}), tmp_path / "x.parquet")
+
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_two_threads_that_write_one_path_do_not_share_a_tmp_file(tmp_path, monkeypatch):
+    path = tmp_path / "x.json"
+    written, resume = threading.Event(), threading.Event()
+    real_write = type(path).write_bytes
+    errors: list[BaseException] = []
+
+    def pause_first(self, data):
+        count = real_write(self, data)
+        if data == b"first":
+            written.set()
+            resume.wait(5)
+        return count
+
+    def first():
+        try:
+            files.write_bytes_atomic(b"first", path)
+        except BaseException as exc:
+            errors.append(exc)
+
+    monkeypatch.setattr(type(path), "write_bytes", pause_first)
+    thread = threading.Thread(target=first)
+    thread.start()
+    assert written.wait(5)
+    files.write_bytes_atomic(b"second", path)
+    resume.set()
+    thread.join(5)
+
+    assert errors == []
+    assert path.read_bytes() == b"first"
+    assert list(tmp_path.glob("*.tmp")) == []
+
+
+def test_a_failed_fsync_keeps_the_old_file_and_leaves_no_tmp(tmp_path, monkeypatch):
+    path = tmp_path / "x.json"
+    path.write_bytes(b"old")
+
+    def fail(_fd):
+        raise OSError("fsync failed")
+
+    monkeypatch.setattr(files.os, "fsync", fail)
+
+    with pytest.raises(OSError, match="fsync failed"):
+        files.write_bytes_atomic(b"new", path)
+
+    assert path.read_bytes() == b"old"
+    assert list(tmp_path.glob("*.tmp")) == []

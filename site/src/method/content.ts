@@ -78,7 +78,8 @@ export const METHOD_CONTENT: Record<MethodPage, Page> = {
       {
         kind: "list",
         items: [
-          "The pipeline masks sentinel cells -3 and -1 before any arithmetic.",
+          "The pipeline masks cells of -1 (no data) before any arithmetic.",
+          "It refuses a file with a cell of -3 (no radar coverage) in the crop.",
           "Every value is a radar-estimated hail size, not a ground measurement.",
         ],
       },
@@ -125,6 +126,7 @@ export const METHOD_CONTENT: Record<MethodPage, Page> = {
           "SPC preliminary hail reports within 50 km.",
           "One 12Z daily max per storm date.",
           "Parcel counts, never a value at one address.",
+          "No count for 10,793 of 1,546,850 HCAD parcels, which have no HCAD number.",
         ],
       },
       { kind: "caveat", text: CAVEAT },

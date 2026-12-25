@@ -1005,8 +1005,31 @@ def test_power_for_a_date_without_an_eaglei_file_reads_the_odin_day_files(env, c
     assert (metadata[b"source"], metadata[b"product"]) == (b"odin", ODIN_PRODUCT)
     assert json.loads(metadata[b"utilities"]) == ["CENTERPOINT ENERGY"]
     frame = pd.read_parquet(path)
-    assert frame["customers_out"].notna().sum() == 1
-    assert capsys.readouterr().out == "2024-05-28: 1 of 1536 county steps have a row\n"
+    # Harris holds 714; Liberty (48291) has a no-incident row, so its step is a true 0
+    assert frame["customers_out"].notna().sum() == 2
+    assert capsys.readouterr().out == "2024-05-28: 2 of 1536 county steps have a row\n"
+
+
+def test_publish_keeps_the_power_layer_of_an_odin_window_with_no_incident(env):
+    env.add_day(LATER)
+    _write_odin(env, "2024-05-28", ("2024-05-28 14:00", "48201", odin.NO_INCIDENT, 0))
+    assert cli.main(["power", "2024-05-28"]) == 0
+
+    assert cli.main(["publish", "2024-05-28"]) == 0
+
+    doc = json.loads((env.storm_dir(LATER) / "power.json").read_text(encoding="utf-8"))
+    assert doc["utilities"] == []
+    assert env.pipeline()["runs"][0]["skipped_layers"]["power"] == 0
+
+
+def test_power_for_a_window_with_no_value_in_its_year_file_and_no_odin_names_both(env, capsys):
+    _write_eaglei(env, 2024, ("48201", "2024-01-01 00:00", 5))
+
+    assert cli.main(["power", "2024-05-28"]) == 1
+
+    assert capsys.readouterr().err == (
+        "2024-05-28: the window has no value in the EAGLE-I year files and no ODIN snapshot\n"
+    )
 
 
 def test_power_missing_replaces_an_odin_file_with_an_eaglei_file_once_eaglei_covers_it(env):
@@ -1026,6 +1049,24 @@ def test_power_missing_replaces_an_odin_file_with_an_eaglei_file_once_eaglei_cov
     assert (metadata[b"source"], metadata[b"product"]) == (b"eaglei", b"customers-out")
     assert b"utilities" not in metadata
     assert pd.read_parquet(path)["customers_out"].notna().sum() == 2
+
+
+def test_power_missing_rebuilds_an_odin_file_of_the_old_gap_rule_from_its_day_files(env):
+    env.add_day(LATER)
+    _write_odin(env, "2024-05-28", *ODIN_ROWS)
+    assert cli.main(["power", "--missing"]) == 0
+    path = _power_file(env, LATER)
+    files.write_atomic(pd.read_parquet(path), path, odin.METADATA)
+    old = path.read_bytes()
+
+    day_file = next(env.odin.glob("*.parquet"))
+    day_file.rename(day_file.with_suffix(".away"))
+    assert cli.main(["power", "--missing"]) == 0
+    assert path.read_bytes() == old  # no day file: the old file stays
+
+    day_file.with_suffix(".away").rename(day_file)
+    assert cli.main(["power", "--missing"]) == 0
+    assert pq.read_schema(path).metadata[b"gap_rule"] == b"snapshot"
 
 
 def test_power_missing_makes_a_second_run_write_nothing(env, capsys):
@@ -1065,7 +1106,7 @@ def test_power_missing_skips_a_date_without_a_power_source_and_exits_0(env, caps
     assert not _power_file(env, LATER).exists()
     assert capsys.readouterr().out.splitlines() == [
         "2023-06-23: 1 of 1536 county steps have a row",
-        "1 date skipped without an EAGLE-I file or an ODIN snapshot",
+        "1 date skipped without an EAGLE-I value or an ODIN snapshot in the window",
     ]
 
 

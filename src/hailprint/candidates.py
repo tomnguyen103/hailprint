@@ -27,6 +27,7 @@ CANDIDATES_PATH = DERIVED_DIR / "index" / "candidate-days.csv"
 DAILY_DIR = RAW_DIR / "spc" / "daily"
 COLUMNS = ["storm_date", "report_count", "max_size_in", "has_12z", "report_source"]
 FRESH_DAYS = 3  # SPC may still change a day this young, so it never lands in the cache
+SECOND_FETCH_DAYS = range(30, 60)  # the ages at which a cached day is fetched once more
 RECHECK_DAYS = 7  # a day that SPC never published is asked for again after this many days
 FAILURES_FILE = "ingest-failures.json"  # beside the candidate file: failed ingests per storm date
 SKIPPED_FILE = "skipped-days.json"  # beside the candidate file: days left out by a failed CSV
@@ -118,7 +119,7 @@ def _read_wcm(path: Path) -> pd.DataFrame:
 
 
 def fetch_database(path: Path | None = None) -> Path:
-    """Return the cached zip; download it once to a per-process .tmp name and rename."""
+    """Return the cached zip; download it once to a .tmp sibling and rename."""
     path = Path(WCM_PATH if path is None else path)
     if path.exists():
         try:
@@ -155,6 +156,8 @@ def _harris_days_from_df(df: pd.DataFrame) -> pd.DataFrame:
     other = sorted(set(df["tz"]) - {CST_TZ})
     if other:
         raise ValueError(f"WCM tz code {other} for Harris rows, expected {CST_TZ} (CST)")
+    if not df["mag"].between(0, reports.MAX_SIZE_IN).all():  # a blank mag fails too
+        raise ValueError("WCM hail size out of range in a Harris row")
     stamps = pd.to_datetime(df["date"] + " " + df["time"]) - pd.Timedelta(CST_TO_CONVECTIVE)
     df["storm_date"] = stamps.dt.date
     grouped = df.groupby("storm_date").agg(report_count=("mag", "size"), max_size_in=("mag", "max"))
@@ -178,12 +181,39 @@ def _known_absent(marker: Path, today: date) -> bool:
     return 0 <= (today - seen).days < RECHECK_DAYS
 
 
+def _write_cache(storm_date: date, text: str, path: Path) -> None:
+    try:
+        files.write_text_atomic(text, path)
+    except OSError as exc:
+        reason = exc.strerror or type(exc).__name__
+        raise RuntimeError(f"SPC daily CSV cache write for {storm_date} failed: {reason}") from exc
+
+
+def _second_fetch(storm_date: date, cached: str, cache_dir: Path, today: date) -> str:
+    """The text of a cached day after its second fetch. A failure keeps the cached text."""
+    cache = cache_dir / f"{storm_date:%y%m%d}.csv"
+    kept = cached
+    try:
+        text = reports.fetch_hail_csv(storm_date)
+        if reports.parse(text).empty and not reports.parse(cached).empty:
+            raise ValueError("the new file holds no report")
+        if text.splitlines() != cached.splitlines():
+            _write_cache(storm_date, text, cache)
+            print(f"SPC changed the daily CSV for {storm_date}", file=sys.stderr)
+            kept = text
+        _write_cache(storm_date, today.isoformat(), cache.with_suffix(".final"))
+    except (OSError, http.client.HTTPException, ValueError, RuntimeError) as exc:
+        print(f"SPC daily CSV for {storm_date}: second fetch failed: {exc}", file=sys.stderr)
+    return kept
+
+
 def daily_csv(storm_date: date, cache_dir: Path, today: date) -> str | None:
     """SPC daily hail CSV text; None for an HTTP 404. A day older than FRESH_DAYS is cached.
 
     Only text that parses is cached. A cache file that no longer parses is fetched again.
     """
     cache = cache_dir / f"{storm_date:%y%m%d}.csv"
+    age = (today - storm_date).days
     if cache.exists():
         try:
             cached = cache.read_text(encoding="utf-8")
@@ -203,14 +233,10 @@ def daily_csv(storm_date: date, cache_dir: Path, today: date) -> str | None:
         return None
     except (OSError, http.client.HTTPException, ValueError, RuntimeError) as exc:
         raise BadDay(f"SPC daily CSV for {storm_date} failed: {exc}") from exc
-    if (today - storm_date).days > FRESH_DAYS:
-        try:
-            files.write_text_atomic(text, cache)
-        except OSError as exc:
-            reason = exc.strerror or type(exc).__name__
-            raise RuntimeError(
-                f"SPC daily CSV cache write for {storm_date} failed: {reason}"
-            ) from exc
+    if age > FRESH_DAYS:
+        _write_cache(storm_date, text, cache)
+        if age in SECOND_FETCH_DAYS:
+            _write_cache(storm_date, today.isoformat(), cache.with_suffix(".final"))
     return text
 
 
@@ -275,7 +301,21 @@ def all_days(
     later = sorted({d for d in index["storm_date"] if d >= wcm_end})
     with ThreadPoolExecutor(FETCH_THREADS) as pool:
         fetched = list(pool.map(lambda d: _daily_or_failure(d, resolved_cache_dir, today), later))
-    failures = [r for r in fetched if isinstance(r, BadDay)]
+        failures = [r for r in fetched if isinstance(r, BadDay)]
+        # SPC can add a report late. One batch per run, after the required days, and none when a
+        # required day failed: a slow SPC must not use up the time limit of the cloud run.
+        # shortcut: the oldest due days go first, rotate them if 8 days ever fail each night
+        due = [
+            (i, d, text)
+            for i, (d, text) in enumerate(zip(later, fetched, strict=True))
+            if not failures
+            and isinstance(text, str)
+            and (today - d).days in SECOND_FETCH_DAYS
+            and not (resolved_cache_dir / f"{d:%y%m%d}.final").exists()
+        ][:FETCH_THREADS]
+        again = pool.map(lambda x: _second_fetch(x[1], x[2], resolved_cache_dir, today), due)
+        for (i, _, _), text in zip(due, again, strict=True):
+            fetched[i] = text
     if failures and len(failures) == len(later):
         raise failures[0]
     skipped = [d for d, r in zip(later, fetched, strict=True) if isinstance(r, BadDay)]
@@ -305,8 +345,8 @@ def all_days(
         wcm.attrs["skipped_days"] = skipped
         return wcm
     combined = pd.concat([wcm, filled], ignore_index=True)
-    # Sort by report_count desc, max_size_in desc, and prefer "wcm" on ties so the winning row's
-    # report_source matches the row that supplies the larger report count.
+    # report_source names the row with the larger report count, "wcm" on a tie; the size is the
+    # larger of the two rows
     source_rank = [0 if s == "wcm" else 1 for s in combined["report_source"]]
     ordered = combined.assign(_src_rank=source_rank).sort_values(
         ["storm_date", "report_count", "max_size_in", "_src_rank"],
@@ -317,7 +357,7 @@ def all_days(
         ordered.groupby("storm_date", as_index=False, sort=False)
         .agg(
             report_count=("report_count", "max"),
-            max_size_in=("max_size_in", "first"),
+            max_size_in=("max_size_in", "max"),
             report_source=("report_source", "first"),
         )
         .loc[:, list(wcm.columns)]
@@ -354,6 +394,6 @@ def missing_days(
     A date with more failed ingests comes after a date with fewer, so no date blocks the others.
     """
     failed = failures or {}
-    rows = ranked.loc[ranked["has_12z"].astype(bool), "storm_date"]
+    rows = ranked.loc[ranked["has_12z"].eq(True), "storm_date"]  # a blank cell is not True
     missing = (d for d in rows if not (swath_dir / swath.file_name(d)).exists())
     return sorted(missing, key=lambda d: (failed.get(d.isoformat(), 0), -d.toordinal()))

@@ -32,6 +32,8 @@ Each line reads `<scenario> — <route or command> — <expected result>`.
 - Review 2026-12-24 US-04.1 — `/storms/2024-05-28/map`, click the map, Pin point, then Unpin — the inspector stays open and the camera does not move.
 - Owner list US-01.2 — `HAILPRINT_ROOT=<a git checkout> uv run hailprint cloud nightly` with test storage values — it stops before any network call and names `HAILPRINT_ROOT`.
 - Owner list US-01.4 — `POST /api/nightly` with no schedule header on a local handler — 400, and no run starts.
+- Owner list US-07.1 — `uv run hailprint power --missing` with ODIN day files and no EAGLE-I year — a county with no incident reads 0, and a step with no snapshot reads null.
+- Owner list US-07.4 — `GET /api/live` in the first 3 hours after 12:00 UTC — the `spc-daily` source reads `ok` before SPC writes the file of the new day.
 - Owner list US-02.2 — `uv run hailprint warnings 2024-05-28` in an empty `HAILPRINT_ROOT` — one warnings file with metadata; the live IEM answer passes each check.
 - Owner list US-04.1 — open three storm dates in turn on a slow connection, then click Live — `/api/live` starts at once and the open storm requests abort.
 - Owner list US-05.1 — `/storms/2024-05-28/map`, press Pin location, open search with Ctrl+K before the answer, then Escape — the search closes first and the inspector stays.

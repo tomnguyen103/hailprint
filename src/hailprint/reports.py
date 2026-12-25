@@ -3,6 +3,7 @@
 import csv
 import io
 import math
+import re
 from datetime import date
 
 import geopandas as gpd
@@ -64,7 +65,9 @@ def parse(text: str) -> gpd.GeoDataFrame:
 
 
 def _checked(row: dict) -> dict:
-    """The row when its size and position are in range; ValueError otherwise."""
+    """The row when its time is HHMM and its size and position are in range; ValueError else."""
+    if not re.fullmatch(r"([01][0-9]|2[0-3])[0-5][0-9]", row["time"] or ""):
+        raise ValueError(f"malformed time {str(row['time'])[:8]!r}")
     ok = (
         0 <= row["size_in"] <= MAX_SIZE_IN
         and math.isfinite(row["lat"])

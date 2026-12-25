@@ -1,5 +1,6 @@
 """The spike picture: size classes over the county outline with the SPC report points."""
 
+import io
 from pathlib import Path
 
 import geopandas as gpd
@@ -10,6 +11,7 @@ import matplotlib.pyplot as plt  # noqa: E402
 from matplotlib.lines import Line2D  # noqa: E402
 from matplotlib.patches import Patch  # noqa: E402
 
+from hailprint import files  # noqa: E402
 from hailprint.swath import SIZE_CLASSES_MM  # noqa: E402
 
 # light to dark, parallel to SIZE_CLASSES_MM; close to the oklch ramp in design.md, not equal to it
@@ -54,9 +56,8 @@ def render(
         ax.set_title(title, fontsize=9)
         ax.set_xlabel("longitude")
         ax.set_ylabel("latitude")
-        path = Path(path)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        fig.savefig(path, dpi=150, bbox_inches="tight")
-        return path
+        png = io.BytesIO()
+        fig.savefig(png, format="png", dpi=150, bbox_inches="tight")
+        return files.write_bytes_atomic(png.getvalue(), path)
     finally:
         plt.close(fig)

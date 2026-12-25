@@ -311,7 +311,10 @@ def _collect_local_keys(
 
 
 def _key_rank(key: str, *, public: bool) -> int:
-    return 0 if not public or key.startswith("storms/") else 1
+    if not public:
+        # a .final marker ends the requests for its CSV, so it must not land when the CSV fails
+        return int(key.endswith(".final"))
+    return 0 if key.startswith("storms/") else 1
 
 
 def _order_keys(keys: list[str], *, public: bool) -> list[str]:

@@ -56,7 +56,7 @@ Data flow, one module per step (`src/hailprint/`):
 
 ```
 mesh.py       S3 (noaa-mrms-pds, anonymous) -> gz GRIB2 -> eccodes decode -> xarray cropped to Harris bbox
-   |          key_for(storm_date) picks the single D+1 12:00 UTC MESH_Max_1440min file; sentinels -3/-1 masked to NaN; list_objects() is the one S3 listing (archive.py and cloud.py use it)
+   |          key_for(storm_date) picks the single D+1 12:00 UTC MESH_Max_1440min file; sentinel -1 masked to NaN; decode raises for a cropped cell of -3 (no radar coverage) or above MAX_MESH_MM; list_objects() is the one S3 listing (archive.py and cloud.py use it)
 swath.py      daily max raster -> one dissolved polygon per size class (7 nested thresholds) -> GeoParquet
 reports.py    SPC preliminary hail CSV for the day -> points with county and state; nearby_reports keeps BUFFER_KM = 50 km around the outline (buffer only), harris_reports keeps
               Harris, TX by county and state name (name only, as the WCM count does)
@@ -93,19 +93,19 @@ cloud.py      Supabase S3 synchronization (sync_down, sync_up with SHA-256 diges
               run_scheduled runs one task with its tries, each in a new temporary root, inside net.time_limit(NET_LIMIT_S = 180 s), publish in nightly has at least PUBLISH_NET_S = 40 s, and the Supabase token request is outside that limit; the public key pattern keeps `live/` out of sync_down, sync_up, and the mirror delete; nightly and backfill return 3 when a step fails before a clean publish, mint a fresh S3 client before upload, sync state up on every exit code, and sync public up on publish exit 0 or 3; odin uploads only its own day keys
 live.py       the live view: newest_key (today or the previous UTC day folder) -> the newest MESH_Max_1440min_00.50 key (the live window [T-24 h, T]) and MESH_Max_60min_00.50 key ->
               build_swath (mesh.decode + swath.build_swaths); window_reports, window_warnings, power_now fill the optional layers (ok: false on a failure);
-              the six network reads run in threads and share one deadline, SOURCE_WAIT_S = 25 s;
+              the network reads (six, or seven when a late MESH key needs an earlier SPC day) run in threads and share one deadline, SOURCE_WAIT_S = 25 s;
               bundle validates every part (`now` follows live.schema.json) and joins them into one JSON document; a MESH failure raises, so no document exists
 web.py        the HTTP handlers of the files under api/: LiveHandler (GET /api/live, 502 on a failed build, no query string; a process keeps a good answer for LIVE_FRESH_S = 600 s and s-maxage is the rest of that time; for LIVE_RETRY_S = 30 s after a failed build it answers 502 with no new build) and TaskHandler (POST from the schedule trigger only, one run per process);
               api/live.py, api/nightly.py, and api/odin.py are thin files that set the handler class, because Vercel finds a function by its file
 county.py     committed GeoJSON (package data): outline() and bbox() for Harris County; metro() and metro_bbox() for the 8 metro counties (the impact layers only)
-files.py      write_atomic() and write_text_atomic(): <name>.<pid>.tmp sibling then rename; owns SOURCE/PRODUCT/CONFIDENCE; stamps them as metadata;
+files.py      write_atomic() and write_text_atomic(): <name>.<pid>.<thread id>.tmp sibling, fsync, then rename; owns SOURCE/PRODUCT/CONFIDENCE; stamps them as metadata;
               lock(path): one publish run at a time, pid in site/data/publish.lock; the holder refreshes the lock mtime with a heartbeat every HEARTBEAT_S and removes only a lock that holds its own pid;
               a lock is evicted on a dead PID or when no run refreshes it for STALE_LOCK_S, otherwise the run stops with exit 1; a hung run keeps the lock until it exits
 paths.py      resolve_root() reads HAILPRINT_ROOT when set, else the repo root; ROOT, RAW_DIR, DERIVED_DIR, OUT_DIR, SITE_DATA_DIR hang from it
 net.py        get(url, timeout): urllib GET, 3 tries, backoff 0.5 s then 1 s; retries 408, 429 (honouring numeric Retry-After up to 30 s), and 5xx; closes retried error bodies; an `https` request follows a redirect to `https` only; sends User-Agent `hailprint/<version> (+https://hailprint.tomnguyen.me)`;
               time_limit(seconds): inside the block no request and no socket read of a body starts past the limit (RuntimeError, not retried) and each socket timeout is at most the time left at the start of the request; a retry whose sleep reaches the limit raises that RuntimeError before the sleep; urlopen opens every request and _read_piece reads the body of every final response
 __main__.py   argparse wiring, one function per command (every command body stays here; `cloud` calls `cloud.run_cloud`), printing, and the fixed paths under data/, out/, and site/data/; the `--missing` rules, the run loop, and the publish run sit in `runs` and `publish_run`;
-              `power --missing` also replaces an ODIN-sourced power file when EAGLE-I now covers its window (docs/DECISIONS.md row 12)
+              `power --missing` also builds an ODIN-sourced power file again when a value of EAGLE-I now lies in its window, or when the file is of an old gap rule (docs/DECISIONS.md rows 12, 22, and 23)
 ```
 
 `site/` is the static site (Preact 10, Vite 8, TypeScript strict, MapLibre GL 6). Routes:
@@ -147,7 +147,8 @@ Conventions that span modules:
   `reports.nearby_reports` does. See `docs/solutions/geo/` (local only).
 - **Report frames** carry `time, location, county, state, size_in, geometry`. `reports.BUFFER_KM`
   is the neighbourhood buffer. `candidates.all_days` caches each daily CSV older than
-  `FRESH_DAYS` at `data/raw/spc/daily/<yymmdd>.csv`. `skipped-days.json` beside
+  `FRESH_DAYS` at `data/raw/spc/daily/<yymmdd>.csv`, and fetches it once more at an age in
+  `SECOND_FETCH_DAYS` (the `.final` marker records that). `skipped-days.json` beside
   `candidate-days.csv` names the days whose CSV failed, and `publish` keeps the known report facts of those days only. `candidate-days.csv` columns are
   `storm_date, report_count, max_size_in, has_12z, report_source`.
 - **Published files**: every file under `site/data/` goes through `publish.validate`, which checks the

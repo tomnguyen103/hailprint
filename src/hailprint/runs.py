@@ -91,20 +91,23 @@ def internet_settled(directory: Path, storm_date: date, now: datetime) -> bool:
 
 
 def needs_power(storm_date: date, power_dir: Path, eaglei_dir: Path) -> bool:
-    """True when the date has no power file, or has an ODIN file that EAGLE-I now replaces."""
+    """True when the date has no power file, or has an ODIN file that must be built again.
+
+    That is an ODIN file of the old gap rule, or one whose window EAGLE-I now covers. `build`
+    returns None for an old file without its day files, so that file stays.
+    """
     path = power_dir / power.day_file_name(storm_date)
     if not path.exists():
         return True
     try:
         source = power.file_source(path)
+        if source != odin.METADATA["source"]:
+            return source is None  # a file with no source metadata is rebuilt
+        if power.old_gap_rule(path):
+            return True
+        return power.eaglei_window(storm_date, eaglei_dir) is not None
     except UNREADABLE:
         return True  # an unreadable file is rebuilt
-    if source is None:
-        return True  # a file with no source metadata is rebuilt
-    # shortcut: an EAGLE-I year file counts as covering its year, upgrade to a check of the last
-    # row time if a partial year file is ever ingested
-    covered = all((eaglei_dir / power.file_name(y)).exists() for y in power.years_of(storm_date))
-    return covered and source == odin.METADATA["source"]
 
 
 def error_text(exc: Exception) -> str:

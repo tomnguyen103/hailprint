@@ -544,3 +544,13 @@ def test_get_accepts_a_response_of_exactly_max_bytes(monkeypatch):
     _script(monkeypatch, b"x" * 10)
 
     assert net.get(URL, max_bytes=10) == b"x" * 10
+
+
+def test_redirect_handler_keeps_an_http_request_on_http_or_https():
+    req = net.urllib.request.Request("http://host/x")
+    handler = net._HttpsOnlyRedirectHandler()
+
+    with pytest.raises(RuntimeError, match="redirect left http"):
+        handler.redirect_request(req, None, 302, "Found", {}, "ftp://host/x")
+    for url in ("http://host/y", "https://host/y"):
+        assert handler.redirect_request(req, None, 302, "Found", {}, url).full_url == url

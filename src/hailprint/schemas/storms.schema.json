@@ -17,7 +17,7 @@
     "run_time": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}Z$" },
     "package_version": { "type": "string", "minLength": 1 },
     "radius_km_default": { "type": "integer", "minimum": 0 },
-    "radius_km_max": { "type": "integer", "minimum": 0 },
+    "radius_km_max": { "type": "integer", "const": 20 },
     "storms": {
       "type": "array",
       "items": {
@@ -36,7 +36,7 @@
           "files"
         ],
         "properties": {
-          "storm_date": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+          "storm_date": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$", "format": "date" },
           "report_count": { "type": ["integer", "null"], "minimum": 0 },
           "max_size_in": { "type": ["number", "null"], "minimum": 0 },
           "report_source": { "type": ["string", "null"], "enum": ["wcm", "spc-daily", null] },
@@ -88,13 +88,13 @@
             "additionalProperties": false,
             "required": ["swath", "reports", "pairs", "zip_counts", "power", "internet", "warnings"],
             "properties": {
-              "swath": { "$ref": "#/$defs/geojson_file" },
-              "reports": { "$ref": "#/$defs/geojson_file" },
-              "pairs": { "$ref": "#/$defs/json_file" },
-              "zip_counts": { "oneOf": [{ "$ref": "#/$defs/json_file" }, { "type": "null" }] },
-              "power": { "oneOf": [{ "$ref": "#/$defs/json_file" }, { "type": "null" }] },
-              "internet": { "oneOf": [{ "$ref": "#/$defs/json_file" }, { "type": "null" }] },
-              "warnings": { "oneOf": [{ "$ref": "#/$defs/geojson_file" }, { "type": "null" }] }
+              "swath": { "$ref": "#/$defs/geojson_file", "pattern": "/swath\\.geojson$" },
+              "reports": { "$ref": "#/$defs/geojson_file", "pattern": "/reports\\.geojson$" },
+              "pairs": { "$ref": "#/$defs/json_file", "pattern": "/pairs\\.json$" },
+              "zip_counts": { "oneOf": [{ "$ref": "#/$defs/json_file", "pattern": "/zip-counts\\.json$" }, { "type": "null" }] },
+              "power": { "oneOf": [{ "$ref": "#/$defs/json_file", "pattern": "/power\\.json$" }, { "type": "null" }] },
+              "internet": { "oneOf": [{ "$ref": "#/$defs/json_file", "pattern": "/internet\\.json$" }, { "type": "null" }] },
+              "warnings": { "oneOf": [{ "$ref": "#/$defs/geojson_file", "pattern": "/warnings\\.geojson$" }, { "type": "null" }] }
             }
           }
         }

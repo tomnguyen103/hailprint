@@ -13,6 +13,8 @@ from shapely.geometry.base import BaseGeometry
 from hailprint import swath
 from hailprint.files import OWNER_FIELDS as OWNER_FIELDS
 
+# the source of the counts, beside the MRMS source that every derived file states
+METADATA = {"hcad_source": "hcad", "hcad_product": "Parcels.gdb"}
 ALLOWED = {
     "HCAD_NUM_1": "hcad_num",
     "LOWPARCELID": "low_parcel_id",
@@ -34,6 +36,7 @@ UNKNOWN_ZIP = "unknown"
 class ParcelCounts(NamedTuple):
     classes: pd.DataFrame
     zips: pd.DataFrame
+    no_id: int
 
 
 def load_parcels(
@@ -87,7 +90,8 @@ def count_parcels(
     # shortcut: the ZIP is the HCAD field and not a geocode, upgrade when HCAD replies and
     # parcel geometry may publish
     if swaths.empty:
-        return ParcelCounts(pd.DataFrame(columns=COUNT_COLUMNS), pd.DataFrame(columns=ZIP_COLUMNS))
+        empty = pd.DataFrame(columns=COUNT_COLUMNS), pd.DataFrame(columns=ZIP_COLUMNS)
+        return ParcelCounts(*empty, no_id=0)
     if swaths.crs is None or not swaths.crs.equals("EPSG:4326", ignore_axis_order=True):
         raise ValueError(f"swaths must be in EPSG:4326, got {swaths.crs}")
     swaths = cast(gpd.GeoDataFrame, swaths.sort_values("threshold_mm").reset_index(drop=True))
@@ -102,6 +106,9 @@ def count_parcels(
     )
     if parcels.crs is None:
         raise ValueError(f"{parcels_path.name} layer {layer} has no CRS")
+    # NEST_TOLERANCE_FT and the square-feet area hold only in this CRS
+    if not parcels.crs.equals("EPSG:2278", ignore_axis_order=True):
+        raise ValueError(f"{parcels_path.name} layer {layer} is not in EPSG:2278: {parcels.crs}")
     swaths_native = densified.to_crs(parcels.crs)
     # shortcut: classes are treated as nested after reprojection; the guard raises if they are
     # not, upgrade if the guard ever fires
@@ -128,4 +135,6 @@ def count_parcels(
             rows.append({**cls, "zip": zip_code, "parcel_count": int(n)})
     zips = pd.DataFrame(rows, columns=ZIP_COLUMNS)
     zips = zips.sort_values(["zip", "threshold_mm"]).reset_index(drop=True)
-    return ParcelCounts(out.loc[:, COUNT_COLUMNS], zips)
+    # the index of a hit is the row of its parcel, so a parcel in two classes counts once
+    no_id = int(hits.loc[hits["hcad_num"].isna()].index.nunique())
+    return ParcelCounts(out.loc[:, COUNT_COLUMNS], zips, no_id)

@@ -140,6 +140,26 @@ def test_count_parcels_counts_stacked_polygons_with_one_hcad_num_once(tmp_path):
     assert counts["parcel_count"].tolist() == [1]
 
 
+def test_count_parcels_reports_the_parcels_with_no_hcad_num(tmp_path):
+    gdf = gpd.read_file(FIXTURE, layer="Parcels")
+    gdf.loc[1, "HCAD_NUM_1"] = None
+    path = tmp_path / "no_id.gpkg"
+    gdf.to_file(path, layer="Parcels")
+
+    result = count_parcels(_swaths(_parcels_4326()), path)
+
+    assert result.classes["parcel_count"].tolist() == [1, 0]
+    assert result.no_id == 1
+
+
+def test_count_parcels_refuses_a_layer_that_is_not_in_epsg_2278(tmp_path):
+    path = tmp_path / "metres.gpkg"
+    gpd.read_file(FIXTURE, layer="Parcels").to_crs("EPSG:32615").to_file(path, layer="Parcels")
+
+    with pytest.raises(ValueError, match="EPSG:2278"):
+        count_parcels(_swaths(_parcels_4326()), path)
+
+
 def test_count_parcels_empty_swaths_gives_empty_frame():
     empty = gpd.GeoDataFrame(columns=swath.COLUMNS, geometry="geometry", crs="EPSG:4326")
 
@@ -242,6 +262,7 @@ def test_parcels_command_counts_the_fixture(tmp_path, monkeypatch, capsys):
     assert capsys.readouterr().out.splitlines() == [
         ">= 0.75 in: 2 parcels",
         ">= 1.00 in: 0 parcels",
+        "no HCAD number, not counted: 0 parcels",
         f"confidence: {swath.CONFIDENCE}",
     ]
     table = pq.read_table(tmp_path / "parcels" / "parcel-counts-2024-05-28.parquet")
@@ -253,6 +274,9 @@ def test_parcels_command_counts_the_fixture(tmp_path, monkeypatch, capsys):
     zip_table = pq.read_table(tmp_path / "parcels" / "zip-counts-2024-05-28.parquet")
     assert zip_table.schema.metadata[b"confidence"] == swath.CONFIDENCE.encode()
     assert zip_table.schema.metadata[b"source"] == b"noaa-mrms-pds"
+    for written in (table, zip_table):
+        assert written.schema.metadata[b"hcad_source"] == b"hcad"
+        assert written.schema.metadata[b"hcad_product"] == b"Parcels.gdb"
     assert zip_table.to_pandas()[["zip", "threshold_mm", "parcel_count"]].values.tolist() == [
         ["77001", 19.05, 2]
     ]
