@@ -7,11 +7,11 @@ import { type InternetFile, type PowerFile, type ReportsFile, type Storm, type S
 import type { Fill } from "../impact/power";
 import { fillNotes, InternetLegend, PowerFillControl, PowerLegend } from "../impact/power-fill";
 import { Timeline } from "../impact/timeline";
-import { modalIsOpen } from "../shell/modal-focus";
+import { useModalIsOpen } from "../shell/modal-focus";
 import { ErrorState, LoadingState } from "../shell/states";
 import { countyAt } from "../state/county";
 import { type Load, SHOW_AFTER_MS, useHeld, useLoad } from "../state/load";
-import { PHONE } from "../state/media";
+import { PHONE, useMedia } from "../state/media";
 import { type CarriedPick, type Pin, getPinState, setPinCounties, takePick, usePin } from "../state/pin";
 import { useTheme } from "../state/theme";
 import "../styles/map.css";
@@ -54,9 +54,6 @@ export function isPickForStorm(pick: DatedPick | null, stormDate: string): pick 
 
 /** The pin whose sheet has opened. It outlives the pane, because another tab unmounts the pane. */
 let openedPin: Pin | null = null;
-
-/** On a phone the sheet covers the page, so a late answer never opens it over a dialog. */
-const dialogHoldsPhone = () => window.matchMedia(PHONE).matches && modalIsOpen();
 
 export function MapPane({ storm, runTime, reports, power, internet, step, onStep, fips, onCounty }: Props) {
   const keyOf = (file: string) => (runTime ? `${runTime}:${file}` : file);
@@ -158,7 +155,7 @@ export function MapPane({ storm, runTime, reports, power, internet, step, onStep
       handle.current.setPoint(pin.lngLat);
       handle.current.flyTo(pin.lngLat, PIN_ZOOM);
       // the sheet covers the map, so it opens once for a pin and not again on each date
-      if (!window.matchMedia(PHONE).matches || (openedPin !== pin && !modalIsOpen())) pickCoordinate(pin.lngLat);
+      if (openedPin !== pin || !window.matchMedia(PHONE).matches) pickCoordinate(pin.lngLat);
     } else if (!sameView) {
       // a cleared pin leaves the reader on the point that they inspect
       handle.current.fit(boundsOf(swathData));
@@ -242,7 +239,7 @@ export function MapPane({ storm, runTime, reports, power, internet, step, onStep
       if (mounted.current && next.geoStatus === "ready" && next.pin !== null) {
         handle.current?.setPoint(next.pin.lngLat);
         handle.current?.flyTo(next.pin.lngLat, PIN_ZOOM);
-        if (!dialogHoldsPhone()) pickCoordinate(next.pin.lngLat);
+        pickCoordinate(next.pin.lngLat);
       }
     });
   }, [locateUser, pickCoordinate]);
@@ -282,13 +279,18 @@ export function MapPane({ storm, runTime, reports, power, internet, step, onStep
           : { ...activePick, countyFips: null },
     [activePick, outlines],
   );
-  const inspected = receipt === null ? null : resolvedPick?.lngLat;
+  // on a phone the sheet is modal, so a late answer waits until the open dialog closes
+  const phone = useMedia(PHONE);
+  const dialogOpen = useModalIsOpen();
+  const sheetShown = useRef(false);
+  sheetShown.current = resolvedPick !== null && receipt !== null && (sheetShown.current || !(phone && dialogOpen));
+  const inspected = sheetShown.current ? resolvedPick?.lngLat : null;
   useEffect(() => {
     if (pin !== null && inspected?.join() === pin.lngLat.join()) openedPin = pin;
   }, [pin, inspected]);
 
   return (
-    <div class="map-pane" data-inspector={resolvedPick !== null && receipt !== null}>
+    <div class="map-pane" data-inspector={sheetShown.current}>
       <div class="map-main">
         <div class="map-stage">
           <div ref={container} class="map-frame" role="region" aria-label="Map of the hail swath" tabIndex={-1} />
@@ -385,7 +387,7 @@ export function MapPane({ storm, runTime, reports, power, internet, step, onStep
           onStep={onStep}
         />
       </div>
-      {resolvedPick !== null && receipt !== null ? (
+      {sheetShown.current && resolvedPick !== null && receipt !== null ? (
         <Inspector
           pick={resolvedPick}
           receipt={receipt}

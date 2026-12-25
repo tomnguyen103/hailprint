@@ -869,7 +869,7 @@ test.describe("Location pin and inspector", () => {
   test.describe("375 px, open dialog", () => {
     test.use({ viewport: { width: 375, height: 812 } });
 
-    test("a late location answer never opens the sheet behind the search dialog (U-08)", async ({ page }) => {
+    test("a late sheet waits until the search dialog closes (U-08)", async ({ page }) => {
       await page.addInitScript(() => {
         navigator.geolocation.getCurrentPosition = (success) => {
           Object.assign(window, {
@@ -891,10 +891,31 @@ test.describe("Location pin and inspector", () => {
       await page.keyboard.type("katy");
       await expect(dialog.getByRole("combobox")).toHaveValue("katy");
       await page.keyboard.press("Escape");
-      // the sheet did not open for this pin, so the next visit opens it
-      await goTo(page, STORM.replace("/map", "/score"));
-      await expect(page.locator(".map-frame")).toHaveCount(0);
-      await goTo(page, STORM);
+      await expect(dialog).toHaveCount(0);
+      await expect(page.locator(".inspector")).toBeVisible();
+      await expect(page.locator(".inspector :focus")).toHaveCount(1);
+    });
+
+    test("a slow swath never opens the sheet behind the search dialog (U-08)", async ({ page }) => {
+      let release = () => {};
+      const held = new Promise<void>((resolve) => (release = resolve));
+      await page.route(/\/2026-08-28\/swath\.geojson/, async (route) => {
+        await held;
+        await route.fallback();
+      });
+      await page.goto(STORM);
+      await page.getByRole("button", { name: "Pin location" }).click();
+      await expect(page.locator(".map-pin-controls").getByText("Clear pin")).toHaveCount(1);
+      await page.keyboard.press("Control+k");
+      const dialog = page.locator(".search-dialog");
+      await expect(dialog).toBeVisible();
+      const swath = page.waitForResponse(/\/2026-08-28\/swath\.geojson/);
+      release();
+      await swath;
+      await page.waitForTimeout(800);
+      await expect(page.locator(".inspector")).toHaveCount(0);
+      await expect(dialog.locator(":focus")).toHaveCount(1);
+      await page.keyboard.press("Escape");
       await expect(page.locator(".inspector")).toBeVisible();
     });
   });
