@@ -1067,6 +1067,27 @@ def test_sync_down_skips_prior_state_digest_and_fetches_remaining_in_parallel(
     assert len(state.digests) == 3
 
 
+def test_a_final_marker_stays_local_when_the_upload_of_its_csv_fails(tmp_path: Path):
+    class FailingS3(FakeS3):
+        def put_object(self, *, Key: str, **kwargs):
+            if Key.endswith("260105.csv"):
+                raise RuntimeError("upload failed")
+            return super().put_object(Key=Key, **kwargs)
+
+    daily = tmp_path / "raw" / "spc" / "daily"
+    daily.mkdir(parents=True)
+    (daily / "260105.csv").write_text("new", encoding="utf-8")
+    (daily / "260105.final").write_text("2026-02-04", encoding="utf-8")
+
+    failing, healthy = FailingS3(), FakeS3()
+    with pytest.raises(RuntimeError, match="upload failed"):
+        cloud.sync_up(failing, "state", ("raw/spc/",), tmp_path, cloud.SyncState())
+    assert not any(key.endswith(".final") for _, key in failing.objects)
+
+    keys = cloud.sync_up(healthy, "state", ("raw/spc/",), tmp_path, cloud.SyncState())
+    assert keys == ["raw/spc/daily/260105.csv", "raw/spc/daily/260105.final"]
+
+
 def test_sync_up_uploads_rank0_in_parallel_before_rank1_and_aborts_before_index_on_rank0_error(
     tmp_path: Path,
 ):

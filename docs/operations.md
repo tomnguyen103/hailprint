@@ -83,6 +83,8 @@ One merge to `main` deploys the site and the functions. There is no second deplo
 
 Vercel Instant Rollback returns the site, the functions, and the schedules of the older deployment. The free plan can roll back only to the previous deployment. After a rollback, a merge to `main` does not go live until you promote a deployment.
 
+A rollback restores the code, not the public bucket. Code from before PR 69 refuses an ODIN `power.json` with an empty `utilities` list, and its `publish` can stop on that file. After such a rollback, correct the fault with a new merge before the next `nightly`.
+
 A rollback to a deployment from before the app functions removes the two schedules. That older site reads the `live/` files of the public bucket, which only the old jobs write. Start their schedules again after such a rollback. After the Trigger.dev project is gone, do not roll back that far: correct the fault with a new merge.
 
 ## Check a run
