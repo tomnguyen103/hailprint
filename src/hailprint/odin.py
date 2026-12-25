@@ -41,6 +41,7 @@ URL = (
 METADATA = {"source": "odin", "product": "odin-real-time-outages-county"}
 SLOT_MINUTES = 15
 NO_INCIDENT = ""  # the utility of the 0 row of a county with no open incident
+UTILITY_CHARS = 80  # a longer utility name is not a name
 COLUMNS = ("slot_utc", "fips", "utility", "customers_out")
 KEY = ["slot_utc", "fips", "utility"]
 
@@ -68,8 +69,11 @@ def fetch() -> str:
         raise ValueError(f"ODIN answer is not UTF-8 text: {exc}") from exc
 
 
-def _record(record: object, index: int) -> tuple[str, str, int]:
-    """Return (fips, utility, customers_out) of one record, or raise ValueError."""
+def _record(record: object, index: int) -> tuple[str, str, int | None]:
+    """Return (fips, utility, customers_out) of one record, or raise ValueError.
+
+    A null sum stays None.
+    """
     if not isinstance(record, dict):
         raise ValueError(f"ODIN record {index} is not an object")
     fips = record.get("communitydescriptor")
@@ -80,6 +84,10 @@ def _record(record: object, index: int) -> tuple[str, str, int]:
     utility = name.split(",")[0].strip()
     if not utility:
         raise ValueError(f"ODIN record {index} has an empty utility name")
+    if len(utility) > UTILITY_CHARS:
+        raise ValueError(f"ODIN record {index} has a utility name over {UTILITY_CHARS} characters")
+    if count is None and "customers_out" in record:
+        return fips, utility, None
     if not isinstance(count, int) or isinstance(count, bool) or count < 0:
         raise ValueError(f"ODIN record {index} lacks a whole customers_out of 0 or more")
     return fips, utility, count
@@ -90,8 +98,9 @@ def snapshot(response: str | bytes, slot: datetime) -> pd.DataFrame:
 
     The utility is the `name` text before the comma. Records of one county and utility sum.
     A FIPS outside the metro drops. A metro county with no record gets one row with 0 and an
-    empty utility: a successful fetch found no open incident there. A body that is not an
-    answer, a bad record, or a truncated answer raises ValueError, so the slot stays a gap.
+    empty utility: a successful fetch found no open incident there. A county with a null sum
+    gets no row at all. A body that is not an answer, a bad record, or a truncated answer raises
+    ValueError, so the slot stays a gap.
     """
     try:
         document = json.loads(response)
@@ -108,18 +117,22 @@ def snapshot(response: str | bytes, slot: datetime) -> pd.DataFrame:
                 f"ODIN answer may be truncated: {len(results)} rows and no total_count"
             )
     elif not isinstance(total, int) or isinstance(total, bool) or total < 0:
-        raise ValueError(f"ODIN total_count is not a whole number: {total!r}")
+        raise ValueError(f"ODIN total_count is not a whole number: {net.clip(repr(total))}")
     elif total > len(results):
         raise ValueError(f"ODIN answer is truncated: {len(results)} of {total} rows")
     sums: dict[tuple[str, str], int] = {}
+    unknown: set[str] = set()  # a sum of the other utilities alone would be low
     for index, record in enumerate(results):
         fips, utility, count = _record(record, index)
-        if fips in county.METRO_NAMES:
+        if count is None:
+            unknown.add(fips)
+        elif fips in county.METRO_NAMES:
             sums[fips, utility] = sums.get((fips, utility), 0) + count
+    sums = {key: count for key, count in sums.items() if key[0] not in unknown}
     # each count is 0 or more, so the grand total bounds every later int64 sum
     if sum(sums.values()) >= 2**63:
         raise ValueError("ODIN customers_out total is outside int64")
-    covered = {fips for fips, _ in sums}
+    covered = unknown | {fips for fips, _ in sums}
     sums.update({(fips, NO_INCIDENT): 0 for fips in county.METRO_NAMES if fips not in covered})
     frame = pd.DataFrame(
         [(fips, utility, count) for (fips, utility), count in sorted(sums.items())],

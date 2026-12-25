@@ -30,7 +30,14 @@ def _harris(day: pd.DataFrame) -> pd.DataFrame:
 
 
 def _body(values: list, step: int = 600, error=None) -> bytes:
-    entry = {"from": FIRST, "until": FIRST + 600 * len(values), "step": step, "values": values}
+    entry = {
+        "entityCode": "3082",
+        "datasource": "ping-slash24",
+        "from": FIRST,
+        "until": FIRST + 600 * len(values),
+        "step": step,
+        "values": values,
+    }
     return json.dumps({"error": error, "data": [[entry]]}).encode()
 
 
@@ -49,7 +56,7 @@ def test_the_ioda_codes_match_the_plan_table_and_cover_the_metro_counties():
 
 
 def test_parse_reads_a_real_ioda_response():
-    points = internet.parse((FIXTURES / "ioda_harris.json").read_bytes())
+    points = internet.parse((FIXTURES / "ioda_harris.json").read_bytes(), "3082")
 
     assert points == {
         1715900400: 8696,
@@ -61,11 +68,11 @@ def test_parse_reads_a_real_ioda_response():
 
 
 def test_parse_gives_no_points_for_a_window_with_no_signal():
-    assert internet.parse((FIXTURES / "ioda_empty.json").read_bytes()) == {}
+    assert internet.parse((FIXTURES / "ioda_empty.json").read_bytes(), "3082") == {}
 
 
 def test_parse_skips_a_null_value_and_keeps_the_epoch_of_the_others():
-    assert internet.parse(_body([5, None, 7])) == {FIRST: 5, FIRST + 1200: 7}
+    assert internet.parse(_body([5, None, 7]), "3082") == {FIRST: 5, FIRST + 1200: 7}
 
 
 @pytest.mark.parametrize(
@@ -88,7 +95,7 @@ def test_parse_skips_a_null_value_and_keeps_the_epoch_of_the_others():
 )
 def test_parse_rejects_a_response_that_is_not_the_signal_shape(body):
     with pytest.raises(ValueError, match="IODA"):
-        internet.parse(body)
+        internet.parse(body, "3082")
 
 
 def test_ratio_is_the_value_over_the_baseline_to_3_decimals():
@@ -223,3 +230,19 @@ def test_harris_reachability_fell_below_baseline_during_the_may_2024_derecho():
     harris = _harris(day)
     assert harris.index[52] == pd.Timestamp("2024-05-17 01:00", tz="UTC")
     assert harris["ratio"].iloc[52] < 0.9
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [(b'"3082"', b'"3081"'), (b'"ping-slash24"', b'"bgp"'), (b'"entityCode"', b'"other"')],
+)
+def test_parse_rejects_the_signal_of_another_county_or_datasource(old, new):
+    with pytest.raises(ValueError, match="IODA: the signal is not"):
+        internet.parse(_body([1]).replace(old, new), "3082")
+
+
+def test_parse_clips_a_long_feed_value_in_the_error_text():
+    with pytest.raises(ValueError) as caught:
+        internet.parse(_body([1], error="x" * 500), "3082")
+
+    assert str(caught.value) == f"IODA: the response holds an error: '{'x' * 36}..."

@@ -331,6 +331,11 @@ def _bad_odin() -> str:
     )
 
 
+def _null_harris() -> str:
+    record = {"communitydescriptor": "48201", "name": "CENTERPOINT", "customers_out": None}
+    return json.dumps({"total_count": 1, "results": [record]})
+
+
 def _drop(*args):
     raise OSError("connection reset by peer")
 
@@ -395,6 +400,7 @@ BAD_POINT = warning(9, "SV", "2026-11-03T13:40:00Z", "2026-11-03T14:30:00Z", {"t
         ),
         ({"odin": _bad_odin}, "odin", "customers_out"),
         ({"odin": _long}, "odin", "xxx"),
+        ({"odin": _null_harris}, "odin", "no count for county 48201"),
     ],
 )
 def test_optional_source_failure_keeps_others(overrides, failed, text):

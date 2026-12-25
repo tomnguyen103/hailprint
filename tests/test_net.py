@@ -445,3 +445,89 @@ def test_a_retry_that_the_limit_refuses_names_the_http_error(monkeypatch):
 
     assert exc.value.__cause__ is error
     assert sleeps == []
+
+
+def _serve(handler):
+    httpd = ThreadingHTTPServer(("127.0.0.1", 0), handler)
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    return httpd
+
+
+def test_open_stream_refuses_a_body_with_no_length_and_no_chunks():
+    """Such a body ends cleanly on an early close, so a cut file would read as whole."""
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(b"abc")
+
+        def log_message(self, *args):
+            pass
+
+    httpd = _serve(Handler)
+    try:
+        with pytest.raises(RuntimeError, match="no Content-Length"):
+            net.open_stream(f"http://127.0.0.1:{httpd.server_port}/cut")
+    finally:
+        httpd.shutdown()
+        httpd.server_close()
+
+
+def test_open_stream_reads_a_chunked_body_with_no_content_length():
+    class Handler(BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"
+
+        def do_GET(self):
+            self.send_response(200)
+            self.send_header("Transfer-Encoding", "chunked")
+            self.send_header("Connection", "close")
+            self.end_headers()
+            self.wfile.write(b"3\r\nabc\r\n0\r\n\r\n")
+
+        def log_message(self, *args):
+            pass
+
+    httpd = _serve(Handler)
+    try:
+        with net.open_stream(f"http://127.0.0.1:{httpd.server_port}/ok") as stream:
+            assert stream.read() == b"abc"
+    finally:
+        httpd.shutdown()
+        httpd.server_close()
+
+
+def test_a_redirect_is_followed_without_a_read_of_its_body():
+    stop = threading.Event()
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            if self.path == "/from":
+                self.send_response(302)
+                self.send_header("Location", "/to")
+                self.end_headers()
+                # a redirect body with no end
+                with contextlib.suppress(OSError):
+                    while not stop.wait(0.01):
+                        self.wfile.write(b"x" * 1024)
+            else:
+                self.send_response(200)
+                self.send_header("Content-Length", "2")
+                self.end_headers()
+                self.wfile.write(b"ok")
+
+        def log_message(self, *args):
+            pass
+
+    httpd = _serve(Handler)
+    result: list[bytes] = []
+    url = f"http://127.0.0.1:{httpd.server_port}/from"
+    reader = threading.Thread(target=lambda: result.append(net.get(url)), daemon=True)
+    try:
+        reader.start()
+        reader.join(5)
+        assert result == [b"ok"]
+    finally:
+        stop.set()
+        httpd.shutdown()
+        httpd.server_close()

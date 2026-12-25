@@ -139,7 +139,6 @@ def _record(**changes) -> dict:
 @pytest.mark.parametrize(
     "bad",
     [
-        {"customers_out": None},
         {"customers_out": -1},
         {"customers_out": "5"},
         {"customers_out": 5.5},
@@ -306,3 +305,33 @@ def test_the_live_answer_parses_and_covers_the_eight_metro_counties():
 
     assert set(frame["fips"]) == set(county.METRO_NAMES)
     assert (frame["customers_out"] >= 0).all()
+
+
+def test_a_null_count_drops_its_whole_county_and_keeps_the_others():
+    """A sum of the other utility alone would be low, and 0 would be false."""
+    records = [
+        _record(),
+        _record(name="SECOND TEST UTILITY", customers_out=None),
+        _record(communitydescriptor="48157", customers_out=7),
+    ]
+
+    frame = odin.snapshot(_answer(*records), SLOT)
+
+    assert "48201" not in set(frame["fips"])
+    assert ("48157", "CENTERPOINT ENERGY", 7) in _rows(frame)
+    assert set(frame["fips"]) == set(county.METRO_NAMES) - {"48201"}
+
+
+def test_a_utility_name_of_80_characters_passes_and_81_fails():
+    frame = odin.snapshot(_answer(_record(name="u" * 80)), SLOT)
+
+    assert ("48201", "u" * 80, 5) in _rows(frame)
+    with pytest.raises(ValueError, match="ODIN record 0"):
+        odin.snapshot(_answer(_record(name="u" * 81)), SLOT)
+
+
+def test_a_long_total_count_is_clipped_in_the_error_text():
+    with pytest.raises(ValueError) as caught:
+        odin.snapshot(json.dumps({"total_count": "9" * 500, "results": []}), SLOT)
+
+    assert str(caught.value) == f"ODIN total_count is not a whole number: '{'9' * 36}..."

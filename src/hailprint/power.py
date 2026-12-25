@@ -64,6 +64,8 @@ def _metro_rows(chunk: pd.DataFrame, year: int) -> pd.DataFrame:
         customers_out = metro["customers_out"].astype("Int64")
     except (TypeError, ValueError) as exc:
         raise ValueError(f"EAGLE-I {year}: customers_out is not a whole count") from exc
+    if customers_out.lt(0).any():
+        raise ValueError(f"EAGLE-I {year}: customers_out is below 0")
     try:
         time_utc = pd.to_datetime(metro["run_start_time"], utc=True)
     except ValueError as exc:
