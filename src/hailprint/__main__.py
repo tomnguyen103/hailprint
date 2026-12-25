@@ -549,9 +549,10 @@ def internet_days(storm_dates: list[date], missing: bool = False) -> list[Path]:
 
     With `missing`, the dates are the swath dates whose window has closed and that have no
     settled internet file. A county with no ratio settles only after `candidates.FRESH_DAYS`,
-    so a date with no IODA signal costs no request on a later run once it is old. A failed date
-    writes no file and does not stop the other dates. The run prints one line per failed date,
-    then exits 1. The next `--missing` run starts again with the failed dates.
+    so a date with no IODA signal costs no request on a later run once it is old. The run keeps a
+    file that holds more ratios than the new answer. A failed date writes no file and does not
+    stop the other dates. The run prints one line per failed date, then exits 1. The next
+    `--missing` run starts again with the failed dates.
     """
     if missing:
         now = _utc_now()
@@ -564,12 +565,13 @@ def internet_days(storm_dates: list[date], missing: bool = False) -> list[Path]:
 
     def build(storm_date: date) -> bool:
         frame = internet.build(storm_date)
-        written.append(
-            files.write_atomic(
-                frame, INTERNET_DIR / internet.file_name(storm_date), internet.METADATA
-            )
-        )
-        print(f"{storm_date}: {frame['ratio'].count()} of {len(frame)} county steps have a ratio")
+        path = INTERNET_DIR / internet.file_name(storm_date)
+        found = int(frame["ratio"].notna().to_numpy().sum())
+        if missing and (held := runs.ratios(path)) > found:
+            print(f"{storm_date}: kept the file with {held} ratios, IODA now answers fewer")
+            return False
+        written.append(files.write_atomic(frame, path, internet.METADATA))
+        print(f"{storm_date}: {found} of {len(frame)} county steps have a ratio")
         return True
 
     tally = runs.run_dates(storm_dates, build, errors=(RuntimeError, *runs.UNREADABLE))

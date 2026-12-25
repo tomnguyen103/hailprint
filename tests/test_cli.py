@@ -1227,6 +1227,23 @@ def test_internet_missing_asks_again_for_an_all_null_file_only_while_the_date_is
     assert asked == {str(int(impact.window(fresh)[0].timestamp()) - internet.BASELINE_DAYS * 86400)}
 
 
+def test_internet_missing_keeps_a_partial_file_when_ioda_now_answers_less(env, ioda, capsys):
+    """An empty answer must not replace the ratios of a fresh date."""
+    fresh = date(2024, 5, 30)
+    env.add_day(LATER)
+    shutil.move(env.swaths / f"swaths-{LATER}.parquet", env.swaths / f"swaths-{fresh}.parquet")
+    _add_signal(ioda, fresh)
+    assert cli.main(["internet", "2024-05-30"]) == 0  # Harris only, so the date is not settled
+    before = _internet_file(env, fresh).read_bytes()
+    ioda.points.clear()
+    capsys.readouterr()
+
+    assert cli.main(["internet", "--missing"]) == 0
+
+    assert _internet_file(env, fresh).read_bytes() == before
+    assert "2024-05-30: kept" in capsys.readouterr().out
+
+
 def test_internet_missing_fetches_again_a_date_whose_file_cannot_be_read(env, ioda):
     env.add_day(LATER)
     _add_signal(ioda, LATER)

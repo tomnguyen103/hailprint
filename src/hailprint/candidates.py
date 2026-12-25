@@ -6,6 +6,7 @@ import json
 import sys
 import urllib.error
 import zipfile
+import zlib
 from collections.abc import Mapping
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, date, datetime, time, timedelta
@@ -121,10 +122,12 @@ def fetch_database(path: Path | None = None) -> Path:
     path = Path(WCM_PATH if path is None else path)
     if path.exists():
         try:
-            with zipfile.ZipFile(path):
-                return path
-        except zipfile.BadZipFile:
-            print(f"WCM cache {path.name} is not a zip archive, fetched again", file=sys.stderr)
+            with zipfile.ZipFile(path) as archive:
+                if archive.testzip() is None:
+                    return path
+        except (zipfile.BadZipFile, zlib.error):
+            pass
+        print(f"WCM cache {path.name} is not a sound zip archive, fetched again", file=sys.stderr)
     try:
         raw = net.get(WCM_URL, timeout=60)
     except (OSError, http.client.HTTPException) as exc:

@@ -366,9 +366,10 @@ def test_a_call_without_the_schedule_header_is_answered_before_its_body(runs):
     assert runs["calls"] == []
 
 
-def test_a_body_over_64_kib_gets_413_and_starts_no_run(runs):
+@pytest.mark.parametrize("length", ["65537", "9" * 5000], ids=len)  # int() refuses 5000 digits
+def test_a_body_over_64_kib_gets_413_and_starts_no_run(runs, length):
     """US-01.4"""
-    assert post_head("nightly", {**SCHEDULE, "Content-Length": "65537"}) == 413
+    assert post_head("nightly", {**SCHEDULE, "Content-Length": length}) == 413
     assert runs["calls"] == []
 
 

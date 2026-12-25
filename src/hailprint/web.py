@@ -100,7 +100,8 @@ class TaskHandler(_JsonHandler):
             return
         length = self.headers.get("Content-Length", "0")
         if length.isdecimal():
-            if int(length) > MAX_BODY:
+            # the digit count first: int() raises over 4300 digits
+            if len(length) > 20 or int(length) > MAX_BODY:
                 self.send_json(413, json.dumps({"error": "the body is too large"}))
                 return
             self.rfile.read(int(length))

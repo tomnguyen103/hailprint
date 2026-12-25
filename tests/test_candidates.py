@@ -2,6 +2,7 @@ import http.client
 import io
 import urllib.error
 import urllib.request
+import zipfile
 from contextlib import contextmanager
 from datetime import date, time, timedelta
 from email.message import Message as EmailMessage
@@ -170,6 +171,18 @@ def test_fetch_database_wraps_a_short_read(tmp_path, monkeypatch):
         candidates.fetch_database(path)
 
     assert list(path.parent.glob("*.tmp")) == []
+
+
+def test_fetch_database_fetches_again_a_cached_zip_with_a_corrupt_member(tmp_path, monkeypatch):
+    good = io.BytesIO()
+    with zipfile.ZipFile(good, "w", zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr("wcm.csv", "".join(f"{i},{i * i}\n" for i in range(2000)))
+    raw = good.getvalue()
+    path = tmp_path / "hail.csv.zip"
+    path.write_bytes(raw[:200] + bytes(100) + raw[300:])  # the directory stays readable
+    monkeypatch.setattr(urllib.request, "urlopen", _fake_urlopen(raw))
+
+    assert candidates.fetch_database(path).read_bytes() == raw
 
 
 @needs_wcm

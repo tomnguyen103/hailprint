@@ -64,6 +64,14 @@ def warnings_settled(directory: Path, storm_date: date, now: datetime) -> bool:
     return count > 0 or (now.date() - storm_date).days > candidates.FRESH_DAYS
 
 
+def ratios(path: Path) -> int:
+    """The number of ratios in an internet file; 0 for an absent or unreadable file."""
+    try:
+        return int(pd.read_parquet(path, columns=["ratio"])["ratio"].notna().to_numpy().sum())
+    except UNREADABLE:
+        return 0
+
+
 def internet_settled(directory: Path, storm_date: date, now: datetime) -> bool:
     """True when every metro county holds a ratio, or the date is older than FRESH_DAYS.
 
