@@ -120,7 +120,7 @@ export function Workspace({ index, storm, tab }: Props) {
           Dates
         </button>
       </div>
-      <ScopeSidebar storms={index.storms} current={storm} open={datesOpen} onClose={closeDates} />
+      <ScopeSidebar storms={index.storms} current={storm} tab={tab} open={datesOpen} onClose={closeDates} />
       <div>
         <h1 class="visually-hidden">Storms, {storm.storm_date}</h1>
         {caseStudies.length > 0 ? (

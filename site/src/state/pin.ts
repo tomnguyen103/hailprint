@@ -246,7 +246,21 @@ export function locateUser(): Promise<PinState> {
   return promise;
 }
 
+let carried: [number, number] | null = null;
+
+/** A one-shot map pick for the next map pane: never in the URL, and never the shared pin. */
+export function carryPick(lngLat: [number, number]): void {
+  carried = lngLat;
+}
+
+export function takePick(): [number, number] | null {
+  const pick = carried;
+  carried = null;
+  return pick;
+}
+
 export function resetPinStore(): void {
+  carried = null;
   locateEpoch += 1;
   activeLocatePromise = null;
   pinCounties = null;

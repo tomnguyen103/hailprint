@@ -32,7 +32,7 @@ export function ScorePane({
   runTime?: string;
   radiusKm?: number;
   maxRadiusKm?: number;
-  reports: Load<ReportsFile>;
+  reports: Load<ReportsFile> & { retry: () => void };
 }) {
   const pairsKey = runTime ? `${runTime}:${storm.files.pairs}` : storm.files.pairs;
   const pairs = useLoad(pairsKey, () => fetchJson(storm.files.pairs, guardPairs));
@@ -116,6 +116,7 @@ export function ScorePane({
           </table>
         </div>
       </section>
+      {reports.status === "error" ? <ErrorState error={reports.error} onRetry={reports.retry} /> : null}
       {row ? (
         <ReportClassifierTable
           stormDate={storm.storm_date}

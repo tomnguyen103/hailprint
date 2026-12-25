@@ -846,3 +846,53 @@ test.describe("Keyboard map pick (U-13)", () => {
     await expect(page.locator(".inspector")).toContainText("Position");
   });
 });
+
+test.describe("Storm pane states and overlays", () => {
+  test.use({ viewport: { width: 1024, height: 768 } });
+
+  test("one Escape closes only the top overlay (U-08)", async ({ page }) => {
+    await openInspector(page);
+    const inspector = page.locator(".inspector");
+    await page.locator(".scope-rail").getByRole("button", { name: "Dates" }).click();
+    const drawer = page.getByRole("dialog", { name: "Storm dates" });
+    // the focus shows that the drawer effects ran
+    await expect(drawer.getByRole("button", { name: "Close" })).toBeFocused();
+
+    await page.keyboard.press("Escape");
+    await expect(drawer).toHaveCount(0);
+    await expect(inspector).toBeVisible();
+    // the focus shows that the drawer left the overlay stack
+    await expect(page.locator(".scope-rail").getByRole("button", { name: "Dates" })).toBeFocused();
+
+    await page.keyboard.press("Escape");
+    await expect(inspector).toHaveCount(0);
+  });
+
+  test("Inspect on map carries the point and leaves the Point check pin (U-05)", async ({ page }) => {
+    await page.goto("/try/point");
+    await page.getByRole("button", { name: /Downtown/ }).click();
+    const pinned = await page.locator(".pane, main").first().innerText();
+    expect(pinned).toContain("29.7604");
+
+    await goTo(page, "/storms/2026-08-28/score");
+    await page.getByRole("button", { name: /^Inspect #/ }).first().click();
+    const coordinates = await page.locator(".peek-drawer dt:has-text('Coordinates') + dd").innerText();
+    await page.getByRole("button", { name: "Inspect on map" }).click();
+    await expect(page.locator(".inspector")).toContainText(coordinates);
+
+    await goTo(page, "/try/point");
+    await expect(page.locator("main")).toContainText("29.7604");
+    await expect(page.locator("main")).not.toContainText(coordinates);
+  });
+
+  test("a failed reports file shows an error on the Score tab and a note on the timeline (U-07)", async ({ page }) => {
+    await page.route("**/reports.geojson*", (route) => route.fulfill({ status: 500 }));
+    await page.goto("/storms/2026-08-28/score");
+    await expect(page.locator(".pane .state-error")).toContainText("reports.geojson");
+    await expect(page.locator(".pane .state-error").getByRole("button", { name: "Retry" })).toBeVisible();
+    await expect(page.locator(".stamp-fact").first()).toHaveText("reports not available");
+
+    await goTo(page, "/storms/2026-08-28/map");
+    await expect(page.locator(".timeline-empty-reports")).toHaveText("Reports not available");
+  });
+});

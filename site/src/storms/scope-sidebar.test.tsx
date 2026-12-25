@@ -325,4 +325,29 @@ describe("ScopeSidebar (US-15.1, US-15.2, US-15.3, US-15.4)", () => {
     const nav = findDomNodes(host, (n) => n.tagName === "NAV")[0]!;
     expect(nav["id"]).toBe("storms-scope");
   });
+
+  it("keeps the current tab in each date link (U-04)", async () => {
+    const storms = [makeStorm("2026-08-28", 3), makeStorm("2024-05-28", 12)];
+    const host = makeFakeElement("div");
+    await act(() =>
+      render(
+        h(ScopeSidebar, { storms, current: storms[0]!, tab: "score", open: false, onClose: () => {} }),
+        host as unknown as HTMLElement,
+      ),
+    );
+    const links = findDomNodes(host, (n) => n.tagName === "A").map((a) => a["href"]);
+    expect(links).toContain("/storms/2024-05-28/score");
+    await act(() => render(null, host as unknown as HTMLElement));
+  });
+
+  it("reads a date without a report count as no data, with no dash (U-15)", async () => {
+    const storm = { ...makeStorm("2026-08-28", 0), report_count: null };
+    const host = makeFakeElement("div");
+    await act(() =>
+      render(h(ScopeSidebar, { storms: [storm], current: storm, open: false, onClose: () => {} }), host as unknown as HTMLElement),
+    );
+    const badge = findDomNodes(host, (n) => n["class"] === "badge")[0]!;
+    expect(domText(badge)).toBe("no data on reports in Harris County");
+    await act(() => render(null, host as unknown as HTMLElement));
+  });
 });

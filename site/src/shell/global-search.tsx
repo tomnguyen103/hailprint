@@ -4,7 +4,7 @@ import type { Storm } from "../data/types";
 import { go } from "../router";
 import { setSelectedCounty } from "../state/county";
 import { SearchIcon } from "./icons";
-import { useModalFocusTrap } from "./modal-focus";
+import { useEscape, useModalFocusTrap } from "./modal-focus";
 import {
   RECENT_KEY,
   buildSearchItems,
@@ -98,19 +98,6 @@ export function GlobalSearch({ storms = EMPTY_STORMS }: { storms?: readonly Stor
   useEffect(() => {
     if (!open) return;
     inputRef.current?.focus?.();
-    const onKey = (event: KeyboardEvent) => {
-      if (event.defaultPrevented) return;
-      if (event.key === "Escape") {
-        event.preventDefault();
-        event.stopImmediatePropagation?.();
-        event.stopPropagation?.();
-        setOpen(false);
-        setQuery("");
-        triggerRef.current?.focus?.();
-      }
-    };
-    document.addEventListener("keydown", onKey, true);
-    return () => document.removeEventListener("keydown", onKey, true);
   }, [open]);
 
   const close = () => {
@@ -118,6 +105,7 @@ export function GlobalSearch({ storms = EMPTY_STORMS }: { storms?: readonly Stor
     setQuery("");
     triggerRef.current?.focus?.();
   };
+  useEscape(open, close);
 
   const selectItem = (item: GlobalSearchItem) => {
     setRecentIds((prev) => pushRecentId(prev, item.id));

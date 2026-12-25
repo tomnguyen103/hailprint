@@ -2,7 +2,7 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { setFetch } from "../data/fetch";
-import type { Pairs, Receipt, ReportsFile, Storm } from "../data/types";
+import { DataError, type Pairs, type Receipt, type ReportsFile, type Storm } from "../data/types";
 import { RULER } from "../ruler";
 import { resetRadiusKm, setRadiusKm } from "../state/radius";
 import { ScorePane } from "./score-pane";
@@ -186,7 +186,7 @@ describe("ScorePane row PeekDrawer with ContingencyGrid (US-01.1, US-05.1)", () 
       render(
         h(ScorePane, {
           storm,
-          reports: { status: "ready", data: reports },
+          reports: { status: "ready", data: reports, retry: () => {} },
         }),
         host as unknown as HTMLElement,
       ),
@@ -221,7 +221,7 @@ describe("ScorePane row PeekDrawer with ContingencyGrid (US-01.1, US-05.1)", () 
   it("holds one open drawer: a report replaces the size class", async () => {
     const host = makeFakeElement("div");
     await act(() =>
-      render(h(ScorePane, { storm, reports: { status: "ready", data: reports } }), host as unknown as HTMLElement),
+      render(h(ScorePane, { storm, reports: { status: "ready", data: reports, retry: () => {} } }), host as unknown as HTMLElement),
     );
     await act(async () => void (await vi.advanceTimersByTimeAsync(10)));
     const click = (n: FakeDomNode) =>
@@ -242,7 +242,7 @@ describe("ScorePane row PeekDrawer with ContingencyGrid (US-01.1, US-05.1)", () 
     const host = makeFakeElement("div");
     const show = async (runTime: string) => {
       await act(() =>
-        render(h(ScorePane, { storm, runTime, reports: { status: "ready", data: reports } }), host as unknown as HTMLElement),
+        render(h(ScorePane, { storm, runTime, reports: { status: "ready", data: reports, retry: () => {} } }), host as unknown as HTMLElement),
       );
       await act(async () => void (await vi.advanceTimersByTimeAsync(10)));
     };
@@ -261,7 +261,7 @@ describe("ScorePane row PeekDrawer with ContingencyGrid (US-01.1, US-05.1)", () 
   it("names one scored report in the singular", async () => {
     const host = makeFakeElement("div");
     await act(() =>
-      render(h(ScorePane, { storm, reports: { status: "ready", data: reports } }), host as unknown as HTMLElement),
+      render(h(ScorePane, { storm, reports: { status: "ready", data: reports, retry: () => {} } }), host as unknown as HTMLElement),
     );
     await act(async () => void (await vi.advanceTimersByTimeAsync(10)));
 
@@ -274,7 +274,7 @@ describe("ScorePane row PeekDrawer with ContingencyGrid (US-01.1, US-05.1)", () 
       render(
         h(ScorePane, {
           storm,
-          reports: { status: "ready", data: reports },
+          reports: { status: "ready", data: reports, retry: () => {} },
         }),
         host as unknown as HTMLElement,
       ),
@@ -305,7 +305,7 @@ describe("ScorePane row PeekDrawer with ContingencyGrid (US-01.1, US-05.1)", () 
       render(
         h(ScorePane, {
           storm,
-          reports: { status: "ready", data: reports },
+          reports: { status: "ready", data: reports, retry: () => {} },
         }),
         host as unknown as HTMLElement,
       ),
@@ -317,4 +317,25 @@ describe("ScorePane row PeekDrawer with ContingencyGrid (US-01.1, US-05.1)", () 
     expect(slider["max"]).toBe(10);
     expect(slider["value"]).toBe(10);
   });
+
+  it("shows the error of a failed reports file with a Retry (U-07)", async () => {
+    const retry = vi.fn();
+    const error = new DataError("reports.geojson", "HTTP 500");
+    const host = makeFakeElement("div");
+    await act(() =>
+      render(h(ScorePane, { storm, reports: { status: "error", error, retry } }), host as unknown as HTMLElement),
+    );
+    await act(async () => void (await vi.advanceTimersByTimeAsync(10)));
+
+    const state = findDomNodes(host, (n) => hasClass(n, "state-error"))[0]!;
+    expect(domText(state)).toContain("reports.geojson");
+    const button = findDomNodes(state, (n) => n.tagName === "BUTTON")[0]!;
+    await act(() => {
+      (button["on_click"] as (e: { type: string }) => void)({ type: "click" });
+    });
+    expect(retry).toHaveBeenCalledTimes(1);
+    // the per-class table and the outcomes stay: they come from pairs.json
+    expect(findDomNodes(host, (n) => n.tagName === "TABLE").length).toBeGreaterThanOrEqual(2);
+  });
 });
+

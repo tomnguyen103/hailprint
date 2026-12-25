@@ -300,3 +300,46 @@ describe("InspectorView out-of-metro guard", () => {
   });
 });
 
+
+describe("the Jump buttons of the warnings list (U-10)", () => {
+  const square = (dx: number): [number, number][][][] => [
+    [
+      [
+        [-95.5 + dx, 29.7],
+        [-95.3 + dx, 29.7],
+        [-95.3 + dx, 29.9],
+        [-95.5 + dx, 29.9],
+        [-95.5 + dx, 29.7],
+      ],
+    ],
+  ];
+  const warning = (eventid: number, dx: number) => ({
+    type: "Feature" as const,
+    geometry: { type: "MultiPolygon" as const, coordinates: square(dx) },
+    properties: {
+      phenomena: "SV" as const,
+      significance: "W" as const,
+      event_label: "Severe thunderstorm",
+      eventid,
+      polygon_begin: "2024-05-28T22:30:00Z",
+      polygon_end: "2024-05-28T23:15:00Z",
+      product_id: `p${eventid}`,
+    },
+  });
+
+  it("names each button by its warning, direct and within 5 km", () => {
+    const file: WarningsFile = {
+      type: "FeatureCollection",
+      // the third square starts 0.02 degrees of longitude east of the point
+      features: [warning(1, 0), warning(2, 0), warning(3, 0.12)],
+      receipt: { storm_date: "2024-05-28", sources: [], confidence: "", run_time: "", package_version: "" },
+    };
+    const tree = WarningsSection({ point: [-95.4, 29.8], file, step: 0, onStep: () => {} });
+    const names = findAll(tree, (v) => v.type === "button").map((b) => b.props["aria-label"]);
+    expect(names).toEqual([
+      "Jump to Severe thunderstorm SV #1",
+      "Jump to Severe thunderstorm SV #2",
+      "Jump to Severe thunderstorm SV #3",
+    ]);
+  });
+});

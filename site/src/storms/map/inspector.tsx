@@ -18,8 +18,8 @@ import { internetSeriesTrough, powerSeriesPeak } from "../../impact/series";
 import { href } from "../../router";
 import { objectName } from "../../ruler";
 import { Link } from "../../shell/link";
-import { ReceiptChip, getActiveReceiptChipId } from "../../shell/receipt-chip";
-import { useModalFocusTrap } from "../../shell/modal-focus";
+import { ReceiptChip } from "../../shell/receipt-chip";
+import { useEscape, useModalFocusTrap } from "../../shell/modal-focus";
 import { useMedia } from "../../state/media";
 import { clearPin, getPinState, isMetroCoordinate, setPin, usePin } from "../../state/pin";
 import {
@@ -181,6 +181,8 @@ interface WarningsSectionProps {
   onStep?: (step: number) => void;
 }
 
+const jumpName = (w: DirectWarning | NearbyWarning) => `Jump to ${w.event_label} ${w.phenomena} #${w.eventid}`;
+
 export function WarningsSection({ point, file, step, onStep }: WarningsSectionProps) {
   const stormDate = file.receipt.storm_date;
   const activeAtStep = activeWarnings(file, stormDate, step).filter((f) => containsPoint(f.geometry, point));
@@ -210,6 +212,7 @@ export function WarningsSection({ point, file, step, onStep }: WarningsSectionPr
                     <button
                       type="button"
                       class="button button-small"
+                      aria-label={jumpName(w)}
                       onClick={() => onStep(w.firstStep!)}
                     >
                       Jump
@@ -238,6 +241,7 @@ export function WarningsSection({ point, file, step, onStep }: WarningsSectionPr
                       <button
                         type="button"
                         class="button button-small"
+                        aria-label={jumpName(w)}
                         onClick={() => onStep(w.firstStep!)}
                       >
                         Jump
@@ -502,13 +506,8 @@ export function Inspector(props: InspectorProps) {
   useEffect(() => {
     // from 768 to 1279 px the panel sits below the map, and a scroll to it takes the map off the screen
     if (!isMobile) panel.current?.focus({ preventScroll: true });
-    const onKey = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || getActiveReceiptChipId() !== null) return;
-      if (event.key === "Escape") props.onClose();
-    };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
   }, [props.onClose]);
+  useEscape(true, props.onClose);
 
   return (
     <InspectorView

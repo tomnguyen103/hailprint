@@ -223,8 +223,8 @@ describe("the empty and labelled states", () => {
   });
 
   it("reads a null reports file as unavailable and an empty file as zero", () => {
-    const absent = titleOf({ reports: null });
-    expect(absent).toContain("reports unavailable");
+    const absent = titleOf({ reports: null, reportsFailed: true });
+    expect(absent).toContain("reports not available");
     expect(absent).not.toContain("0 reports");
     expect(titleOf({ reports: reports() })).toContain("0 reports");
   });
@@ -758,4 +758,20 @@ it("gives each timeline table header a column scope (U-10)", () => {
   const headers = trees.flatMap((tree) => findAll(tree, (v) => v.type === "th"));
   expect(headers).toHaveLength(4 + 4 + 6 + 4);
   expect(headers.map((th) => (th.props as { scope?: string }).scope)).toEqual(headers.map(() => "col"));
+});
+
+describe("a reports file that is not ready (U-07)", () => {
+  const rowText = (props: Parameters<typeof chart>[0]) =>
+    findAll(chart(props).tree, withClass("timeline-empty-reports")).map((v) => textOf(v));
+  const title = (props: Parameters<typeof chart>[0]) => textOf(findAll(chart(props).tree, (v) => v.type === "title")[0]);
+
+  it("says so on the reports row after a failure", () => {
+    expect(rowText({ reports: null, reportsFailed: true })).toEqual(["Reports not available"]);
+  });
+
+  it("claims nothing while the file loads", () => {
+    expect(rowText({ reports: null })).toEqual([]);
+    expect(title({ reports: null })).toContain("reports load");
+    expect(title({ reports: null })).not.toContain("available");
+  });
 });

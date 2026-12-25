@@ -44,6 +44,33 @@ export function trapDrawerTab(event: KeyboardEvent, root: HTMLElement | null, op
 }
 
 const modalStack: RefObject<HTMLElement>[] = [];
+/** Every open overlay, modal or not, in the order that it opened. */
+const escapeStack: object[] = [];
+
+/** While `active` is true, one Escape closes this overlay only if it is the last one that opened. */
+export function useEscape(active: boolean, onEscape: () => void): void {
+  // a new callback identity must not move the overlay to the top of the stack
+  const callback = useRef(onEscape);
+  callback.current = onEscape;
+  useEffect(() => {
+    if (!active) return;
+    const entry = {};
+    escapeStack.push(entry);
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented || escapeStack[escapeStack.length - 1] !== entry) return;
+      event.preventDefault();
+      event.stopImmediatePropagation?.();
+      event.stopPropagation?.();
+      callback.current();
+    };
+    // capture: the overlay answers before a page listener, the route sidebar included
+    document.addEventListener?.("keydown", onKey, true);
+    return () => {
+      escapeStack.splice(escapeStack.indexOf(entry), 1);
+      document.removeEventListener?.("keydown", onKey, true);
+    };
+  }, [active]);
+}
 
 /** Move focus into `root` when `activeModal` becomes true, trap Tab at document level, and restore focus to the opener on close. */
 export function useModalFocusTrap(activeModal: boolean, rootRef: RefObject<HTMLElement>): void {

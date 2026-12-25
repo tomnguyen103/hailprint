@@ -10,7 +10,7 @@ import { Timeline } from "../impact/timeline";
 import { ErrorState, LoadingState } from "../shell/states";
 import { countyAt } from "../state/county";
 import { type Load, useLoad } from "../state/load";
-import { setPinCounties, usePin } from "../state/pin";
+import { setPinCounties, takePick, usePin } from "../state/pin";
 import { useTheme } from "../state/theme";
 import "../styles/map.css";
 import { TimeSlider, eventJumpChips } from "../time/slider";
@@ -71,6 +71,9 @@ export function MapPane({ storm, runTime, reports, power, internet, step, onStep
   useEffect(() => {
     setFill(defaultFill(storm.files));
   }, [storm.storm_date, storm.files.power, storm.files.internet]);
+  // the point of "Inspect on map", read once
+  const carried = useRef<[number, number] | null>();
+  if (carried.current === undefined) carried.current = takePick();
   const stormDateRef = useRef(storm.storm_date);
   stormDateRef.current = storm.storm_date;
   // a new publish reloads the swath of the same date; the old one stays until the new one is ready
@@ -144,7 +147,11 @@ export function MapPane({ storm, runTime, reports, power, internet, step, onStep
     camera.current = { map: handle.current, date: storm.storm_date, pin: pinKey };
     const opened = openedPin.current === pinKey;
     openedPin.current = pinKey;
-    if (pin !== null) {
+    if (carried.current) {
+      handle.current.flyTo(carried.current, PIN_ZOOM);
+      pickCoordinate(carried.current);
+      carried.current = null;
+    } else if (pin !== null) {
       handle.current.setPoint(pin.lngLat);
       handle.current.flyTo(pin.lngLat, PIN_ZOOM);
       // the sheet covers the map, so it opens once for a pin and not again on each date
@@ -362,6 +369,7 @@ export function MapPane({ storm, runTime, reports, power, internet, step, onStep
           warnings={warningsData}
           note={warningsLine}
           reports={reportsData}
+          reportsFailed={reports.status === "error"}
           power={powerData}
           internet={internetData}
           internetNote={internetLine}

@@ -4,7 +4,7 @@ import { formatInches, formatReportTime } from "../format";
 import { OUTCOME_LABELS, classifyReports, type ReportOutcome } from "../rescore";
 import { go, href } from "../router";
 import { PeekDrawer } from "../shell/peek-drawer";
-import { isMetroCoordinate, setPin } from "../state/pin";
+import { carryPick, isMetroCoordinate } from "../state/pin";
 import { reportStep } from "../time/step";
 import { objectForSize } from "./select";
 
@@ -81,8 +81,8 @@ export function ReportClassifierTable({
     { id: "excluded", label: `Excluded (${counts.excluded})` },
   ];
 
-  const inspectOnMap = (lngLat: [number, number], location: string | null, time: string | null) => {
-    setPin(lngLat, { source: "map", label: location ?? `Report on ${stormDate}` });
+  const inspectOnMap = (lngLat: [number, number], time: string | null) => {
+    carryPick(lngLat);
     const step = time ? (reportStep(time) ?? undefined) : undefined;
     go(href({ area: "storms", date: stormDate, tab: "map", step }));
   };
@@ -206,7 +206,7 @@ export function ReportClassifierTable({
                 <button
                   type="button"
                   class="button button-small"
-                  onClick={() => inspectOnMap(peekReport.lngLat!, peekReport.location, peekReport.time)}
+                  onClick={() => inspectOnMap(peekReport.lngLat!, peekReport.time)}
                 >
                   Inspect on map
                 </button>

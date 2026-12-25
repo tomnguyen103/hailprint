@@ -17,6 +17,8 @@ interface Props {
   /** The one line that tells why `warnings` is null; null while the file loads. */
   note: string | null;
   reports: ReportsFile | null;
+  /** True when the reports file failed; a null `reports` without it still loads. */
+  reportsFailed?: boolean;
   /** The power file; null draws no power row. */
   power: PowerFile | null;
   /** The internet file; null draws no internet row, unless `internetNote` says the file is off. */
@@ -32,7 +34,7 @@ interface Props {
  * The timeline without hooks: `id` names the heading and the chart title, so a test reads the vnodes without a renderer.
  * Warnings and reports on one 48-hour axis, with a cursor at the slider step.
  */
-export function TimelineView({ id, date, step, warnings, note, reports, power, internet, internetNote, fips, onStep }: Props & { id: string }) {
+export function TimelineView({ id, date, step, warnings, note, reports, reportsFailed = false, power, internet, internetNote, fips, onStep }: Props & { id: string }) {
   const bars = warningBars(warnings, date);
   const ticks = reportTicks(reports);
   const series = powerSeries(power, fips);
@@ -40,7 +42,7 @@ export function TimelineView({ id, date, step, warnings, note, reports, power, i
   // The internet row shows for a county with a series, and for a settled file that is off or missing; a loading file shows none.
   const withInternet = net !== null || internetNote !== null;
   const rows = layout(series !== null, withInternet);
-  const { internetY, warningsY } = rows;
+  const { internetY, warningsY, reportsY } = rows;
   const headingId = `${id}-heading`;
   // The empty-state lines sit over their rows, which the rows above move down.
   const emptyStyle = warningsY > 0 ? { top: `${warningsY}px` } : undefined;
@@ -66,7 +68,7 @@ export function TimelineView({ id, date, step, warnings, note, reports, power, i
           <li style={{ height: `${REPORTS_H}px`, marginTop: `${GAP}px` }}>Reports</li>
         </ul>
         <div class="timeline-plot">
-          {chartSvg({ titleId: `${id}-title`, date, step, warnings, reports, bars, ticks, series, net, internetNote, withInternet, rows, onStep })}
+          {chartSvg({ titleId: `${id}-title`, date, step, warnings, reports, reportsFailed, bars, ticks, series, net, internetNote, withInternet, rows, onStep })}
           {warnings !== null && bars.length === 0 ? (
             <p class="timeline-empty" style={emptyStyle}>
               No warnings in the window
@@ -80,6 +82,11 @@ export function TimelineView({ id, date, step, warnings, note, reports, power, i
           {withInternet && (net === null || net.low === null) ? (
             <p class="timeline-empty timeline-empty-net" style={netEmptyStyle}>
               <span>{net === null ? internetNote : NO_SIGNAL}</span>
+            </p>
+          ) : null}
+          {reports === null && reportsFailed ? (
+            <p class="timeline-empty timeline-empty-reports" style={{ top: `${reportsY}px`, height: `${REPORTS_H}px` }}>
+              Reports not available
             </p>
           ) : null}
           <div class="timeline-axis mono" aria-hidden="true">
