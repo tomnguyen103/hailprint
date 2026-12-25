@@ -218,7 +218,6 @@ def run(
         zips_path = dirs.parcels / f"zip-counts-{storm_date}.parquet"
         has_zips = zips_path.exists()
         spc = publish.spc_source(storm_date)
-        hcad = publish.hcad_source(zips_path.name) if has_zips else None
         day_skipped: dict[publish.LayerKind, int] = {}
         try:
             mrms, max_mesh_mm = publish.swath_source(swath_path)
@@ -230,7 +229,7 @@ def run(
                 max_mesh_mm=max_mesh_mm,
                 spc=spc,
                 zips=pd.read_parquet(zips_path) if has_zips else None,
-                hcad=hcad,
+                hcad=publish.hcad_source(zips_path) if has_zips else None,
                 facts=facts.get(storm_date.isoformat()),
                 run_time=run_time,
                 warnings=impact_layer(

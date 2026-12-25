@@ -333,13 +333,15 @@ def count_parcels(storm_date: date) -> Path:
     if not swath_path.exists():
         raise FileNotFoundError(f"run hailprint ingest first: {swath_path}")
     swaths = gpd.read_parquet(swath_path)
-    counts, zips = parcels.count_parcels(swaths, PARCELS_GDB)
-    path = files.write_atomic(counts, PARCELS_DIR / f"parcel-counts-{storm_date}.parquet")
-    files.write_atomic(zips, PARCELS_DIR / f"zip-counts-{storm_date}.parquet")
+    counts, zips, no_id = parcels.count_parcels(swaths, PARCELS_GDB)
+    path = PARCELS_DIR / f"parcel-counts-{storm_date}.parquet"
+    files.write_atomic(counts, path, parcels.METADATA)
+    files.write_atomic(zips, PARCELS_DIR / f"zip-counts-{storm_date}.parquet", parcels.METADATA)
     for threshold_in, parcel_count in zip(
         counts["threshold_in"], counts["parcel_count"], strict=True
     ):
         print(f">= {threshold_in:.2f} in: {parcel_count} parcels")
+    print(f"no HCAD number, not counted: {no_id} parcels")
     print(f"confidence: {swath.CONFIDENCE}")
     return path
 

@@ -22,6 +22,7 @@ from shapely.geometry.polygon import orient
 
 from hailprint import county, impact, internet, power, score, swath
 from hailprint.files import FORBIDDEN_WORD, METADATA
+from hailprint.parcels import METADATA as PARCELS_METADATA
 from hailprint.parcels import OWNER_FIELDS
 
 Doc = dict[str, Any]
@@ -42,7 +43,6 @@ INTERNET_FILE = "internet.json"
 ZIPS_FILE = "zip-counts.json"
 METADATA_KEYS = tuple(METADATA)
 SPC_PRODUCT = "preliminary hail reports"
-HCAD_PRODUCT = "Parcels.gdb"
 PIPELINE_FILE = "pipeline.json"
 MAX_RUNS = 50
 # The index entry file keys that carry a receipt the sources table reads, with their schema kind.
@@ -76,7 +76,9 @@ def _validator(kind: str) -> Draft202012Validator:
     registry = Registry().with_resources(
         (schema["$id"], Resource.from_contents(schema)) for schema in schemas.values()
     )
-    return Draft202012Validator(schemas[kind], registry=registry)
+    # the format checker makes `"format": "date"` refuse a day that no calendar has
+    checker = Draft202012Validator.FORMAT_CHECKER
+    return Draft202012Validator(schemas[kind], registry=registry, format_checker=checker)
 
 
 def _json_path(parts: Iterable[str | int]) -> str:
@@ -710,9 +712,19 @@ def spc_source(storm_date: date) -> Doc:
     }
 
 
-def hcad_source(zips_name: str) -> Doc:
-    """The source entry of the HCAD parcel counts."""
-    return {"source": "hcad", "product": HCAD_PRODUCT, "file": zips_name}
+def hcad_source(zips_path: Path) -> Doc:
+    """The source entry of the HCAD parcel counts, from the metadata of the ZIP count file."""
+    metadata = pq.read_schema(zips_path).metadata or {}
+    # a file written before these keys existed takes the values of `parcels.METADATA`
+    values = {
+        key: metadata.get(key.encode(), default.encode()).decode()
+        for key, default in PARCELS_METADATA.items()
+    }
+    return {
+        "source": values["hcad_source"],
+        "product": values["hcad_product"],
+        "file": zips_path.name,
+    }
 
 
 def _nullable(value: Any) -> float | None:

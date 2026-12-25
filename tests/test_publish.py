@@ -56,6 +56,7 @@ SCHEMAS = [
     "power",
 ]
 IMPACT_KEYS = ("power", "internet", "warnings")
+HCAD_0528 = {"source": "hcad", "product": "Parcels.gdb", "file": "zip-counts-2024-05-28.parquet"}
 
 
 def _receipt():
@@ -72,7 +73,7 @@ def _pairs_class(mm=19.05, inches=0.75):
     }
 
 
-def _pairs(classes=1, reports=None):
+def _pairs(classes=7, reports=None):
     return {
         "receipt": _receipt(),
         "radius_km_default": 5,
@@ -781,7 +782,7 @@ def test_the_storms_schema_accepts_legacy_index_and_validates_radius_km_max():
         publish.validate(doc | {"radius_km_max": -1}, "storms")
     with pytest.raises(ValueError, match=r"storms: \$\.radius_km_max"):
         publish.validate(doc | {"radius_km_max": 1.5}, "storms")
-    publish.validate(doc | {"radius_km_max": 0}, "storms")
+    publish.validate(doc | {"radius_km_max": 20}, "storms")
 
 
 def test_storms_doc_of_no_entry_validates():
@@ -838,8 +839,8 @@ def test_the_schemas_pin_the_size_class_count_to_the_tuple():
         if key in ("minItems", "maxItems")
     ]
 
-    # swath:1, pairs:2, zip-counts:1, storms:2 pin the class count; the radius arrays pin 21
-    assert pins.count(len(swath.SIZE_CLASSES_MM)) == 6
+    # swath:1, pairs:4, zip-counts:1, storms:2 pin the class count; the radius arrays pin 21
+    assert pins.count(len(swath.SIZE_CLASSES_MM)) == 8
 
 
 def test_swath_source_reads_the_source_entry_and_the_mesh_maximum_from_the_metadata(tmp_path):
@@ -880,7 +881,7 @@ def _build_day(zips=None, facts=None, warnings=None, power=None, internet=None, 
         max_mesh_mm=73.2,
         spc=publish.spc_source(date(2024, 5, 28)),
         zips=zips,
-        hcad=None if zips is None else publish.hcad_source("zip-counts-2024-05-28.parquet"),
+        hcad=None if zips is None else HCAD_0528,
         facts=facts,
         run_time=run_time,
         warnings=None if warnings is None else (warnings, IEM_SOURCE),
@@ -1158,14 +1159,14 @@ def test_sources_of_groups_by_source_and_product_with_sorted_dates():
     first = publish.receipt(date(2024, 5, 28), SOURCES, RUN_TIME)
     second = publish.receipt(
         date(2023, 6, 23),
-        [SOURCES[0], publish.hcad_source("zip-counts-2023-06-23.parquet")],
+        [SOURCES[0], {**HCAD_0528, "file": "zip-counts-2023-06-23.parquet"}],
         RUN_TIME,
     )
 
     rows = publish.sources_of([first, second])
 
     assert rows == [
-        {"source": "hcad", "product": publish.HCAD_PRODUCT, "storm_dates": ["2023-06-23"]},
+        {"source": "hcad", "product": "Parcels.gdb", "storm_dates": ["2023-06-23"]},
         {
             "source": "noaa-mrms-pds",
             "product": "MESH_Max_1440min_00.50",
@@ -1176,7 +1177,7 @@ def test_sources_of_groups_by_source_and_product_with_sorted_dates():
 
 def test_the_site_service_rules_match_the_source_names():
     assert "hail" in publish.SPC_PRODUCT
-    assert publish.hcad_source("zip-counts-2024-05-28.parquet")["source"] == "hcad"
+    assert HCAD_0528["source"] == "hcad"
 
 
 def test_the_run_cap_of_the_pipeline_schema_matches_max_runs():
@@ -2191,3 +2192,63 @@ def test_a_document_names_a_fips_column_that_is_not_text(layer):
 
     with pytest.raises(ValueError, match=f"^{layer}: the fips column is not text$"):
         _layer_doc(layer, frame)
+
+
+@pytest.mark.parametrize(
+    ("metadata", "product"),
+    [(None, "Parcels.gdb"), ({"hcad_source": "hcad", "hcad_product": "P2.gdb"}, "P2.gdb")],
+    ids=["a file that predates the keys", "a file with the keys"],
+)
+def test_hcad_source_reads_the_metadata_of_the_zip_counts_file(tmp_path, metadata, product):
+    path = files_module.write_atomic(
+        _zip_frame(), tmp_path / "zip-counts-2024-05-28.parquet", metadata
+    )
+
+    assert publish.hcad_source(path) == {"source": "hcad", "product": product, "file": path.name}
+
+
+@pytest.mark.parametrize("top", [19, 25])
+def test_validate_refuses_a_radius_maximum_other_than_20(top):
+    with pytest.raises(ValueError, match=r"^pairs: \$\.radius_km_max: "):
+        publish.validate(_pairs() | {"radius_km_max": top}, "pairs")
+    with pytest.raises(ValueError, match=r"^storms: \$\.radius_km_max: "):
+        doc = publish.storms_doc([], RUN_TIME)
+        publish.validate(doc | {"radius_km_max": top}, "storms")
+
+
+def test_validate_refuses_a_pairs_document_without_seven_classes_and_distances():
+    with pytest.raises(ValueError, match=r"^pairs: \$\.classes: "):
+        publish.validate(_pairs(classes=6), "pairs")
+    report = {"id": 0, "size_in": 1.0, "edge_m": 0.0, "dist_m": [None] * 6}
+    with pytest.raises(ValueError, match=r"^pairs: \$\.reports\[0\]\.dist_m: "):
+        publish.validate(_pairs(reports=[report]), "pairs")
+
+
+@pytest.mark.parametrize("bad", ["2024-13-45", "2023-02-29"])
+def test_validate_refuses_a_date_that_is_not_in_the_calendar(bad):
+    receipt = _receipt() | {"storm_date": bad}
+    with pytest.raises(ValueError, match=r"^reports: \$\.receipt\.storm_date: "):
+        publish.validate(_reports() | {"receipt": receipt}, "reports")
+    with pytest.raises(ValueError, match=r"^storms: \$\.storms\[0\]\.storm_date: "):
+        entry = _entry("2024-05-28") | {"storm_date": bad}
+        publish.validate(publish.storms_doc([entry], RUN_TIME), "storms")
+
+
+@pytest.mark.parametrize(
+    ("key", "name"),
+    [
+        ("swath", "reports.geojson"),
+        ("reports", "swath.geojson"),
+        ("pairs", "power.json"),
+        ("zip_counts", "pairs.json"),
+        ("power", "internet.json"),
+        ("internet", "power.json"),
+        ("warnings", "swath.geojson"),
+    ],
+)
+def test_validate_refuses_the_name_of_another_file_under_a_file_key(key, name):
+    entry = _entry("2024-05-28")
+    entry["files"][key] = f"storms/2024-05-28/{name}"
+
+    with pytest.raises(ValueError, match=rf"^storms: \$\.storms\[0\]\.files\.{key}: "):
+        publish.validate(publish.storms_doc([entry], RUN_TIME), "storms")

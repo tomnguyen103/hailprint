@@ -17,7 +17,7 @@
     "run_time": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}Z$" },
     "package_version": { "type": "string", "minLength": 1 },
     "radius_km_default": { "type": "integer", "minimum": 0 },
-    "radius_km_max": { "type": "integer", "minimum": 0 },
+    "radius_km_max": { "type": "integer", "const": 20 },
     "storms": {
       "type": "array",
       "items": {
@@ -36,7 +36,7 @@
           "files"
         ],
         "properties": {
-          "storm_date": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+          "storm_date": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$", "format": "date" },
           "report_count": { "type": ["integer", "null"], "minimum": 0 },
           "max_size_in": { "type": ["number", "null"], "minimum": 0 },
           "report_source": { "type": ["string", "null"], "enum": ["wcm", "spc-daily", null] },
@@ -88,13 +88,13 @@
             "additionalProperties": false,
             "required": ["swath", "reports", "pairs", "zip_counts", "power", "internet", "warnings"],
             "properties": {
-              "swath": { "$ref": "#/$defs/geojson_file" },
-              "reports": { "$ref": "#/$defs/geojson_file" },
-              "pairs": { "$ref": "#/$defs/json_file" },
-              "zip_counts": { "oneOf": [{ "$ref": "#/$defs/json_file" }, { "type": "null" }] },
-              "power": { "oneOf": [{ "$ref": "#/$defs/json_file" }, { "type": "null" }] },
-              "internet": { "oneOf": [{ "$ref": "#/$defs/json_file" }, { "type": "null" }] },
-              "warnings": { "oneOf": [{ "$ref": "#/$defs/geojson_file" }, { "type": "null" }] }
+              "swath": { "$ref": "#/$defs/swath_file" },
+              "reports": { "$ref": "#/$defs/reports_file" },
+              "pairs": { "$ref": "#/$defs/pairs_file" },
+              "zip_counts": { "oneOf": [{ "$ref": "#/$defs/zip_counts_file" }, { "type": "null" }] },
+              "power": { "oneOf": [{ "$ref": "#/$defs/power_file" }, { "type": "null" }] },
+              "internet": { "oneOf": [{ "$ref": "#/$defs/internet_file" }, { "type": "null" }] },
+              "warnings": { "oneOf": [{ "$ref": "#/$defs/warnings_file" }, { "type": "null" }] }
             }
           }
         }
@@ -102,7 +102,12 @@
     }
   },
   "$defs": {
-    "geojson_file": { "type": "string", "pattern": "^storms/\\d{4}-\\d{2}-\\d{2}/[a-z-]+\\.geojson$" },
-    "json_file": { "type": "string", "pattern": "^storms/\\d{4}-\\d{2}-\\d{2}/[a-z-]+\\.json$" }
+    "swath_file": { "type": "string", "pattern": "^storms/\\d{4}-\\d{2}-\\d{2}/swath\\.geojson$" },
+    "reports_file": { "type": "string", "pattern": "^storms/\\d{4}-\\d{2}-\\d{2}/reports\\.geojson$" },
+    "pairs_file": { "type": "string", "pattern": "^storms/\\d{4}-\\d{2}-\\d{2}/pairs\\.json$" },
+    "zip_counts_file": { "type": "string", "pattern": "^storms/\\d{4}-\\d{2}-\\d{2}/zip-counts\\.json$" },
+    "power_file": { "type": "string", "pattern": "^storms/\\d{4}-\\d{2}-\\d{2}/power\\.json$" },
+    "internet_file": { "type": "string", "pattern": "^storms/\\d{4}-\\d{2}-\\d{2}/internet\\.json$" },
+    "warnings_file": { "type": "string", "pattern": "^storms/\\d{4}-\\d{2}-\\d{2}/warnings\\.geojson$" }
   }
 }
