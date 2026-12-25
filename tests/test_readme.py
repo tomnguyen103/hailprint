@@ -66,13 +66,13 @@ def test_vercel_json_serves_security_headers():
     assert "object-src 'none'" in csp
     assert "script-src 'self';" in csp
     assert "blob:" in csp
-    assert "img-src 'self' data: blob: https://protomaps.github.io;" in csp
+    assert "img-src 'self' data: blob:;" in csp
     # one named project: a wildcard lets a script send data to any Supabase project
-    assert re.search(
-        r"connect-src 'self' https://[a-z0-9]{20}\.supabase\.co https://protomaps\.github\.io;", csp
-    )
+    assert re.search(r"connect-src 'self' https://[a-z0-9]{20}\.supabase\.co;", csp)
+    assert "form-action 'self'" in csp
     assert "*" not in csp
     for retired in (
+        "https://protomaps.github.io",
         "https://api.weather.gov",
         "https://ornl.opendatasoft.com",
         "https://api.ioda.inetintel.cc.gatech.edu",
