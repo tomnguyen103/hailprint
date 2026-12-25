@@ -27,6 +27,8 @@ import { defaultFill } from "./select";
 
 const SWATH_FILE = "swath.geojson";
 const PIN_ZOOM = 11;
+/** The inspector is a full-screen sheet below this width, as `map.css` states. */
+const SHEET = "(width < 768px)";
 
 interface Props {
   storm: Storm;
@@ -71,8 +73,13 @@ export function MapPane({ storm, runTime, reports, power, internet, step, onStep
   }, [storm.storm_date, storm.files.power, storm.files.internet]);
   const stormDateRef = useRef(storm.storm_date);
   stormDateRef.current = storm.storm_date;
+  // a new publish reloads the swath of the same date; the old one stays until the new one is ready
+  const lastSwath = useRef<{ date: string; data: SwathFile } | null>(null);
+  if (swath.status === "ready") lastSwath.current = { date: storm.storm_date, data: swath.data };
+  const held = swath.status === "loading" && lastSwath.current?.date === storm.storm_date ? lastSwath.current.data : null;
+  const swathData = swath.status === "ready" ? swath.data : held;
   const swathRef = useRef<SwathFile | null>(null);
-  swathRef.current = swath.status === "ready" ? swath.data : null;
+  swathRef.current = swathData;
   const reportsRef = useRef<ReportsFile | null>(null);
   reportsRef.current = reports.status === "ready" ? reports.data : null;
   const outlinesRef = useRef<FeatureCollection<MultiPolygon> | null>(null);
@@ -107,7 +114,6 @@ export function MapPane({ storm, runTime, reports, power, internet, step, onStep
   });
 
   // Data: the latest swath, reports, and county go to the sources; the camera fits the swath.
-  const swathData = swath.status === "ready" ? swath.data : null;
   const reportsData = reports.status === "ready" ? reports.data : null;
   const warningsData = warnings.status === "ready" ? warnings.data : null;
   const powerData = power.status === "ready" ? power.data : null;
@@ -127,6 +133,7 @@ export function MapPane({ storm, runTime, reports, power, internet, step, onStep
     if (ready) handle.current?.setFill(fill, fill === "internet" ? internetData : powerData, step);
   }, [ready, fill, powerData, internetData, step]);
   const camera = useRef<{ map: MapHandle; date: string; pin: string } | null>(null);
+  const openedPin = useRef("");
   useEffect(() => {
     if (!ready || !handle.current || !swathData) return;
     // a new publish reloads the swath of the same date; the camera and the pick of the reader stay
@@ -135,10 +142,13 @@ export function MapPane({ storm, runTime, reports, power, internet, step, onStep
     const sameView = last !== null && last.map === handle.current && last.date === storm.storm_date;
     if (sameView && last.pin === pinKey) return;
     camera.current = { map: handle.current, date: storm.storm_date, pin: pinKey };
+    const opened = openedPin.current === pinKey;
+    openedPin.current = pinKey;
     if (pin !== null) {
       handle.current.setPoint(pin.lngLat);
       handle.current.flyTo(pin.lngLat, PIN_ZOOM);
-      pickCoordinate(pin.lngLat);
+      // the sheet covers the map, so it opens once for a pin and not again on each date
+      if (!opened || !window.matchMedia(SHEET).matches) pickCoordinate(pin.lngLat);
     } else if (!sameView) {
       // a cleared pin leaves the reader on the point that they inspect
       handle.current.fit(boundsOf(swathData));
@@ -182,6 +192,16 @@ export function MapPane({ storm, runTime, reports, power, internet, step, onStep
     if (ready) handle.current?.setReportCutoff(step);
   }, [ready, step]);
 
+  const [mapSlow, setMapSlow] = useState(false);
+  useEffect(() => {
+    if (ready || mapError) return;
+    const timer = setTimeout(() => setMapSlow(true), 300);
+    return () => {
+      clearTimeout(timer);
+      setMapSlow(false);
+    };
+  }, [ready, mapError]);
+
   const toggle = useCallback(
     (thresholdMm: number) => {
       const next = new Set(hidden);
@@ -197,11 +217,21 @@ export function MapPane({ storm, runTime, reports, power, internet, step, onStep
     setPick(null);
     container.current?.focus();
   }, []);
+  const mounted = useRef(true);
+  useEffect(
+    () => () => {
+      mounted.current = false;
+    },
+    [],
+  );
+  const pinButton = useRef<HTMLButtonElement>(null);
   const onPinMyLocation = useCallback(() => {
     void locateUser().then((next) => {
-      if (next.geoStatus === "ready" && next.pin !== null) {
+      if (mounted.current && next.geoStatus === "ready" && next.pin !== null) {
         handle.current?.setPoint(next.pin.lngLat);
         handle.current?.flyTo(next.pin.lngLat, PIN_ZOOM);
+        // the map can be not ready, so the camera effect does not record this sheet
+        openedPin.current = next.pin.lngLat.join();
         pickCoordinate(next.pin.lngLat);
       }
     });
@@ -256,14 +286,15 @@ export function MapPane({ storm, runTime, reports, power, internet, step, onStep
               <ErrorState error={swath.error} onRetry={swath.retry} />
             </div>
           ) : null}
-          {swath.status === "loading" && swath.showLoading ? (
+          {!mapError && swath.status !== "error" && ((swathData === null && swath.showLoading) || (mapSlow && !ready)) ? (
             <div class="map-overlay">
-              <LoadingState file={SWATH_FILE} shape="map" />
+              <LoadingState file={swath.status === "ready" ? "map" : SWATH_FILE} shape="map" />
             </div>
           ) : null}
           <div class="map-controls">
             <div class="map-pin-controls" role="group" aria-label="Location pin">
               <button
+                ref={pinButton}
                 type="button"
                 class="button button-small"
                 disabled={geoStatus === "locating"}
@@ -279,11 +310,25 @@ export function MapPane({ storm, runTime, reports, power, internet, step, onStep
                   onClick={() => {
                     clearPin();
                     setPick(null);
+                    pinButton.current?.focus();
                   }}
                 >
                   Clear pin
                 </button>
               ) : null}
+              <button
+                type="button"
+                class="button button-small"
+                aria-label="Inspect map centre"
+                title="Inspect map centre"
+                disabled={!ready}
+                onClick={() => {
+                  const centre = handle.current?.map.getCenter();
+                  if (centre) pickCoordinate([centre.lng, centre.lat]);
+                }}
+              >
+                Inspect
+              </button>
               {geoStatus === "error" && geoMessage !== null ? (
                 <p class="layers-note" role="alert">
                   {geoMessage}

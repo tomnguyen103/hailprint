@@ -263,7 +263,8 @@ export function TimeSlider({ date, step, jumps, onStep }: Props) {
       }),
     [],
   );
-  useEffect(() => player.stop, [player]);
+  // a new storm date stops playback, as an unmount does
+  useEffect(() => player.stop, [player, date]);
 
   const reduced = window.matchMedia(REDUCED_MOTION).matches;
   const playLabel = reduced ? (stride === 1 ? "Next 15m" : "Next hour") : playing ? "Pause" : "Play";

@@ -500,7 +500,8 @@ export function Inspector(props: InspectorProps) {
   }, [isMobile]);
 
   useEffect(() => {
-    if (!isMobile) panel.current?.focus();
+    // from 768 to 1279 px the panel sits below the map, and a scroll to it takes the map off the screen
+    if (!isMobile) panel.current?.focus({ preventScroll: true });
     const onKey = (event: KeyboardEvent) => {
       if (event.defaultPrevented || getActiveReceiptChipId() !== null) return;
       if (event.key === "Escape") props.onClose();

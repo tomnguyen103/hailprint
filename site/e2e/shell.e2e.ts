@@ -174,7 +174,7 @@ test.describe("Breadcrumb contract", () => {
     const stormsGate = new Promise<void>((resolve) => {
       releaseStorms = resolve;
     });
-    await page.route("**/data/storms.json", async (route) => {
+    await page.route("**/data/storms.json*", async (route) => {
       await stormsGate;
       await handleE2eRoute(route);
     });
@@ -283,14 +283,14 @@ test.describe("Tune max radius and Pipeline states", () => {
 
     const raw = JSON.parse(await readFile(join(FIXTURES, "data", "storms.json"), "utf-8"));
     raw.radius_km_max = 14;
-    await page.route("**/data/storms.json", (route) =>
+    await page.route("**/data/storms.json*", (route) =>
       route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(raw) }),
     );
     let releasePairs!: () => void;
     const pairsGate = new Promise<void>((resolve) => {
       releasePairs = resolve;
     });
-    await page.route("**/data/storms/*/pairs.json", async (route) => {
+    await page.route("**/data/storms/*/pairs.json*", async (route) => {
       await pairsGate;
       await handleE2eRoute(route);
     });
@@ -351,7 +351,7 @@ test.describe("Tune max radius and Pipeline states", () => {
 test("a failed report file and county file leave the storm map and Compare in use", async ({ page }) => {
   const fail = (route: { fulfill: (o: { status: number }) => Promise<void> }) => route.fulfill({ status: 500 });
   await page.route("**/counties.geojson", fail);
-  await page.route("**/reports.geojson", fail);
+  await page.route("**/reports.geojson*", fail);
 
   await page.goto("/storms/2026-08-28/map");
   const note = page.locator(".map-note");
@@ -450,7 +450,7 @@ test.describe("Compare with failed reports", () => {
   test.use({ viewport: { width: 375, height: 812 } });
 
   const failReports = async (page: Page) => {
-    await page.route("**/reports.geojson", (route) => route.fulfill({ status: 500 }));
+    await page.route("**/reports.geojson*", (route) => route.fulfill({ status: 500 }));
     await page.goto("/try/compare");
     await page.getByRole("button", { name: "SPC: Off" }).click();
     return page.locator(".map-note");
@@ -470,7 +470,7 @@ test.describe("Compare with failed reports", () => {
     await page.getByLabel("Storm date B").selectOption(a);
     await expect(note.locator("span")).toHaveText([`${a} reports off. Retry `]);
 
-    await page.unroute("**/reports.geojson");
+    await page.unroute("**/reports.geojson*");
     await note.getByRole("button", { name: "Retry" }).click();
     await expect(note).toHaveCount(0);
     // Side A keeps the date. A new date on side B shows whether side A got its reports.
@@ -526,7 +526,7 @@ for (const [width, height] of [
           test.skip(!existsSync("public/basemap.pmtiles"), "the map draws a credit only with a basemap file");
           if (failed) {
             await page.route("**/counties.geojson", (route) => route.fulfill({ status: 500 }));
-            await page.route("**/reports.geojson", (route) => route.fulfill({ status: 500 }));
+            await page.route("**/reports.geojson*", (route) => route.fulfill({ status: 500 }));
           }
           await page.goto(path);
           // Compare asks for reports only when its SPC layer is on.
@@ -612,7 +612,7 @@ for (const failed of ["neither", "A", "B"] as const) {
     await page.goto("/try/compare");
     if (failed !== "neither") {
       const date = await page.getByLabel(`Storm date ${failed}`).inputValue();
-      await page.route(`**/${date}/swath.geojson`, (route) => route.fulfill({ status: 500 }));
+      await page.route(`**/${date}/swath.geojson*`, (route) => route.fulfill({ status: 500 }));
       await page.reload();
       await expect(page.locator(".compare-error")).toHaveCount(1);
     }
@@ -695,5 +695,154 @@ test.describe("Map basemap assets (U-01)", () => {
     expect(bad).toEqual([]);
     expect(served.some((path) => path.startsWith("/basemap/sprites/v4/light"))).toBe(true);
     expect(served.some((path) => path.startsWith("/basemap/fonts/"))).toBe(true);
+  });
+});
+
+test.describe("Map click at 1024 px (U-02)", () => {
+  test.use({ viewport: { width: 1024, height: 768 } });
+
+  test("the map stays in the viewport and the panel holds the focus", async ({ page }) => {
+    test.skip(!existsSync("public/basemap.pmtiles"), "the map draws its canvas only with a basemap file");
+    await openInspector(page);
+    await expect(page.locator(".inspector")).toBeFocused();
+    expect(await page.evaluate(() => window.scrollY)).toBe(0);
+    await expect(page.locator(".map-frame")).toBeInViewport({ ratio: 0.5 });
+  });
+});
+
+test("playback stops on a new storm date (U-03)", async ({ page }) => {
+  await page.goto(STORM);
+  const play = page.locator(".time-play");
+  await play.click();
+  await expect(play).toHaveText("Pause");
+  await goTo(page, OTHER);
+  await expect(page.locator(".breadcrumb")).toContainText("2026-06-02");
+  await expect(play).toHaveText("Play");
+  await page.waitForLoadState("networkidle");
+  const range = page.getByRole("slider", { name: "Map time" });
+  const at = await range.inputValue();
+  await page.waitForTimeout(1000);
+  expect(await range.inputValue()).toBe(at);
+});
+
+test.describe("Location pin and inspector", () => {
+  const inHarris = { latitude: 29.76, longitude: -95.37 };
+  test.use({ geolocation: inHarris, permissions: ["geolocation"] });
+
+  test("Clear pin moves the focus to Pin location (U-09)", async ({ page }) => {
+    await page.goto(STORM);
+    await page.getByRole("button", { name: "Pin location" }).click();
+    await page.getByRole("button", { name: "Clear pin" }).click();
+    await expect(page.getByRole("button", { name: "Pin location" })).toBeFocused();
+  });
+
+  test("a new publish keeps the open inspector (U-11)", async ({ page }) => {
+    let published = 0;
+    let release = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    await page.route("**/data/storms.json*", async (route) => {
+      const index = JSON.parse(await readFile(join(FIXTURES, "data", "storms.json"), "utf8"));
+      index.run_time = `2026-10-31T00:00:0${published}Z`;
+      await route.fulfill({ json: index });
+    });
+    await page.route(/\/2026-08-28\/swath\.geojson/, async (route) => {
+      if (published > 0) await held;
+      await route.fallback();
+    });
+    await page.goto(STORM);
+    await page.getByRole("button", { name: "Pin location" }).click();
+    const inspector = page.locator(".inspector");
+    await inspector.evaluate((el) => el.setAttribute("data-mark", "first"));
+    published = 1;
+    const reload = page.waitForRequest(/\/2026-08-28\/swath\.geojson/);
+    await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+    await reload;
+    await expect(inspector).toHaveAttribute("data-mark", "first");
+    release();
+    await page.waitForLoadState("networkidle");
+    await expect(inspector).toHaveAttribute("data-mark", "first");
+  });
+
+  test.describe("375 px", () => {
+    test.use({ viewport: { width: 375, height: 812 } });
+
+    test("the sheet opens once for a pin, not again on each date (U-11)", async ({ page }) => {
+      await page.goto(STORM);
+      await page.getByRole("button", { name: "Pin location" }).click();
+      await page.locator(".inspector").getByRole("button", { name: "Close" }).click();
+      const swath = page.waitForResponse(/\/2026-06-02\/swath\.geojson/);
+      await goTo(page, OTHER);
+      await swath;
+      await page.waitForTimeout(800);
+      await expect(page.getByRole("button", { name: "Clear pin" })).toBeVisible();
+      await expect(page.locator(".inspector")).toHaveCount(0);
+    });
+  });
+
+  test("a location answer after the map tab closes picks nothing (U-11)", async ({ page }) => {
+    await page.addInitScript(() => {
+      navigator.geolocation.getCurrentPosition = (success) => {
+        // a point in Fort Bend County
+        Object.assign(window, {
+          answer: () => success({ coords: { longitude: -95.77, latitude: 29.53, accuracy: 5 } } as GeolocationPosition),
+        });
+      };
+    });
+    const index = JSON.parse(await readFile(join(FIXTURES, "data", "storms.json"), "utf8"));
+    index.storms[0].files.power = "storms/2026-08-28/power.json";
+    const counties = ["48201", "48157", "48339", "48039", "48167", "48473", "48291", "48071"];
+    await page.route("**/data/storms.json*", (route) => route.fulfill({ json: index }));
+    const reports = await readFile(join(FIXTURES, "data", "storms", "2026-08-28", "reports.geojson"), "utf8");
+    const { receipt } = JSON.parse(reports);
+    await page.route(/\/2026-08-28\/power\.json/, (route) =>
+      route.fulfill({
+        json: {
+          receipt: receipt,
+          window: { start: "2026-08-28T12:00:00Z", step_minutes: 15, steps: 192 },
+          source: "eaglei",
+          utilities: null,
+          counties: counties.map((fips) => ({ fips, name: fips, customers: 1000, out: Array(192).fill(0) })),
+        },
+      }),
+    );
+    await page.goto(STORM);
+    await expect(page.locator(".map-frame .maplibregl-canvas")).toBeVisible();
+    await page.waitForLoadState("networkidle");
+    await page.getByRole("button", { name: "Pin location" }).click();
+    await goTo(page, "/storms/2026-08-28/data");
+    const county = page.locator(".pane select").first();
+    await expect(county).toHaveValue("48201");
+    await page.evaluate(() => (window as unknown as { answer: () => void }).answer());
+    await page.waitForTimeout(300);
+    await expect(county).toHaveValue("48201");
+  });
+});
+
+test("the map skeleton shows while the map is not ready (U-12)", async ({ page }) => {
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  // createMap waits for this probe, so the map stays not ready while the swath is ready
+  await page.route("**/basemap.pmtiles", async (route) => {
+    if (route.request().method() === "HEAD") await held;
+    await route.continue();
+  });
+  const swath = page.waitForResponse(/swath\.geojson/);
+  await page.goto(STORM);
+  await swath;
+  await expect(page.locator(".map-overlay .skeleton-map")).toBeVisible({ timeout: 2000 });
+  release();
+  await expect(page.locator(".map-overlay")).toHaveCount(0);
+});
+
+test.describe("Keyboard map pick (U-13)", () => {
+  test.use({ viewport: { width: 375, height: 812 } });
+
+  test("Inspect centre opens the inspector at the map centre", async ({ page }) => {
+    await page.goto(STORM);
+    const inspect = page.getByRole("button", { name: "Inspect map centre" });
+    await expect(inspect).toBeEnabled();
+    await inspect.press("Enter");
+    await expect(page.locator(".inspector")).toBeVisible();
+    await expect(page.locator(".inspector")).toContainText("Position");
   });
 });

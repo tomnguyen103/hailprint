@@ -45,9 +45,13 @@ export function LiveMap({ swath, reports, warnings }: Props) {
   const swathRef = useRef(swath);
   swathRef.current = swath;
   const hasSwath = swath !== null && swath.features.length > 0;
+  const fitted = useRef<unknown>(null);
   // Fit on the first map and when a swath appears; a ten-minute refresh keeps the camera of the reader.
   useEffect(() => {
     if (!ready || !handle.current) return;
+    // a swath that goes away leaves the camera of the reader
+    if (!hasSwath && fitted.current === handle.current) return;
+    fitted.current = handle.current;
     const current = swathRef.current;
     handle.current.fit(current ? boundsOf(current) : null);
   }, [ready, hasSwath]);
