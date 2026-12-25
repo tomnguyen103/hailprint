@@ -264,19 +264,62 @@ def test_get_and_open_stream_reject_https_to_http_downgrade(monkeypatch):
         url = "http://example.test/insecure.csv"
 
     _script(monkeypatch, DowngradedResponse(b"ok"))
-    with pytest.raises(RuntimeError, match="redirect downgraded from https to http"):
+    with pytest.raises(RuntimeError, match="redirect left https"):
         net.get(URL)
 
     _script(monkeypatch, DowngradedResponse(b"ok"))
-    with pytest.raises(RuntimeError, match="redirect downgraded from https to http"):
+    with pytest.raises(RuntimeError, match="redirect left https"):
         net.open_stream(URL)
 
 
 def test_redirect_handler_rejects_https_to_http_before_following():
     req = net.urllib.request.Request(URL)
     handler = net._NoDowngradeRedirectHandler()
-    with pytest.raises(RuntimeError, match="redirect downgraded from https to http"):
+    with pytest.raises(RuntimeError, match="redirect left https"):
         handler.redirect_request(req, None, 302, "Found", {}, "http://example.test/insecure.csv")
+
+
+@pytest.mark.parametrize("target", ["ftp://host/x", "http://host/x"])
+def test_redirect_handler_lets_an_https_request_go_to_https_only(target):
+    req = net.urllib.request.Request(URL)
+    handler = net._NoDowngradeRedirectHandler()
+
+    with pytest.raises(RuntimeError, match="redirect left https"):
+        handler.redirect_request(req, None, 302, "Found", {}, target)
+    followed = handler.redirect_request(req, None, 302, "Found", {}, "https://host/x")
+    assert followed.full_url == "https://host/x"
+
+
+def test_a_final_url_that_is_not_https_is_rejected(monkeypatch):
+    class FtpResponse(_Response):
+        url = "ftp://host/x"
+
+    _script(monkeypatch, FtpResponse(b"ok"))
+    with pytest.raises(RuntimeError, match="redirect left https"):
+        net.get(URL)
+
+
+def test_a_retry_pause_that_is_not_below_the_time_left_raises_before_the_sleep(monkeypatch):
+    monkeypatch.setattr(net.time, "monotonic", lambda: 100.0)
+    _, sleeps = _script(monkeypatch, _http(429, {"Retry-After": "5"}), b"ok")
+    with net.time_limit(5), pytest.raises(RuntimeError, match="time limit of the run"):
+        net.get(URL)
+    assert sleeps == []
+
+    _, sleeps = _script(monkeypatch, _http(429, {"Retry-After": "4"}), b"ok")
+    with net.time_limit(5):
+        assert net.get(URL) == b"ok"
+    assert sleeps == [4.0]
+
+
+def test_a_long_retry_after_near_the_limit_raises_with_no_sleep(monkeypatch):
+    monkeypatch.setattr(net.time, "monotonic", lambda: 100.0)
+    _, sleeps = _script(monkeypatch, _http(429, {"Retry-After": "30"}), b"ok")
+
+    with net.time_limit(0.2), pytest.raises(RuntimeError, match="time limit of the run"):
+        net.get(URL)
+
+    assert sleeps == []
 
 
 @pytest.mark.parametrize("code", [408, 429])

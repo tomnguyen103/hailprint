@@ -29,13 +29,13 @@ def _check_url(url: str) -> None:
 
 
 class _NoDowngradeRedirectHandler(urllib.request.HTTPRedirectHandler):
-    """Reject HTTPS-to-HTTP redirects before urllib sends the next request."""
+    """Let an HTTPS request redirect to HTTPS only, checked before urllib sends the next one."""
 
     def redirect_request(self, req, fp, code, msg, headers, newurl):  # noqa: PLR0913
-        if req.full_url.startswith("https://") and newurl.startswith("http://"):
+        if req.full_url.startswith("https://") and not newurl.startswith("https://"):
             if fp is not None:
                 fp.close()
-            raise RuntimeError(f"{req.full_url}: redirect downgraded from https to http")
+            raise RuntimeError(f"{req.full_url}: redirect left https")
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
@@ -70,9 +70,9 @@ def time_left() -> float:
     return float("inf") if _deadline is None else _deadline - time.monotonic()
 
 
-def _need_time() -> float:
-    """The seconds until the limit; RuntimeError when none are left."""
-    if (left := time_left()) <= 0:
+def _need_time(pause: float = 0) -> float:
+    """The seconds until the limit; RuntimeError when they are not above `pause`."""
+    if (left := time_left()) <= pause:
         raise RuntimeError("the time limit of the run is used up")
     return left
 
@@ -92,10 +92,10 @@ def _check_redirect(url: str, response: Any) -> None:
     if (
         url.startswith("https://")
         and isinstance(final_url, str)
-        and final_url.startswith("http://")
+        and not final_url.startswith("https://")
     ):
         response.close()
-        raise RuntimeError(f"{url}: redirect downgraded from https to http")
+        raise RuntimeError(f"{url}: redirect left https")
 
 
 def _read_piece(response: Any, size: int) -> bytes:
@@ -139,6 +139,7 @@ def _retry[T](attempt_once: Callable[[], T]) -> T:
             # URLError, timeout, reset, or a short read (IncompleteRead) during the body read
             if attempt == TRIES - 1:
                 raise
+        _need_time(pause)  # a sleep to the limit or past it leaves no time for the next try
         time.sleep(pause)
     raise AssertionError("unreachable: the last try returns or raises")
 
