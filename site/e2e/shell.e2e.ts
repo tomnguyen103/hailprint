@@ -649,3 +649,51 @@ test("a Ctrl-click on a search result keeps the focus in the dialog, and a count
   await expect(page.locator(".search-dialog")).toHaveCount(0);
   expect(page.context().pages()).toHaveLength(1);
 });
+
+/** A route change the way the app makes one, so the page does not reload. */
+async function goTo(page: Page, path: string) {
+  await page.evaluate((to) => {
+    history.pushState(null, "", to);
+    dispatchEvent(new PopStateEvent("popstate"));
+  }, path);
+}
+
+const STORM = "/storms/2026-08-28/map";
+const OTHER = "/storms/2026-06-02/map";
+
+test.describe("Map basemap assets (U-01)", () => {
+  test.use({ viewport: { width: 1280, height: 900 } });
+
+  test("the sprite and every glyph range come from the site, from zoom 7 to 15", async ({ page }) => {
+    test.skip(!existsSync("public/basemap.pmtiles"), "the map asks for glyphs only with a basemap file");
+    const external: string[] = [];
+    const bad: string[] = [];
+    const served: string[] = [];
+    page.on("request", (request) => {
+      const url = new URL(request.url());
+      if (url.protocol.startsWith("http") && url.hostname !== "localhost" && url.hostname !== "127.0.0.1") external.push(url.href);
+    });
+    page.on("response", (response) => {
+      const path = decodeURIComponent(new URL(response.url()).pathname);
+      if (!path.startsWith("/basemap/")) return;
+      // the dev server answers a missing file with the HTML shell
+      if (!response.ok() || (response.headers()["content-type"] ?? "").includes("text/html")) bad.push(path);
+      else served.push(path);
+    });
+    await page.goto(STORM);
+    await expect(page.locator(".map-frame .maplibregl-canvas")).toBeVisible();
+    await page.waitForLoadState("networkidle");
+    // the fit of the swath is near zoom 9: out past zoom 7, then in past zoom 15
+    for (const [button, clicks] of [["Zoom out", 3], ["Zoom in", 10]] as const) {
+      for (let i = 0; i < clicks; i++) {
+        await page.locator(".map-frame").getByRole("button", { name: button }).click();
+        await page.waitForTimeout(400);
+      }
+      await page.waitForLoadState("networkidle");
+    }
+    expect(external).toEqual([]);
+    expect(bad).toEqual([]);
+    expect(served.some((path) => path.startsWith("/basemap/sprites/v4/light"))).toBe(true);
+    expect(served.some((path) => path.startsWith("/basemap/fonts/"))).toBe(true);
+  });
+});
