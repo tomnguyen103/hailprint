@@ -700,6 +700,16 @@ def test_reports_read_the_dated_file_of_each_convective_day_of_the_window():
     ]
 
 
+@pytest.mark.parametrize(("clock", "ok"), [((14, 59), True), ((15, 0), False)])
+def test_a_404_of_the_present_day_is_a_fault_from_15z(clock, ok):
+    run_time = datetime(2026, 11, 3, *clock, tzinfo=UTC)
+
+    doc = answer(run_time, mrms(), busy(spc=days(today=_not_found())))
+
+    row = next(s for s in doc["now"]["sources"] if s["source"] == "spc-daily")
+    assert row["ok"] is ok
+
+
 def test_a_404_of_the_day_that_just_started_holds_no_report():
     run_time = datetime(2026, 11, 3, 12, 3, tzinfo=UTC)
     client = FakeMrms({_key(DAY, "20261103-120000"): grib(field(30.0))})

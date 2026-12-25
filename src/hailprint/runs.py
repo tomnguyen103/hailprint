@@ -103,7 +103,7 @@ def needs_power(storm_date: date, power_dir: Path, eaglei_dir: Path) -> bool:
         source = power.file_source(path)
         if source != odin.METADATA["source"]:
             return source is None  # a file with no source metadata is rebuilt
-        if not power.GAP_RULE.keys() <= {key.decode() for key in pq.read_schema(path).metadata}:
+        if power.old_gap_rule(path):
             return True
         return power.eaglei_window(storm_date, eaglei_dir) is not None
     except UNREADABLE:

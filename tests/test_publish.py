@@ -1177,7 +1177,7 @@ def test_sources_of_groups_by_source_and_product_with_sorted_dates():
 
 def test_the_site_service_rules_match_the_source_names():
     assert "hail" in publish.SPC_PRODUCT
-    assert HCAD_0528["source"] == "hcad"
+    assert parcels.METADATA["hcad_source"] == "hcad"
 
 
 def test_the_run_cap_of_the_pipeline_schema_matches_max_runs():

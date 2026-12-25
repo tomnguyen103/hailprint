@@ -118,7 +118,7 @@ def _read_wcm(path: Path) -> pd.DataFrame:
 
 
 def fetch_database(path: Path | None = None) -> Path:
-    """Return the cached zip; download it once to a per-process .tmp name and rename."""
+    """Return the cached zip; download it once to a .tmp sibling and rename."""
     path = Path(WCM_PATH if path is None else path)
     if path.exists():
         try:

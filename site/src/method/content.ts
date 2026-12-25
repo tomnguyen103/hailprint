@@ -78,7 +78,7 @@ export const METHOD_CONTENT: Record<MethodPage, Page> = {
       {
         kind: "list",
         items: [
-          "The pipeline masks sentinel cells -3 and -1 before any arithmetic.",
+          "The pipeline masks sentinel cells of -1 (no data) before any arithmetic, and it refuses a file with a cell of -3 (no radar coverage) in the crop.",
           "Every value is a radar-estimated hail size, not a ground measurement.",
         ],
       },

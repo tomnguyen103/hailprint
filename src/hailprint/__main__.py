@@ -475,7 +475,8 @@ def power_days(storm_dates: list[date], missing: bool = False) -> list[Path]:
     """One power file per storm date, from one source: EAGLE-I when it covers the window, else ODIN.
 
     With `missing`, the dates are the swath dates whose window has closed and that have no power
-    file, or whose power file comes from ODIN while the EAGLE-I year files now cover the window.
+    file, or an ODIN file of an old gap rule, or an ODIN file while an EAGLE-I value now lies in
+    the window.
     A date with no source is skipped and counted. An explicit date with no source stops the run
     with exit 1. A failed date does not stop the other dates. The run prints one line per failed
     date, then exits 1.
@@ -524,7 +525,7 @@ def power_days(storm_dates: list[date], missing: bool = False) -> list[Path]:
     if skipped:
         print(
             f"{skipped} date{'s' if skipped > 1 else ''} skipped "
-            "without an EAGLE-I file or an ODIN snapshot"
+            "without an EAGLE-I value or an ODIN snapshot in the window"
         )
     if tally.failed:
         raise ValueError(f"power failed for: {', '.join(d.isoformat() for d in tally.failed)}")

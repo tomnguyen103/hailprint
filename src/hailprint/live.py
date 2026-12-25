@@ -25,6 +25,7 @@ from hailprint.score import REPORT_SOURCE
 
 HOUR_PRODUCT = "MESH_Max_60min_00.50"
 WINDOW = timedelta(hours=24)
+NEW_DAY_WAIT = timedelta(hours=3)  # the time that SPC has to create the file of a new day
 DAYS_BACK = 2  # the UTC day folders that newest_key lists: today and the previous day
 SBW_FILE = "sbw_interval.geojson"
 SHARE_DECIMALS = 4
@@ -206,12 +207,16 @@ def window_reports(
 
 
 def _spc_text(read: Future[str], deadline: float, day: date, now: datetime) -> str:
-    """The CSV text of one day. SPC answers 404 just after 12Z, before the new day has a file."""
+    """The CSV text of one day. SPC answers 404 just after 12Z, before the new day has a file.
+
+    Later than NEW_DAY_WAIT, a 404 is a fault: no row would read as no report.
+    """
     try:
         return _read(read, deadline)
     except urllib.error.HTTPError as exc:
-        # a finished day always has a file, so its 404 is a fault
-        if exc.code != 404 or day != convective_date_of(now):
+        if exc.code != 404 or not (
+            convective_date_of(now - NEW_DAY_WAIT) < day == convective_date_of(now)
+        ):
             raise
         return ",".join(reports.REQUIRED) + "\n"
 

@@ -212,6 +212,12 @@ def file_source(path: Path) -> str | None:
     return None if value is None else value.decode()
 
 
+def old_gap_rule(path: Path) -> bool:
+    """True when an ODIN power file does not name the present gap rule."""
+    metadata = pq.read_schema(path).metadata or {}
+    return any(metadata.get(key.encode()) != rule.encode() for key, rule in GAP_RULE.items())
+
+
 def share_out(frame: pd.DataFrame) -> pd.Series:
     """Return `customers_out` over the MCC 2022 customers, at most 1; a null stays null.
 
