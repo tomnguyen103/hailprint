@@ -301,19 +301,21 @@ def all_days(
     later = sorted({d for d in index["storm_date"] if d >= wcm_end})
     with ThreadPoolExecutor(FETCH_THREADS) as pool:
         fetched = list(pool.map(lambda d: _daily_or_failure(d, resolved_cache_dir, today), later))
-        # SPC can add a report late. One batch per run, after the required days, so that a slow
-        # SPC cannot use up the time limit of the cloud run on optional requests.
+        failures = [r for r in fetched if isinstance(r, BadDay)]
+        # SPC can add a report late. One batch per run, after the required days, and none when a
+        # required day failed: a slow SPC must not use up the time limit of the cloud run.
+        # shortcut: the oldest due days go first, rotate them if 8 days ever fail each night
         due = [
             (i, d, text)
             for i, (d, text) in enumerate(zip(later, fetched, strict=True))
-            if isinstance(text, str)
+            if not failures
+            and isinstance(text, str)
             and (today - d).days in SECOND_FETCH_DAYS
             and not (resolved_cache_dir / f"{d:%y%m%d}.final").exists()
         ][:FETCH_THREADS]
         again = pool.map(lambda x: _second_fetch(x[1], x[2], resolved_cache_dir, today), due)
         for (i, _, _), text in zip(due, again, strict=True):
             fetched[i] = text
-    failures = [r for r in fetched if isinstance(r, BadDay)]
     if failures and len(failures) == len(later):
         raise failures[0]
     skipped = [d for d, r in zip(later, fetched, strict=True) if isinstance(r, BadDay)]

@@ -833,6 +833,18 @@ def test_second_fetches_follow_the_required_days_one_batch_per_run(tmp_path, mon
     assert old[0] not in calls
 
 
+def test_a_failed_required_day_leaves_out_the_second_fetches(tmp_path, monkeypatch):
+    """P-03: a slow SPC must not take the time limit twice."""
+    due = date(2026, 1, 5)
+    today = due + timedelta(days=EDGE)
+    fresh = today - timedelta(days=1)
+    _cached(tmp_path, due)
+    calls = _serve(monkeypatch, {due: THREE_HARRIS, fresh: urllib.error.URLError("timed out")})
+
+    _all_days(tmp_path, _index(due, fresh), today)
+    assert calls == [fresh]
+
+
 def test_all_days_never_marks_a_fresh_day_as_absent(tmp_path, monkeypatch):
     gone, there = date(2026, 1, 5), date(2026, 1, 6)
     not_found = urllib.error.HTTPError("u", 404, "Not Found", EmailMessage(), None)
