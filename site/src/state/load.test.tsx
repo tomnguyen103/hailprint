@@ -2,7 +2,8 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fetchJson, setFetch } from "../data/fetch";
-import { useLoad } from "./load";
+import { DataError } from "../data/types";
+import { type Load, useHeld, useLoad } from "./load";
 
 type Seen = { key: string; status: string; data: string | undefined };
 
@@ -133,4 +134,42 @@ describe("useLoad", () => {
       setFetch(null);
     }
   });
+});
+
+it("aborts the signal of a request when the reader leaves (S-01)", async () => {
+  vi.stubGlobal("document", {});
+  vi.stubGlobal("window", { setTimeout: () => 0, clearTimeout: () => {} });
+  let seen: AbortSignal | undefined;
+  function Probe() {
+    useLoad("k", (signal) => {
+      seen = signal;
+      return new Promise<string>(() => {});
+    });
+    return null;
+  }
+  const host = { firstChild: null, childNodes: [], namespaceURI: "http://www.w3.org/1999/xhtml" } as unknown as HTMLElement;
+  await act(() => render(h(Probe, {}), host));
+  await act(async () => {});
+  expect(seen?.aborted).toBe(false);
+  await act(() => render(null, host));
+  expect(seen?.aborted).toBe(true);
+  vi.unstubAllGlobals();
+});
+
+it("holds the data of the same date during a reload, and drops it after an error (U-11)", () => {
+  const seen: (string | null)[] = [];
+  const Probe = ({ load, date }: { load: Load<string>; date: string }) => {
+    seen.push(useHeld(load, date));
+    return null;
+  };
+  vi.stubGlobal("document", {});
+  const host = { firstChild: null, childNodes: [], namespaceURI: "http://www.w3.org/1999/xhtml" } as unknown as HTMLElement;
+  const show = (load: Load<string>, date = "2024-05-28") => act(() => render(h(Probe, { load, date }), host));
+  show({ status: "ready", data: "old" });
+  show({ status: "loading" });
+  show({ status: "loading" }, "2024-05-29");
+  show({ status: "error", error: new DataError("reports.geojson", "HTTP 500") });
+  show({ status: "loading" });
+  vi.unstubAllGlobals();
+  expect(seen).toEqual(["old", "old", null, null, null]);
 });

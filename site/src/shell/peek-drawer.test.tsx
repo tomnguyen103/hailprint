@@ -260,4 +260,20 @@ describe("PeekDrawer and shared radius store (US-01.1, US-01.2, US-01.4)", () =>
     expect(backdrops()).toBe(narrow ? 0 : 1);
     await act(() => render(null, host as unknown as HTMLElement));
   });
+
+  it("returns the focus to the last pick made while it stays open (U-08)", async () => {
+    const first = makeFakeElement("button");
+    const second = makeFakeElement("button");
+    const host = makeFakeElement("div");
+    const show = (open: boolean, title: string) =>
+      act(() => render(h(PeekDrawer, { open, title, onClose: () => {} }), host as unknown as HTMLElement));
+
+    first.focus();
+    await show(true, "Report #1");
+    second.focus();
+    await show(true, "Report #2");
+    await show(false, "Report detail");
+
+    expect(activeEl).toBe(second);
+  });
 });

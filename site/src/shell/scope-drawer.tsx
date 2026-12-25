@@ -2,25 +2,7 @@ import type { ComponentChildren, RefObject } from "preact";
 import { useEffect, useRef } from "preact/hooks";
 import "../styles/scope.css";
 import { useMedia } from "../state/media";
-import { useModalFocusTrap } from "./modal-focus";
-
-/** Close on Escape while `open` is true and the event was not already handled by an inner or top-bar overlay. */
-function useEscape(open: boolean, onClose: () => void): void {
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (event: KeyboardEvent) => {
-      if (event.defaultPrevented) return;
-      if (event.key === "Escape") {
-        event.preventDefault();
-        event.stopImmediatePropagation?.();
-        event.stopPropagation?.();
-        onClose();
-      }
-    };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, [open, onClose]);
-}
+import { useEscape, useModalFocusTrap } from "./modal-focus";
 
 /** Track whether the viewport is below the 1280 px docked sidebar breakpoint, and close an open drawer when crossing to >= 1280 px. */
 function useDrawerViewport(open: boolean, onClose: () => void): boolean {

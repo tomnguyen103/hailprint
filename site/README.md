@@ -42,10 +42,15 @@ CLI. The file is optional: the map draws paper and the county outlines when it i
 Git tracks `public/basemap.pmtiles` (`!site/public/basemap.pmtiles`) so Vercel deployments serve the basemap. The impact layers (warnings, power, and internet) draw across the 8 counties.
 Rerun `site/scripts/basemap.sh` after a change to the metro bbox, and on a new host, so the extract covers all 8 counties.
 
+The sprite and the glyphs come from `public/basemap/`, a copy from
+[protomaps/basemaps-assets](https://github.com/protomaps/basemaps-assets): `sprites/v4` (MIT, `sprites/LICENSE.md`,
+from tangrams/icons) and the ranges of Noto Sans Regular, Medium, and Italic that the labels of the extract use
+(SIL Open Font License, `fonts/OFL.txt`), 1.9 MB in total. MapLibre draws CJK text with a local font.
+
 ## Vercel
 
 The root `vercel.json` sets the fields: install `cd site && npm ci`, build
-`cd site && npm run build`, output `site/dist`, a `Content-Security-Policy` (`script-src 'self' blob:` with blocking `/theme-init.js` replacing inline boot JS; `connect-src` allows `'self'`, the one Supabase project host, and `https://protomaps.github.io`), and a rewrite of every path without a dot to `/index.html`. Because published data lives in the public Supabase Storage bucket (`VITE_DATA_BASE`), the Vercel build holds code only and git deployments are enabled for `main` (`git.deploymentEnabled.main: true` in `vercel.json`).
+`cd site && npm run build`, output `site/dist`, a `Content-Security-Policy` (`script-src 'self'` with blocking `/theme-init.js` replacing inline boot JS; `connect-src` allows `'self'` and the one Supabase project host; `form-action 'self'`), and a rewrite of every path without a dot to `/index.html`. Because published data lives in the public Supabase Storage bucket (`VITE_DATA_BASE`), the Vercel build holds code only and git deployments are enabled for `main` (`git.deploymentEnabled.main: true` in `vercel.json`).
 The same file sets the limit and the trigger of each function under `api/`, and the two schedules.
 Cloud schedules and bucket setup live in [docs/operations.md](../docs/operations.md).
 

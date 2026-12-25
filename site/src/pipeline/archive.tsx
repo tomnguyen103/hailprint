@@ -2,9 +2,10 @@ import type { ArchiveSummary } from "../data/types";
 import { EmptyState } from "../shell/states";
 import { coverageRows, type CoverageRow } from "./coverage";
 
-/** A whole percent; a share below 1 never reads 100. */
+/** A whole percent; a share below 1 never reads 100, and a share above 0 never reads 0. */
 export function sharePercent(share: number): number {
-  return share < 1 ? Math.min(99, Math.round(share * 100)) : 100;
+  if (share >= 1) return 100;
+  return share > 0 ? Math.max(1, Math.min(99, Math.round(share * 100))) : 0;
 }
 
 function cells(row: CoverageRow) {

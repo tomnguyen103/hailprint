@@ -1,13 +1,13 @@
 import { useCallback, useState } from "preact/hooks";
 import "../styles/storms.css";
-import { fetchJson } from "../data/fetch";
+import { DATA_BASE, fetchJson } from "../data/fetch";
 import { guardInternet, guardPower, guardReports } from "../data/guard";
 import type { InternetFile, PowerFile, Receipt, Storm, StormsIndex } from "../data/types";
 import { harrisPeak, reportTicks } from "../impact/series";
 import { TABS, TAB_LABELS, go, href, type Tab } from "../router";
 import { SubTabs } from "../shell/sub-tabs";
 import { useSelectedCounty } from "../state/county";
-import { useLoad } from "../state/load";
+import { useHeld, useLoad } from "../state/load";
 import { indexMaxRadiusKm } from "../state/radius";
 import { useStep } from "../time/use-step";
 import { DataPane } from "./data-pane";
@@ -41,19 +41,23 @@ export function Workspace({ index, storm, tab }: Props) {
   // The county of the power strip lives in the shared county store, apart from the step and the play state: a pick moves neither.
   const [fips, setFips] = useSelectedCounty();
   const powerFile = storm.files.power;
-  const power = useLoad<PowerFile | null>(powerFile === null ? "power:none" : `${index.run_time}:${powerFile}`, () =>
-    powerFile === null ? Promise.resolve(null) : fetchJson(powerFile, guardPower),
+  const power = useLoad<PowerFile | null>(powerFile === null ? "power:none" : `${index.run_time}:${powerFile}`, (signal) =>
+    powerFile === null ? Promise.resolve(null) : fetchJson(powerFile, guardPower, DATA_BASE, signal),
   );
   const internetFile = storm.files.internet;
-  const internet = useLoad<InternetFile | null>(internetFile === null ? "internet:none" : `${index.run_time}:${internetFile}`, () =>
-    internetFile === null ? Promise.resolve(null) : fetchJson(internetFile, guardInternet),
+  const internet = useLoad<InternetFile | null>(internetFile === null ? "internet:none" : `${index.run_time}:${internetFile}`, (signal) =>
+    internetFile === null ? Promise.resolve(null) : fetchJson(internetFile, guardInternet, DATA_BASE, signal),
   );
-  const reports = useLoad(`${index.run_time}:${storm.files.reports}`, () => fetchJson(storm.files.reports, guardReports));
-  const firstReportStep = reports.status === "ready" ? (reportTicks(reports.data)[0]?.step ?? null) : null;
+  const reports = useLoad(`${index.run_time}:${storm.files.reports}`, (signal) =>
+    fetchJson(storm.files.reports, guardReports, DATA_BASE, signal),
+  );
+  // held: a reload of the same date must not move the default step
+  const heldReports = useHeld(reports, storm.storm_date);
+  const firstReportStep = heldReports === null ? null : (reportTicks(heldReports)[0]?.step ?? null);
   // The map opens at the Harris power peak when the file is valid, else the earliest SPC report step, else step 48.
   const { step, setStep } = useStep(
     storm.storm_date,
-    harrisPeak(power.status === "ready" ? power.data : null),
+    harrisPeak(useHeld(power, storm.storm_date)),
     firstReportStep,
   );
   const spcCsv = `${storm.storm_date.slice(2, 4)}${storm.storm_date.slice(5, 7)}${storm.storm_date.slice(8, 10)}.csv`;
@@ -120,7 +124,7 @@ export function Workspace({ index, storm, tab }: Props) {
           Dates
         </button>
       </div>
-      <ScopeSidebar storms={index.storms} current={storm} open={datesOpen} onClose={closeDates} />
+      <ScopeSidebar storms={index.storms} current={storm} tab={tab} open={datesOpen} onClose={closeDates} />
       <div>
         <h1 class="visually-hidden">Storms, {storm.storm_date}</h1>
         {caseStudies.length > 0 ? (

@@ -17,6 +17,9 @@ export const METRO_COUNTIES: readonly (readonly [string, string])[] = [
   ["48071", "Chambers"],
 ] as const;
 
+/** The size classes in ruler order: `swath.SIZE_CLASSES_MM` and `RULER` hold the same seven. */
+export const SIZE_CLASSES_MM = [19.05, 25.4, 31.75, 38.1, 44.45, 50.8, 63.5] as const;
+
 /** A storm date as the path and the index carry it. The guards and the router share it. */
 export const DATE = /^\d{4}-\d{2}-\d{2}$/;
 

@@ -61,15 +61,19 @@ interface Props {
 /** Render the per-file provenance and data receipt pane for a storm date. */
 export function DataPane({ storm, runTime, reports, power, internet, fips, onCounty }: Props) {
   const keyOf = (file: string) => `data:${runTime}:${file}`;
-  const swath = useLoad<SwathFile>(keyOf(storm.files.swath), () => fetchJson(storm.files.swath, guardSwath));
-  const pairs = useLoad(keyOf(storm.files.pairs), () => fetchJson(storm.files.pairs, guardPairs));
+  const swath = useLoad<SwathFile>(keyOf(storm.files.swath), (signal) =>
+    fetchJson(storm.files.swath, guardSwath, DATA_BASE, signal),
+  );
+  const pairs = useLoad(keyOf(storm.files.pairs), (signal) =>
+    fetchJson(storm.files.pairs, guardPairs, DATA_BASE, signal),
+  );
   const warningsFile = storm.files.warnings;
-  const warnings = useLoad<WarningsFile | null>(warningsFile === null ? "data:warnings:none" : keyOf(warningsFile), () =>
-    warningsFile === null ? Promise.resolve(null) : fetchJson(warningsFile, guardWarnings),
+  const warnings = useLoad<WarningsFile | null>(warningsFile === null ? "data:warnings:none" : keyOf(warningsFile), (signal) =>
+    warningsFile === null ? Promise.resolve(null) : fetchJson(warningsFile, guardWarnings, DATA_BASE, signal),
   );
   const zipFile = storm.files.zip_counts;
-  const zipCounts = useLoad<ZipCounts | null>(zipFile === null ? "data:zips:none" : keyOf(zipFile), () =>
-    zipFile === null ? Promise.resolve(null) : fetchJson(zipFile, guardZipCounts),
+  const zipCounts = useLoad<ZipCounts | null>(zipFile === null ? "data:zips:none" : keyOf(zipFile), (signal) =>
+    zipFile === null ? Promise.resolve(null) : fetchJson(zipFile, guardZipCounts, DATA_BASE, signal),
   );
   const swathReceipt = swath.status === "ready" && swath.data !== null ? swath.data.receipt : null;
   const warningsReceipt = warnings.status === "ready" && warnings.data !== null ? warnings.data.receipt : null;

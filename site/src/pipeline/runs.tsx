@@ -62,11 +62,11 @@ export function Runs({ runs }: { runs: PipelineRun[] }) {
                 const skipped = skippedTotal(r.skipped_layers);
                 return (
                   <tr key={r.run_time}>
-                    <td>
+                    <th scope="row">
                       <button type="button" class="row-pick mono" aria-pressed={r === run} onClick={() => setPicked(r.run_time)}>
                         {r.run_time}
                       </button>
-                    </td>
+                    </th>
                     <td class="num">{r.package_version}</td>
                     <td class="num">{r.storm_dates.length}</td>
                     <td class="num">{r.file_count}</td>

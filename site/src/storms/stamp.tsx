@@ -66,7 +66,7 @@ export function Stamp({ storm, reports, step, indexReceipt, datesOpen = false, o
     reports.status === "ready"
       ? `reports within 50 km of Harris County in ${hours.length} of ${CELLS} hours`
       : reports.status === "error"
-        ? "report hours not available"
+        ? "reports not available"
         : "report hours loading";
   const label = `Storm window 12Z to 12Z, ${coverage}${marked === null ? "" : `, map time in the ${HOUR_LABELS[marked]} hour`}`;
   return (
@@ -98,7 +98,7 @@ export function Stamp({ storm, reports, step, indexReceipt, datesOpen = false, o
             <span class="mono">{hours.length}</span> of {CELLS} hours with a report within 50 km
           </>
         ) : reports.status === "error" ? (
-          "report hours not available"
+          "reports not available"
         ) : (
           "report hours loading"
         )}

@@ -2,12 +2,9 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef } from "preact/hooks";
 import type { Receipt } from "../data/types";
-import { useMedia } from "../state/media";
-import { useModalFocusTrap } from "./modal-focus";
+import { PHONE, useMedia } from "../state/media";
+import { useEscape, useModalFocusTrap } from "./modal-focus";
 import { ReceiptList } from "./receipt-list";
-
-/** Below this width the drawer covers the page, so it acts as a modal. */
-const COVERS_PAGE = "(width < 768px)";
 
 type Props = {
   open: boolean;
@@ -23,34 +20,26 @@ type Props = {
 export function PeekDrawer({ open, title, subtitle, receipt, file = "pairs.json", onClose, children }: Props) {
   const drawerRef = useRef<HTMLElement>(null);
   const openerRef = useRef<{ focus?: () => void } | null>(null);
-  const onCloseRef = useRef(onClose);
-  onCloseRef.current = onClose;
+
+  // A new title is a new pick while the drawer stays open. This effect runs before the drawer takes the focus.
+  useEffect(() => {
+    if (!open || typeof document === "undefined") return;
+    const active = document.activeElement as HTMLElement | null;
+    if (active && active !== drawerRef.current && !drawerRef.current?.contains?.(active)) openerRef.current = active;
+  }, [open, title]);
 
   useEffect(() => {
     if (!open) return;
-    const active =
-      typeof document !== "undefined" ? (document.activeElement as { focus?: () => void } | null) : null;
-    openerRef.current = active && active !== drawerRef.current ? active : null;
     drawerRef.current?.focus?.();
-    const onKey = (event: KeyboardEvent) => {
-      if (event.defaultPrevented) return;
-      if (event.key === "Escape") {
-        event.preventDefault();
-        event.stopImmediatePropagation?.();
-        event.stopPropagation?.();
-        onCloseRef.current();
-      }
-    };
-    const hasDocEvents = typeof document !== "undefined" && typeof document.addEventListener === "function";
-    if (hasDocEvents) document.addEventListener("keydown", onKey);
     return () => {
-      if (hasDocEvents) document.removeEventListener("keydown", onKey);
       openerRef.current?.focus?.();
       openerRef.current = null;
     };
   }, [open]);
+  useEscape(open, onClose);
 
-  const coversPage = useMedia(COVERS_PAGE);
+  // below the phone width the drawer covers the page, so it acts as a modal
+  const coversPage = useMedia(PHONE);
   const modal = open && coversPage;
   useModalFocusTrap(modal, drawerRef);
 

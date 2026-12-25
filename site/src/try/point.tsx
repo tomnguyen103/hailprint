@@ -102,11 +102,11 @@ function noDataText(dates: number): string {
   return dates === 0 ? "" : ` (no data for ${dates} ${dates === 1 ? "date" : "dates"})`;
 }
 
-function renderCellError(label: string, err: DataError, onRetry: () => void) {
+function renderCellError(label: string, date: string, err: DataError, onRetry: () => void) {
   return (
     <span>
       {label} off ({err.message}){" "}
-      <button type="button" class="button button-small" onClick={onRetry}>
+      <button type="button" class="button button-small" aria-label={`Retry ${err.file} for ${date}`} onClick={onRetry}>
         Retry
       </button>
     </span>
@@ -211,7 +211,7 @@ export function PointCheck({ index }: { index: StormsIndex }) {
   const pinnedCountyName = useMemo(() => {
     if (pinnedFips === null || outlines === null) return null;
     const feat = outlines.features.find(
-      (f) => String(f.properties?.["fips"] ?? f.properties?.["GEOID"]) === pinnedFips,
+      (f) => f.properties?.["fips"] === pinnedFips,
     );
     return feat?.properties?.["name"] ? `${String(feat.properties["name"])} County` : `County ${pinnedFips}`;
   }, [pinnedFips, outlines]);
@@ -279,6 +279,7 @@ export function PointCheck({ index }: { index: StormsIndex }) {
     [rows, filterMode, stormIdxByDate, swaths.itemErrors, reportsAll.itemErrors, warningsAll.itemErrors, powerAll.itemErrors, internetAll.itemErrors],
   );
   const swathGaps = swaths.itemErrors.filter((e) => e !== null).length;
+  const powerGaps = rows.filter((r) => (r.powerPeak?.peakOut ?? null) === null).length;
   const activeCount = useMemo(() => rows.filter((r) => r.hasActivityNearPin).length, [rows]);
 
   const countyError = metro.status === "error" ? metro : null;
@@ -347,11 +348,12 @@ export function PointCheck({ index }: { index: StormsIndex }) {
                       <span class="mono">{percentText(summary.worstPowerPeak.peakShare)}</span> (
                       <span class="mono">{summary.worstPowerPeak.stormDate}</span>)
                     </>
-                  ) : countyError !== null ? (
-                    "no data"
+                  ) : powerGaps === rows.length ? (
+                    `no data for ${powerGaps} ${powerGaps === 1 ? "date" : "dates"}`
                   ) : (
                     "none"
                   )}
+                  {powerGaps < rows.length ? noDataText(powerGaps) : ""}
                   {summary.deepestInternetTrough ? (
                     <>
                       {" \u00b7 "}trough{" "}
@@ -426,7 +428,7 @@ export function PointCheck({ index }: { index: StormsIndex }) {
                       const internetErr = rowIdx >= 0 ? (internetAll.itemErrors[rowIdx] ?? null) : null;
                       return (
                         <tr key={row.stormDate} data-active={row.hasActivityNearPin}>
-                          <td class="point-date-cell">
+                          <th scope="row" class="point-date-cell">
                             <Link
                               class="mono"
                               href={href({ area: "storms", date: row.stormDate, tab: "map", step: jumpStep })}
@@ -437,32 +439,33 @@ export function PointCheck({ index }: { index: StormsIndex }) {
                               type="button"
                               class="button button-small"
                               aria-pressed={previewDate === row.stormDate}
+                              aria-label={`Preview ${row.stormDate} on the map`}
                               onClick={() => setPreviewDate(row.stormDate)}
                             >
                               Preview
                             </button>
-                          </td>
+                          </th>
                           <td>
-                            {swathErr ? renderCellError("Swath", swathErr, swaths.retry) : renderSwathCell(row)}
+                            {swathErr ? renderCellError("Swath", row.stormDate, swathErr, swaths.retry) : renderSwathCell(row)}
                           </td>
                           <td class="mono">
                             {reportsErr
-                              ? renderCellError("Reports", reportsErr, reportsAll.retry)
+                              ? renderCellError("Reports", row.stormDate, reportsErr, reportsAll.retry)
                               : renderReportsCell(row)}
                           </td>
                           <td>
                             {warningsErr
-                              ? renderCellError("Warnings", warningsErr, warningsAll.retry)
+                              ? renderCellError("Warnings", row.stormDate, warningsErr, warningsAll.retry)
                               : renderWarningsCell(row)}
                           </td>
                           <td class="mono">
                             {powerErr
-                              ? renderCellError("Power", powerErr, powerAll.retry)
+                              ? renderCellError("Power", row.stormDate, powerErr, powerAll.retry)
                               : renderPowerCell(row)}
                           </td>
                           <td class="mono">
                             {internetErr
-                              ? renderCellError("Internet", internetErr, internetAll.retry)
+                              ? renderCellError("Internet", row.stormDate, internetErr, internetAll.retry)
                               : renderInternetCell(row)}
                           </td>
                           <td>

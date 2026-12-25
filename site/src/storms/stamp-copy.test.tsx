@@ -134,7 +134,7 @@ describe("Stamp copy feedback & UI polish contracts (US-16.1, US-16.2, US-16.3)"
 
   it.each([
     [{ status: "loading" } as const, "report hours loading"],
-    [{ status: "error", error: new Error("HTTP 500") } as never, "report hours not available"],
+    [{ status: "error", error: new Error("HTTP 500") } as never, "reports not available"],
   ])("states no hour count before the reports file is ready", async (reports, text) => {
     const host = makeFakeElement("div");
     await act(() =>

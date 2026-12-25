@@ -13,7 +13,7 @@ export function MapNote({ basemap, parts }: { basemap: boolean; parts: Record<st
       {off.map(([name, part]) => (
         <span key={name}>
           {name} off.{" "}
-          <button type="button" class="button button-small" onClick={part.retry}>
+          <button type="button" class="button button-small" aria-label={`Retry ${name}`} onClick={part.retry}>
             Retry
           </button>{" "}
         </span>

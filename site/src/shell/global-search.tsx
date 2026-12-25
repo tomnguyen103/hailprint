@@ -1,9 +1,10 @@
-import { useEffect, useId, useMemo, useRef, useState } from "preact/hooks";
+import { createContext } from "preact";
+import { useContext, useEffect, useId, useMemo, useRef, useState } from "preact/hooks";
 import type { Storm } from "../data/types";
 import { go } from "../router";
 import { setSelectedCounty } from "../state/county";
 import { SearchIcon } from "./icons";
-import { useModalFocusTrap } from "./modal-focus";
+import { useEscape, useModalFocusTrap } from "./modal-focus";
 import {
   RECENT_KEY,
   buildSearchItems,
@@ -16,6 +17,9 @@ import {
 export { RECENT_KEY, type GlobalSearchItem };
 
 const EMPTY_STORMS: readonly Storm[] = [];
+
+/** The load state of storms.json; the app provides it, and the search names a list that has no storm dates yet. */
+export const IndexStatus = createContext<"loading" | "error" | "ready">("ready");
 
 function isEditableTarget(target: EventTarget | null): boolean {
   if (!target || typeof target !== "object") return false;
@@ -44,6 +48,9 @@ export function GlobalSearch({ storms = EMPTY_STORMS }: { storms?: readonly Stor
   const inputRef = useRef<HTMLInputElement>(null);
   const dialogId = useId();
   const listboxId = useId();
+  const indexStatus = useContext(IndexStatus);
+  const stormNote =
+    indexStatus === "ready" ? "" : indexStatus === "loading" ? "Storm dates still load." : "Storm dates are not available.";
 
   useModalFocusTrap(open, dialogRef);
 
@@ -91,19 +98,6 @@ export function GlobalSearch({ storms = EMPTY_STORMS }: { storms?: readonly Stor
   useEffect(() => {
     if (!open) return;
     inputRef.current?.focus?.();
-    const onKey = (event: KeyboardEvent) => {
-      if (event.defaultPrevented) return;
-      if (event.key === "Escape") {
-        event.preventDefault();
-        event.stopImmediatePropagation?.();
-        event.stopPropagation?.();
-        setOpen(false);
-        setQuery("");
-        triggerRef.current?.focus?.();
-      }
-    };
-    document.addEventListener("keydown", onKey, true);
-    return () => document.removeEventListener("keydown", onKey, true);
   }, [open]);
 
   const close = () => {
@@ -111,6 +105,7 @@ export function GlobalSearch({ storms = EMPTY_STORMS }: { storms?: readonly Stor
     setQuery("");
     triggerRef.current?.focus?.();
   };
+  useEscape(open, close);
 
   const selectItem = (item: GlobalSearchItem) => {
     setRecentIds((prev) => pushRecentId(prev, item.id));
@@ -195,11 +190,16 @@ export function GlobalSearch({ storms = EMPTY_STORMS }: { storms?: readonly Stor
               </button>
             </div>
             <p class="visually-hidden" role="status">
-              {groups.length === 0 ? "No matches" : ""}
+              {stormNote || (groups.length === 0 ? "No matches" : "")}
             </p>
+            {stormNote ? (
+              <div class="search-empty" aria-hidden="true">
+                {stormNote}
+              </div>
+            ) : null}
             <div id={listboxId} class="search-results" role="listbox" aria-label="Search results">
               {groups.length === 0 ? (
-                <div class="search-empty" aria-hidden="true">No matches</div>
+                stormNote ? null : <div class="search-empty" aria-hidden="true">No matches</div>
               ) : (
                 groups.map((group) => {
                   const groupHeadingId = `${listboxId}-group-${group.key}`;

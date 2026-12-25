@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { Storm } from "../data/types";
-import { href } from "../router";
+import { href, type Tab } from "../router";
 import { Link } from "../shell/link";
 import { ScopeDrawer } from "../shell/scope-drawer";
 import { groupByYear, impactChips } from "./select";
@@ -8,6 +8,8 @@ import { groupByYear, impactChips } from "./select";
 interface Props {
   storms: Storm[];
   current: Storm;
+  /** The storm tab that a date link keeps; the map step drops. */
+  tab?: Tab;
   open: boolean;
   onClose: () => void;
 }
@@ -16,7 +18,7 @@ interface Props {
  * The page tree of storm dates. Docked at 1280 px and up; an overlay opened from the
  * scope bar between 768 and 1279 px; a sheet opened from the stamp below 768 px.
  */
-export function ScopeSidebar({ storms, current, open, onClose }: Props) {
+export function ScopeSidebar({ storms, current, tab, open, onClose }: Props) {
   const nav = useRef<HTMLElement>(null);
   const groups = groupByYear(storms);
   const newestYear = groups[0]?.year ?? "";
@@ -96,15 +98,17 @@ export function ScopeSidebar({ storms, current, open, onClose }: Props) {
                 return (
                   <li key={storm.storm_date}>
                     <Link
-                      href={href({ area: "storms", date: storm.storm_date })}
+                      href={href({ area: "storms", date: storm.storm_date, tab })}
                       aria-current={active ? "page" : undefined}
                       onClick={onClose}
                     >
                       <span class="scope-row-top">
                         <span class="mono">{storm.storm_date}</span>
                         <span class="badge" title="Reports in Harris County">
-                          {storm.report_count ?? "\u2013"}
-                          <span class="visually-hidden"> reports in Harris County</span>
+                          {storm.report_count ?? "no data"}
+                          <span class="visually-hidden">
+                            {storm.report_count === null ? " on reports in Harris County" : " reports in Harris County"}
+                          </span>
                         </span>
                       </span>
                       {chips.length > 0 ? (

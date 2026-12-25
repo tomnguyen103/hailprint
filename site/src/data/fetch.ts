@@ -10,9 +10,19 @@ export const MAX_IN_FLIGHT = 6;
 let inFlight = 0;
 const waitQueue: Array<() => void> = [];
 
-function waitForSlot(): Promise<void> {
-  return new Promise<void>((resolve) => {
-    waitQueue.push(resolve);
+/** Wait for a free slot; a caller that leaves gives up its place in the queue. */
+function waitForSlot(signal?: AbortSignal): Promise<void> {
+  return new Promise<void>((resolve, reject) => {
+    const take = () => {
+      signal?.removeEventListener("abort", leave);
+      resolve();
+    };
+    const leave = () => {
+      waitQueue.splice(waitQueue.indexOf(take), 1);
+      reject(signal!.reason);
+    };
+    waitQueue.push(take);
+    signal?.addEventListener("abort", leave, { once: true });
   });
 }
 
@@ -29,14 +39,22 @@ export type Fetch = (input: string, init?: RequestInit) => Promise<Response>;
 
 let impl: Fetch | null = null;
 
+interface Entry {
+  promise: Promise<unknown>;
+  /** Callers that still want the answer. A caller without a signal never leaves. */
+  readers: number;
+  controller: AbortController;
+  settled: boolean;
+}
+
 // shortcut: In-memory fetchJson cache holds storm JSON for one index.run_time; upgrade to LRU cap if published archive exceeds 200 storms.
-let responseCache = new WeakMap<object, Map<string, Promise<unknown>>>();
+let responseCache = new WeakMap<object, Map<string, Entry>>();
 let cacheScope: string | null = null;
 
-function cacheForGuard(guard: (value: unknown) => unknown): Map<string, Promise<unknown>> {
+function cacheForGuard(guard: (value: unknown) => unknown): Map<string, Entry> {
   let byUrl = responseCache.get(guard);
   if (byUrl === undefined) {
-    byUrl = new Map<string, Promise<unknown>>();
+    byUrl = new Map<string, Entry>();
     responseCache.set(guard, byUrl);
   }
   return byUrl;
@@ -72,28 +90,48 @@ export function resolveDataBase(envBase: string | undefined): string {
 
 export const DATA_BASE = resolveDataBase(import.meta.env.VITE_DATA_BASE);
 
-/** Fetch `url` with a timeout of `timeoutMs` (15 s by default), map network/HTTP/JSON errors to `DataError(label, ...)`, and validate with `guard`. */
+/**
+ * Fetch `url` with a timeout of `timeoutMs` (15 s by default), map network/HTTP/JSON errors to `DataError(label, ...)`, and validate with `guard`.
+ * An abort of `signal` rejects with its reason, not with a DataError.
+ */
 export async function fetchUrlJson<T>(
   url: string,
   label: string,
   guard: (value: unknown) => T,
   timeoutMs = FETCH_TIMEOUT_MS,
+  signal?: AbortSignal,
 ): Promise<T> {
+  signal?.throwIfAborted();
   const run = impl ?? fetch;
   if (inFlight < MAX_IN_FLIGHT) {
     inFlight += 1;
   } else {
-    await waitForSlot();
+    await waitForSlot(signal);
+    // the abort can fire after the slot passed on and before this line runs
+    if (signal?.aborted) {
+      releaseSlot();
+      throw signal.reason;
+    }
   }
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  const leave = () => controller.abort();
+  signal?.addEventListener("abort", leave, { once: true });
+  let timedOut = false;
+  const timer = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, timeoutMs);
+  const lost = (error: unknown) => {
+    signal?.throwIfAborted();
+    return new DataError(label, timedOut ? `timed out after ${timeoutMs / 1000} s` : `network error, ${String(error)}`);
+  };
   let body: unknown;
   try {
     let response: Response;
     try {
       response = await run(url, { signal: controller.signal });
     } catch (error) {
-      throw new DataError(label, `network error, ${String(error)}`);
+      throw lost(error);
     }
     if (!response.ok) throw new DataError(label, `HTTP ${response.status}`);
     const len = response.headers?.get?.("content-length");
@@ -125,40 +163,63 @@ export async function fetchUrlJson<T>(
       }
     } catch (error) {
       if (error instanceof DataError) throw error;
-      if (controller.signal.aborted) {
-        throw new DataError(label, `network error, ${String(error)}`);
-      }
-      throw new DataError(label, "body is not JSON");
+      // only a parse failure is a SyntaxError; all else is a lost read
+      if (error instanceof SyntaxError && !controller.signal.aborted) throw new DataError(label, "body is not JSON");
+      throw lost(error);
     }
   } finally {
     clearTimeout(timer);
+    signal?.removeEventListener("abort", leave);
     releaseSlot();
   }
   return guard(body);
 }
 
-/** Fetch `<base><path>` and pass the parsed body through `guard`. Immutable `storms/` payloads cache per `(guard, url)` within one `run_time` scope. */
+/**
+ * Fetch `<base><path>` and pass the parsed body through `guard`. Immutable `storms/` payloads cache per `(guard, url)` within one `run_time` scope.
+ * A cached request aborts only when the last caller that gave a `signal` leaves and no other caller holds it.
+ */
 export function fetchJson<T>(
   path: string,
   guard: (value: unknown) => T,
   base = DATA_BASE,
+  signal?: AbortSignal,
 ): Promise<T> {
   const file = path.slice(path.lastIndexOf("/") + 1);
-  const url = base + path;
-  const cacheable = path.startsWith("storms/");
-  if (cacheable) {
-    const cached = responseCache.get(guard)?.get(url);
-    if (cached !== undefined) return cached as Promise<T>;
+  if (!path.startsWith("storms/")) return fetchUrlJson(base + path, file, guard, FETCH_TIMEOUT_MS, signal);
+  if (signal?.aborted) return Promise.reject(signal.reason);
+  // the run time in the URL passes by a copy of the old publish in the HTTP cache
+  const url = base + path + (cacheScope === null ? "" : `?v=${encodeURIComponent(cacheScope)}`);
+  const byUrl = cacheForGuard(guard);
+  let entry = byUrl.get(url);
+  if (entry === undefined) {
+    const controller = new AbortController();
+    const promise = fetchUrlJson(url, file, guard, FETCH_TIMEOUT_MS, controller.signal);
+    const made: Entry = { promise, controller, readers: 0, settled: false };
+    byUrl.set(url, made);
+    void promise.then(
+      () => {
+        made.settled = true;
+      },
+      () => {
+        if (byUrl.get(url) === made) byUrl.delete(url);
+      },
+    );
+    entry = made;
   }
-  const promise = fetchUrlJson(url, file, guard);
-  if (cacheable) {
-    const byUrl = cacheForGuard(guard);
-    byUrl.set(url, promise);
-    void promise.then(undefined, () => {
-      if (byUrl.get(url) === promise) byUrl.delete(url);
-    });
-  }
-  return promise;
+  const held = entry;
+  held.readers += 1;
+  signal?.addEventListener(
+    "abort",
+    () => {
+      held.readers -= 1;
+      if (held.readers > 0 || held.settled) return;
+      if (byUrl.get(url) === held) byUrl.delete(url);
+      held.controller.abort();
+    },
+    { once: true },
+  );
+  return held.promise as Promise<T>;
 }
 
 export const STALE: unique symbol = Symbol("stale");

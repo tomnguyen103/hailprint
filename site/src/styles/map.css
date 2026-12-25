@@ -435,6 +435,10 @@
   font-weight: 600;
 }
 
+.county-row[aria-pressed="true"]:focus-visible {
+  outline-color: var(--primary);
+}
+
 .county-row .mono {
   font-variant-numeric: tabular-nums;
 }

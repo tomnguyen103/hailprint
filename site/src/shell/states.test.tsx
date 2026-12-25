@@ -1,7 +1,8 @@
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { LoadingState } from "./states";
+import { DataError } from "../data/types";
+import { ErrorState, LoadingState } from "./states";
 
 interface FakeDomNode {
   nodeType: number;
@@ -28,6 +29,7 @@ function makeFakeElement(tag: string, text = ""): FakeDomNode {
     setAttribute(k: string, v: unknown) {
       el[k] = v;
     },
+    addEventListener() {},
     removeAttribute(k: string) {
       delete el[k];
     },
@@ -138,6 +140,29 @@ describe("LoadingState (US-01.4, US-04.1, US-04.2)", () => {
     const busy = findDomNodes(host, (n) => n["aria-busy"] === "true")[0]!;
     expect(String(busy["class"] ?? "")).toContain(`skeleton-${shape}`);
     expect(busy["aria-busy"]).toBe("true");
+    await act(() => render(null, host as unknown as HTMLElement));
+  });
+});
+
+describe("ErrorState (U-10)", () => {
+  beforeEach(() => {
+    vi.stubGlobal("document", {
+      createElement: (tag: string) => makeFakeElement(tag),
+      createElementNS: (_ns: string, tag: string) => makeFakeElement(tag),
+      createTextNode: (text: string) => makeFakeElement("#text", text),
+    });
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("names the file in the accessible name of Retry", async () => {
+    const host = makeFakeElement("div");
+    await act(() => render(h(ErrorState, { error: new DataError("pairs.json", "HTTP 500"), onRetry: () => {} }), host as unknown as HTMLElement));
+    const button = findDomNodes(host, (n) => n.tagName === "BUTTON")[0]!;
+    expect(domText(button)).toBe("Retry");
+    expect(button["aria-label"]).toBe("Retry pairs.json");
     await act(() => render(null, host as unknown as HTMLElement));
   });
 });

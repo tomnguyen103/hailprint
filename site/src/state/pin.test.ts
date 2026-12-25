@@ -2,6 +2,7 @@ import type { FeatureCollection, MultiPolygon } from "geojson";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   METRO_PRESETS,
+  carryPick,
   clearPin,
   getPinState,
   locateUser,
@@ -10,6 +11,7 @@ import {
   setPinCounties,
   setPinRadiusKm,
   setPresetPin,
+  takePick,
 } from "./pin";
 
 beforeEach(() => {
@@ -238,5 +240,15 @@ describe("locateUser geolocation lifecycle and error handling (US-01.4, US-01.5)
     expect(getPinState().geoStatus).toBe("idle");
     expect(getPinState().reason).toBeNull();
     expect(getPinState().pin).toBeNull();
+  });
+});
+
+describe("the one-shot map pick (U-05)", () => {
+  it("is read once and leaves the pin alone", () => {
+    setPresetPin("downtown");
+    carryPick("2024-05-16", [-95.43, 30.05]);
+    expect(takePick()).toEqual({ date: "2024-05-16", lngLat: [-95.43, 30.05] });
+    expect(takePick()).toBeNull();
+    expect(getPinState().pin?.lngLat).toEqual(METRO_PRESETS[0]!.lngLat);
   });
 });

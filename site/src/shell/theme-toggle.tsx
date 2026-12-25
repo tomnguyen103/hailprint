@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from "preact/hooks";
 import { useTheme } from "../state/theme";
 import type { Selection } from "../theme";
+import { useEscape } from "./modal-focus";
 import { CheckIcon, MonitorIcon, MoonIcon, SunIcon } from "./icons";
 
 const OPTIONS: readonly { value: Selection; label: string }[] = [
@@ -30,16 +31,7 @@ export function ThemeToggle() {
     itemRefs.current[currentIdx >= 0 ? currentIdx : 0]?.focus?.();
 
     const onKey = (event: KeyboardEvent) => {
-      if (event.defaultPrevented) return;
-      if (event.key === "Escape") {
-        event.preventDefault();
-        event.stopImmediatePropagation?.();
-        event.stopPropagation?.();
-        setOpen(false);
-        triggerRef.current?.focus?.();
-      } else if (event.key === "Tab") {
-        setOpen(false);
-      }
+      if (!event.defaultPrevented && event.key === "Tab") setOpen(false);
     };
     const onMouseDown = (event: MouseEvent) => {
       const target = event.target as Node | null;
@@ -54,6 +46,11 @@ export function ThemeToggle() {
       document.removeEventListener("mousedown", onMouseDown);
     };
   }, [open, pref]);
+
+  useEscape(open, () => {
+    setOpen(false);
+    triggerRef.current?.focus?.();
+  });
 
   const choose = (value: Selection) => {
     set(value);

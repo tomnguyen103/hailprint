@@ -46,8 +46,8 @@ function guardAnswer(value: unknown): LiveData {
   };
 }
 
-export function loadLive(): Promise<LiveData> {
-  return fetchUrlJson(LIVE_URL, "api/live", guardAnswer, LIVE_TIMEOUT_MS);
+export function loadLive(signal?: AbortSignal): Promise<LiveData> {
+  return fetchUrlJson(LIVE_URL, "api/live", guardAnswer, LIVE_TIMEOUT_MS, signal);
 }
 
 /**

@@ -176,6 +176,10 @@
   font-weight: 500;
 }
 
+.table tbody th[scope="row"].num {
+  font-family: var(--font-mono);
+}
+
 .table tbody tr:hover {
   background: var(--surface-muted);
 }
@@ -457,6 +461,11 @@
 
   .class-pick {
     min-width: 44px;
+  }
+
+  .zip-search,
+  .data-county-bar select {
+    font-size: 16px;
   }
 
   .stamp-bar {

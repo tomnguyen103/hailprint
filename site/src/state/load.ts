@@ -7,7 +7,18 @@ export type Load<T> =
   | { status: "ready"; data: T; error?: undefined }
   | { status: "error"; data?: undefined; error: DataError };
 
-const SHOW_AFTER_MS = 300;
+/**
+ * The data of a load. A new publish loads the file again, and the old data of the same date stays until then.
+ * A failed load drops the old data.
+ */
+export function useHeld<T>(load: Load<T>, date: string): T | null {
+  const last = useRef<{ date: string; data: T } | null>(null);
+  if (load.status === "ready") last.current = { date, data: load.data };
+  if (load.status === "error") last.current = null;
+  return last.current?.date === date ? last.current.data : null;
+}
+
+export const SHOW_AFTER_MS = 300;
 const KEEP_FOR_MS = 500;
 
 /**
@@ -16,10 +27,11 @@ const KEEP_FOR_MS = 500;
  * `showLoading` turns on 300 ms after a request starts and stays on at least 500 ms,
  * so a fast response never flashes the loading state.
  * A render with a new key returns loading before the effect runs.
+ * The signal of `start` aborts when the key changes, on retry, and on unmount.
  */
 export function useLoad<T>(
   key: string,
-  start: () => Promise<T>,
+  start: (signal?: AbortSignal) => Promise<T>,
 ): Load<T> & { showLoading: boolean; retry: () => void } {
   const [state, setState] = useState<{ key: string; load: Load<T> }>({ key, load: { status: "loading" } });
   const [showLoading, setShowLoading] = useState(false);
@@ -59,8 +71,9 @@ export function useLoad<T>(
         settleTimer = window.setTimeout(apply, wait);
       }
     };
+    const reader = new AbortController();
     run
-      .current(() => startRef.current())
+      .current(() => startRef.current(reader.signal))
       .then((value) => {
         if (value !== STALE) settle({ status: "ready", data: value });
       })
@@ -71,6 +84,7 @@ export function useLoad<T>(
       });
     return () => {
       live = false;
+      reader.abort();
       window.clearTimeout(show);
       if (settleTimer !== null) window.clearTimeout(settleTimer);
     };

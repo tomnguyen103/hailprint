@@ -41,7 +41,7 @@ export function resetCounties(): void {
 /** Extract the Harris County feature from the 8 metro outlines. */
 export function harrisFeature(all: FeatureCollection<MultiPolygon>): FeatureCollection<MultiPolygon> {
   const features = all.features.filter(
-    (f) => f.properties?.["fips"] === HARRIS_FIPS || f.properties?.["GEOID"] === HARRIS_FIPS,
+    (f) => f.properties?.["fips"] === HARRIS_FIPS,
   );
   if (features.length === 0) {
     throw new DataError("counties.geojson", `missing ${HARRIS_FIPS}`);

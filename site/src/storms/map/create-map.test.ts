@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { validateStyleMin, type StyleSpecification } from "@maplibre/maplibre-gl-style-spec";
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest";
 import { hexRgb } from "../../impact/power";
@@ -121,7 +122,7 @@ describe("createMap", () => {
     stub.hasBasemap = false;
     // A tile error logs one warning. The spy keeps it out of the test output.
     warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    vi.stubGlobal("window", { matchMedia: () => ({ matches: false }), setTimeout, clearTimeout });
+    vi.stubGlobal("window", { matchMedia: () => ({ matches: false }), setTimeout, clearTimeout, location: { origin: "http://site.test" } });
     vi.stubGlobal("document", {
       hidden: false,
       documentElement: {},
@@ -183,9 +184,9 @@ describe("createMap", () => {
   });
 
   it("sandwiches thematic layers between basemap geometry and haloed labels when basemap is present", async () => {
-    expect(GLYPHS_URL).toBe("https://protomaps.github.io/basemaps-assets/fonts/{fontstack}/{range}.pbf");
-    expect(spriteUrl("light")).toBe("https://protomaps.github.io/basemaps-assets/sprites/v4/light");
-    expect(spriteUrl("dark")).toBe("https://protomaps.github.io/basemaps-assets/sprites/v4/dark");
+    expect(GLYPHS_URL).toBe("/basemap/fonts/{fontstack}/{range}.pbf");
+    expect(spriteUrl("light")).toBe("http://site.test/basemap/sprites/v4/light");
+    expect(spriteUrl("dark")).toBe("http://site.test/basemap/sprites/v4/dark");
 
     const tokenValues: Record<string, string> = {
       "--bg": "#f7f6f2",
@@ -260,8 +261,8 @@ describe("createMap", () => {
       map.options as { style: StyleSpecification }
     ).style;
     expect(validateStyleMin(style)).toEqual([]);
-    expect(style.glyphs).toBe("https://protomaps.github.io/basemaps-assets/fonts/{fontstack}/{range}.pbf");
-    expect(style.sprite).toBe("https://protomaps.github.io/basemaps-assets/sprites/v4/light");
+    expect(style.glyphs).toBe("http://site.test/basemap/fonts/{fontstack}/{range}.pbf");
+    expect(style.sprite).toBe("http://site.test/basemap/sprites/v4/light");
 
     const ids = style.layers.map((l) => l.id);
     const waterIdx = ids.indexOf("water");
@@ -303,8 +304,8 @@ describe("createMap", () => {
     handle.setTheme("dark");
     handle.setTheme("light");
 
-    expect(setSprite).toHaveBeenNthCalledWith(1, "https://protomaps.github.io/basemaps-assets/sprites/v4/dark");
-    expect(setSprite).toHaveBeenNthCalledWith(2, "https://protomaps.github.io/basemaps-assets/sprites/v4/light");
+    expect(setSprite).toHaveBeenNthCalledWith(1, "http://site.test/basemap/sprites/v4/dark");
+    expect(setSprite).toHaveBeenNthCalledWith(2, "http://site.test/basemap/sprites/v4/light");
 
     const ids = liveLayers.map((l) => l.id);
     expect(new Set(ids).size).toBe(ids.length);
@@ -650,5 +651,19 @@ describe("createMap", () => {
     const reusedClasses = stub.FakeMarker.instances[1]!.element.className.split(/\s+/);
     expect(reusedClasses).toEqual(expect.arrayContaining(["maplibregl-marker", "warning-tag", "warning-tag-to"]));
     expect(reusedClasses).not.toContain("warning-tag-sv");
+  });
+});
+
+describe("Content security policy (O-06)", () => {
+  it("limits form posts, takes no script from a blob, and names no basemap host", () => {
+    const config = JSON.parse(readFileSync(new URL("../../../../vercel.json", import.meta.url), "utf8")) as {
+      headers: { headers: { key: string; value: string }[] }[];
+    };
+    const csp = config.headers[0]!.headers.find((header) => header.key === "Content-Security-Policy")!.value;
+    const directives = Object.fromEntries(csp.split("; ").map((part) => [part.split(" ")[0], part]));
+    expect(directives["form-action"]).toBe("form-action 'self'");
+    expect(directives["script-src"]).toBe("script-src 'self'");
+    expect(directives["worker-src"]).toBe("worker-src 'self' blob:");
+    expect(csp).not.toContain("protomaps.github.io");
   });
 });

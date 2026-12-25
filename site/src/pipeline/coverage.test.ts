@@ -41,5 +41,5 @@ it("gives share 0 when a year has no days", () => {
 });
 
 it("never rounds a partial year up to 100 percent", () => {
-  expect([0, 0.5, 364 / 365, 1].map(sharePercent)).toEqual([0, 50, 99, 100]);
+  expect([0, 0.001, 0.5, 364 / 365, 1].map(sharePercent)).toEqual([0, 1, 50, 99, 100]);
 });

@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from "preact/hooks";
 import type { Receipt } from "../data/types";
+import { useEscape } from "./modal-focus";
 import { ReceiptList } from "./receipt-list";
 
 const VIEWPORT_PAD = 8;
@@ -79,39 +80,24 @@ export function ReceiptChip({ receipt, file, summary }: { receipt: Receipt; file
     };
     updatePos();
     pop.current?.focus?.({ preventScroll: true });
-    const onKey = (event: KeyboardEvent) => {
-      if (event.defaultPrevented) return;
-      if (event.key === "Escape") {
-        const active = document.activeElement as HTMLElement | null;
-        const insideSelf =
-          active !== null &&
-          (Boolean(chip.current?.contains(active)) || Boolean(pop.current?.contains(active)));
-        const otherOverlay = active?.closest?.('[role="dialog"], [role="menu"]') ?? null;
-        if (!insideSelf && otherOverlay !== null && !otherOverlay.contains(chip.current)) {
-          return;
-        }
-        event.preventDefault();
-        event.stopImmediatePropagation?.();
-        event.stopPropagation?.();
-        openReceiptChip(null);
-        chip.current?.focus();
-      }
-    };
     const onClick = (event: MouseEvent) => {
       const target = event.target as Node;
       if (!pop.current?.contains(target) && !chip.current?.contains(target)) openReceiptChip(null);
     };
-    document.addEventListener("keydown", onKey, true);
     document.addEventListener("mousedown", onClick);
     window.addEventListener("resize", updatePos);
     window.addEventListener("scroll", updatePos, true);
     return () => {
-      document.removeEventListener("keydown", onKey, true);
       document.removeEventListener("mousedown", onClick);
       window.removeEventListener("resize", updatePos);
       window.removeEventListener("scroll", updatePos, true);
     };
   }, [open]);
+
+  useEscape(open, () => {
+    openReceiptChip(null);
+    chip.current?.focus();
+  });
 
   return (
     <span class="chip-host">

@@ -89,6 +89,7 @@ interface ChartInput {
   step: number;
   warnings: WarningsFile | null;
   reports: ReportsFile | null;
+  reportsFailed: boolean;
   bars: Bar[];
   ticks: Tick[];
   series: PowerSeries | null;
@@ -101,12 +102,16 @@ interface ChartInput {
 }
 
 /** The chart name for screen readers: the date range and one count per row. */
-function chartTitle({ date, warnings, reports, bars, ticks, series, net, withInternet }: ChartInput): string {
+function chartTitle({ date, warnings, reports, reportsFailed, bars, ticks, series, net, withInternet }: ChartInput): string {
   const end = stepTime(date, STEPS).toISOString().slice(0, 10);
   // A null file reads as unavailable, never as a count of zero.
   const counts = [
     warnings === null ? "warnings unavailable" : plural(bars.length, "warning"),
-    reports === null ? "reports unavailable" : `${plural(ticks.length, "report")} within 50 km of Harris County`,
+    reports !== null
+      ? `${plural(ticks.length, "report")} within 50 km of Harris County`
+      : reportsFailed
+        ? "reports not available"
+        : "reports load",
     ...(series === null ? [] : [`${series.county.name} power ${series.peak === null ? "unavailable" : `peak ${percentText(series.peak)}`}`]),
     ...(!withInternet
       ? []

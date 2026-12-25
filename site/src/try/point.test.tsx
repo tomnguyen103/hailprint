@@ -380,7 +380,7 @@ describe("PointCheck workbench (US-04.1, US-04.2, US-04.4)", () => {
       matchMedia: () => ({ matches: false }),
     });
     setFetch(async (input) => {
-      const url = String(input);
+      const url = String(input).split("?")[0]!;
       if (url.endsWith("/counties.geojson")) {
         return new Response(JSON.stringify(countiesFixture), { status: 200 });
       }
@@ -434,7 +434,7 @@ describe("PointCheck workbench (US-04.1, US-04.2, US-04.4)", () => {
       expect(words.length).toBeLessThanOrEqual(3);
     }
 
-    const headers = findDomNodes(host, (n) => n.tagName === "TH");
+    const headers = findDomNodes(host, (n) => n.tagName === "TH" && n["scope"] === "col");
     expect(headers).toHaveLength(7);
     expect(storageWrites).toEqual([]);
   });
@@ -460,7 +460,7 @@ describe("PointCheck workbench (US-04.1, US-04.2, US-04.4)", () => {
     };
 
     setFetch(async (input) => {
-      const url = String(input);
+      const url = String(input).split("?")[0]!;
       if (url.endsWith("/counties.geojson")) {
         return new Response(JSON.stringify(countiesFixture), { status: 200 });
       }
@@ -609,7 +609,7 @@ describe("PointCheck workbench (US-04.1, US-04.2, US-04.4)", () => {
 
   it("keeps the MapPane camera when a new publish reloads the same storm date", async () => {
     setFetch(async (input) => {
-      const url = String(input);
+      const url = String(input).split("?")[0]!;
       const body = url.endsWith("/counties.geojson") ? countiesFixture : url.endsWith("warnings.geojson") ? warningsFixture : swathFixture;
       return new Response(JSON.stringify(body), { status: 200 });
     });
@@ -747,7 +747,7 @@ describe("PointCheck workbench (US-04.1, US-04.2, US-04.4)", () => {
       storms: [stormRow, { ...stormRow, storm_date: "2024-05-16", files: { ...stormRow.files, swath: second } }],
     };
     setFetch(async (input) => {
-      const url = String(input);
+      const url = String(input).split("?")[0]!;
       if (url.endsWith(second)) return new Response("no", { status: 404 });
       const body = url.endsWith("/counties.geojson")
         ? countiesFixture
@@ -771,6 +771,12 @@ describe("PointCheck workbench (US-04.1, US-04.2, US-04.4)", () => {
     expect(rows).toHaveLength(2);
     expect(rows[0]).toContain("(at pin)");
     expect(rows[1]).toContain("Swath off (");
+    // U-10: a row header per date, and names that tell the rows apart.
+    const headers = findDomNodes(host, (n) => n.tagName === "TH" && n["scope"] === "row");
+    expect(headers).toHaveLength(2);
+    const buttons = findDomNodes(host, (n) => n.tagName === "BUTTON").map((n) => n["aria-label"]);
+    expect(buttons).toContain("Preview 2024-05-16 on the map");
+    expect(buttons).toContain("Retry swath.geojson for 2024-05-16");
     expect(domText(host)).toContain("(no data for 1 date)");
 
     const preview = findDomNodes(host, (n) => n.tagName === "BUTTON" && domText(n) === "Preview").at(-1)!;
@@ -787,7 +793,7 @@ describe("PointCheck workbench (US-04.1, US-04.2, US-04.4)", () => {
       storms: [stormRow, { ...stormRow, storm_date: "2024-05-16", files: { ...stormRow.files, reports: quiet } }],
     };
     setFetch(async (input) => {
-      const url = String(input);
+      const url = String(input).split("?")[0]!;
       if (url.endsWith("/counties.geojson")) return new Response("no", { status: 500 });
       const body = url.endsWith(quiet)
         ? { ...reportsFixture, features: [] }
@@ -812,7 +818,7 @@ describe("PointCheck workbench (US-04.1, US-04.2, US-04.4)", () => {
     expect(text).toContain("Worst county peak: no data");
     const rows = findDomNodes(host, (n) => n.tagName === "TR")
       .slice(1)
-      .map((row) => findDomNodes(row, (n) => n.tagName === "TD").map(domText));
+      .map((row) => findDomNodes(row, (n) => n.tagName === "TD" || n.tagName === "TH").map(domText));
     expect(rows).toHaveLength(2);
     expect(rows[0]![1]).toContain("(at pin)");
     expect(rows[0]![2]).toContain("max 1.5");
@@ -855,7 +861,7 @@ describe("PointCheck workbench (US-04.1, US-04.2, US-04.4)", () => {
     };
 
     setFetch(async (input) => {
-      const url = String(input);
+      const url = String(input).split("?")[0]!;
       if (url.endsWith("/counties.geojson")) return new Response(JSON.stringify(countiesFixture), { status: 200 });
       if (url.endsWith("2024-05-16/swath.geojson")) return new Response(JSON.stringify(quietSwath), { status: 200 });
       if (url.endsWith("2024-05-16/reports.geojson")) return new Response(JSON.stringify(quietReports), { status: 200 });
@@ -920,3 +926,69 @@ describe("PointCheck workbench (US-04.1, US-04.2, US-04.4)", () => {
   });
 });
 
+
+describe("PointCheck worst county peak (S-03)", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    resetPinStore();
+    clearFileCache();
+    resetCounties();
+    vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {} });
+    vi.stubGlobal("document", {
+      createElement: (tag: string) => makeFakeElement(tag),
+      createElementNS: (_ns: string, tag: string) => makeFakeElement(tag),
+      createTextNode: (text: string) => makeFakeElement("#text", text),
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    });
+    vi.stubGlobal("window", {
+      setTimeout: (fn: () => void, ms: number) => setTimeout(fn, ms),
+      clearTimeout: (id: number) => clearTimeout(id),
+      matchMedia: () => ({ matches: false }),
+    });
+  });
+  afterEach(() => {
+    setFetch(null);
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  });
+
+  async function textWith(power: PowerFile, storms: Storm[]): Promise<string> {
+    setFetch(async (input) => {
+      const url = String(input).split("?")[0]!;
+      const body = url.endsWith("/counties.geojson")
+        ? countiesFixture
+        : url.endsWith("reports.geojson")
+          ? reportsFixture
+          : url.endsWith("warnings.geojson")
+            ? warningsFixture
+            : url.endsWith("power.json")
+              ? power
+              : url.endsWith("internet.json")
+                ? internetFixture
+                : swathFixture;
+      return new Response(JSON.stringify(body), { status: 200 });
+    });
+    setPresetPin("memorial");
+    const host = makeFakeElement("div");
+    for (let i = 0; i < 2; i++) {
+      await act(() => render(h(PointCheck, { index: { ...indexFixture, storms } }), host as unknown as HTMLElement));
+      await act(async () => void (await vi.advanceTimersByTimeAsync(5000)));
+    }
+    return domText(host);
+  }
+
+  const noPower: Storm = { ...stormRow, storm_date: "2024-05-16", files: { ...stormRow.files, power: null } };
+  const flat = (value: number | null): PowerFile => ({
+    ...powerFixture,
+    counties: powerFixture.counties.map((c) => ({ ...c, out: Array<number | null>(STEPS).fill(value) })),
+  });
+
+  it("reads no data, with the date count, when no power file gave a value", async () => {
+    expect(await textWith(flat(null), [stormRow, noPower])).toContain("Worst county peak: no data for 2 dates");
+  });
+
+  it("reads none only when a value exists and none is above zero", async () => {
+    expect(await textWith(flat(0), [stormRow, noPower])).toContain("Worst county peak: none (no data for 1 date)");
+  });
+});

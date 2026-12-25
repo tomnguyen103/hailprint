@@ -93,7 +93,7 @@ function style(theme: Theme, basemap: boolean): StyleSpecification {
   return {
     version: 8,
     sources,
-    ...(basemap ? { glyphs: GLYPHS_URL, sprite: spriteUrl(theme) } : {}),
+    ...(basemap ? { glyphs: window.location.origin + GLYPHS_URL, sprite: spriteUrl(theme) } : {}),
     layers: [
       { id: "paper", type: "background", paint: { "background-color": token("--bg") } },
       ...(basemap ? basemapLayers(theme) : []),

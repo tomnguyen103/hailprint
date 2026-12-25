@@ -167,6 +167,8 @@ describe("Runs skipped_layers and Pipeline service freshness dots", () => {
     expect(lastCell(rows[0]!)).toBe("3");
     expect(lastCell(rows[1]!)).toBe("0");
     expect(lastCell(rows[2]!)).toBe("\u2014");
+    // U-10: the run time is the row header.
+    expect(findDomNodes(rows[0]!, (n) => n.tagName === "TH" && n["scope"] === "row")).toHaveLength(1);
 
     // Selected row 0 shows non-zero breakdown in inspector.
     expect(domText(host)).toContain("Skipped layers");

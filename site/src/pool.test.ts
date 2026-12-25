@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import type { Pairs, StormsIndex, TableRow } from "./data/types";
+import { expectRows, golden as fixture } from "./fixtures/golden";
 import { pool, pooledRows, scoredCount, type PooledRow } from "./pool";
 import { rescore } from "./rescore";
 import { RULER } from "./ruler";
@@ -145,23 +146,15 @@ describe("pool golden", () => {
         pairs.map((p) => rescore(p, radius)),
         pairs.map((p) => scoredCount(p, radius)),
       );
-      expect(rows).toHaveLength(expected!.length);
-      rows.forEach((row, i) => {
-        const want = expected![i]!;
-        const at = `R ${radius}, ${want.threshold_mm} mm`;
-        expect(row.threshold_mm, at).toBe(want.threshold_mm);
-        expect(row.label, at).toBe(want.label);
-        for (const key of ["report_count", "hits", "misses", "false_alarms", "correct_negatives"] as const) {
-          expect(row[key], `${at} ${key}`).toBe(want[key]);
-        }
-        for (const key of ["pod", "far", "csi", "hss"] as const) {
-          if (want[key] === null) expect(row[key], `${at} ${key}`).toBeNull();
-          else expect(row[key], `${at} ${key}`).toBeCloseTo(want[key], 9);
-        }
-        expect(row.swath_km2, at).toBeCloseTo(want.swath_km2, 9);
-        expect(row.unverifiable_km2, at).toBeCloseTo(want.unverifiable_km2, 9);
-      });
+      expectRows(rows, expected!, `R ${radius}`);
     }
+  });
+});
+
+describe("pool golden of the committed fixture", () => {
+  it.each(Object.entries(fixture.radii))("matches hailprint.score.pool at R %s", (radius, want) => {
+    const got = pooledRows(fixture.docs, Number(radius));
+    expectRows("rows" in got ? got.rows : [], want.pooled, `R ${radius}`);
   });
 });
 

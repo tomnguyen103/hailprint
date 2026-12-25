@@ -71,7 +71,7 @@ export function useScopeRows(index: StormsIndex, scope: string, radius: number) 
     maxRadiusKm,
     activeRadius,
     file: "pairs.json",
-    summary: scope === ALL_SCOPE ? `pooled over ${storms.length} storm dates` : undefined,
+    summary: scope === ALL_SCOPE ? `pooled over ${storms.length} storm ${storms.length === 1 ? "date" : "dates"}` : undefined,
   };
 }
 

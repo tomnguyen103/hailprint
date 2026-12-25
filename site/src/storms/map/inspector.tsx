@@ -18,9 +18,9 @@ import { internetSeriesTrough, powerSeriesPeak } from "../../impact/series";
 import { href } from "../../router";
 import { objectName } from "../../ruler";
 import { Link } from "../../shell/link";
-import { ReceiptChip, getActiveReceiptChipId } from "../../shell/receipt-chip";
-import { useModalFocusTrap } from "../../shell/modal-focus";
-import { useMedia } from "../../state/media";
+import { ReceiptChip } from "../../shell/receipt-chip";
+import { modalIsOpen, useEscape, useModalFocusTrap } from "../../shell/modal-focus";
+import { PHONE, useMedia } from "../../state/media";
 import { clearPin, getPinState, isMetroCoordinate, setPin, usePin } from "../../state/pin";
 import {
   type DirectWarning,
@@ -181,6 +181,8 @@ interface WarningsSectionProps {
   onStep?: (step: number) => void;
 }
 
+const jumpName = (w: DirectWarning | NearbyWarning) => `Jump to ${w.event_label} ${w.phenomena} #${w.eventid}`;
+
 export function WarningsSection({ point, file, step, onStep }: WarningsSectionProps) {
   const stormDate = file.receipt.storm_date;
   const activeAtStep = activeWarnings(file, stormDate, step).filter((f) => containsPoint(f.geometry, point));
@@ -210,6 +212,7 @@ export function WarningsSection({ point, file, step, onStep }: WarningsSectionPr
                     <button
                       type="button"
                       class="button button-small"
+                      aria-label={jumpName(w)}
                       onClick={() => onStep(w.firstStep!)}
                     >
                       Jump
@@ -238,6 +241,7 @@ export function WarningsSection({ point, file, step, onStep }: WarningsSectionPr
                       <button
                         type="button"
                         class="button button-small"
+                        aria-label={jumpName(w)}
                         onClick={() => onStep(w.firstStep!)}
                       >
                         Jump
@@ -490,7 +494,7 @@ export function Inspector(props: InspectorProps) {
     setCopiedNote(true);
     copyTimerRef.current = setTimeout(() => setCopiedNote(false), 2000);
   };
-  const isMobile = useMedia("(width < 768px)");
+  const isMobile = useMedia(PHONE);
   useModalFocusTrap(isMobile, panel);
   useEffect(() => {
     if (!isMobile || typeof document === "undefined" || typeof document.querySelector !== "function") return;
@@ -500,14 +504,10 @@ export function Inspector(props: InspectorProps) {
   }, [isMobile]);
 
   useEffect(() => {
-    if (!isMobile) panel.current?.focus();
-    const onKey = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || getActiveReceiptChipId() !== null) return;
-      if (event.key === "Escape") props.onClose();
-    };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
+    // from 768 to 1279 px the panel sits below the map, and a scroll to it takes the map off the screen
+    if (!isMobile && !modalIsOpen()) panel.current?.focus({ preventScroll: true });
   }, [props.onClose]);
+  useEscape(true, props.onClose, true);
 
   return (
     <InspectorView

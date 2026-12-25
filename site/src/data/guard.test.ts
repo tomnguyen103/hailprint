@@ -29,6 +29,9 @@ const receipt = {
   package_version: "0.1.0",
 };
 
+/** The 7 rows of a published table; a test replaces the first one. */
+const TABLE = [19.05, 25.4, 31.75, 38.1, 44.45, 50.8, 63.5].map((threshold_mm) => ({ threshold_mm, threshold_in: 1, label: "a", hits: 0, misses: 0, false_alarms: 0, correct_negatives: 0, pod: null, far: null, csi: null, hss: null, swath_km2: 0, unverifiable_km2: 0 }));
+
 const storm = {
   storm_date: "2024-05-28",
   report_count: 3,
@@ -37,7 +40,7 @@ const storm = {
   max_mesh_mm: 44.5,
   scored_reports: 2,
   excluded_reports: 1,
-  table: [],
+  table: TABLE,
   parcel_total: null,
   files: {
     swath: "storms/2024-05-28/swath.geojson",
@@ -337,7 +340,7 @@ describe("each key that a schema requires", () => {
   const nulls = Array.from({ length: STEPS }, () => null);
   const live = JSON.parse(readFileSync(fileURLToPath(new URL("../live/fixtures/hail.json", import.meta.url)), "utf8")).now;
   const docs: [string, (value: unknown) => unknown, unknown][] = [
-    ["storms", guardIndex, { ...index, storms: [{ ...storm, table: [row] }] }],
+    ["storms", guardIndex, { ...index, storms: [{ ...storm, table: [row, ...TABLE.slice(1)] }] }],
     ["pairs", guardPairs, pairs],
     ["zip-counts", guardZipCounts, zip],
     ["reports", guardReports, reports],
@@ -505,37 +508,37 @@ describe("guardIndex", () => {
       unverifiable_km2: 1,
       hss: 0.42,
     };
-    expect(guardIndex({ ...index, storms: [{ ...storm, table: [validRow] }] }).storms[0]!.table).toHaveLength(1);
+    expect(guardIndex({ ...index, storms: [{ ...storm, table: [validRow, ...TABLE.slice(1)] }] }).storms[0]!.table).toHaveLength(7);
     expect(
-      guardIndex({ ...index, storms: [{ ...storm, table: [{ ...validRow, hss: null }] }] }).storms[0]!.table,
-    ).toHaveLength(1);
+      guardIndex({ ...index, storms: [{ ...storm, table: [{ ...validRow, hss: null }, ...TABLE.slice(1)] }] }).storms[0]!.table,
+    ).toHaveLength(7);
     expect(() =>
-      guardIndex({ ...index, storms: [{ ...storm, table: [{ ...validRow, swath_km2: -1 }] }] }),
+      guardIndex({ ...index, storms: [{ ...storm, table: [{ ...validRow, swath_km2: -1 }, ...TABLE.slice(1)] }] }),
     ).toThrow(/table\[0\]\.swath_km2/);
     expect(() =>
-      guardIndex({ ...index, storms: [{ ...storm, table: [{ ...validRow, hss: "bad" }] }] }),
+      guardIndex({ ...index, storms: [{ ...storm, table: [{ ...validRow, hss: "bad" }, ...TABLE.slice(1)] }] }),
     ).toThrow(/table\[0\]\.hss/);
     for (const key of ["pod", "far", "csi", "hss"]) {
       expect(
-        guardIndex({ ...index, storms: [{ ...storm, table: [{ ...validRow, [key]: null }] }] }).storms[0]!.table,
-      ).toHaveLength(1);
+        guardIndex({ ...index, storms: [{ ...storm, table: [{ ...validRow, [key]: null }, ...TABLE.slice(1)] }] }).storms[0]!.table,
+      ).toHaveLength(7);
     }
     for (const key of ["threshold_in", "label", "pod", "far", "csi", "unverifiable_km2"]) {
       const { [key]: _drop, ...row } = validRow as Record<string, unknown>;
-      expect(() => guardIndex({ ...index, storms: [{ ...storm, table: [row] }] })).toThrow(
+      expect(() => guardIndex({ ...index, storms: [{ ...storm, table: [row, ...TABLE.slice(1)] }] })).toThrow(
         new RegExp(String.raw`table\[0\]\.${key}`),
       );
     }
     expect(() =>
-      guardIndex({ ...index, storms: [{ ...storm, table: [{ ...validRow, unverifiable_km2: -1 }] }] }),
+      guardIndex({ ...index, storms: [{ ...storm, table: [{ ...validRow, unverifiable_km2: -1 }, ...TABLE.slice(1)] }] }),
     ).toThrow(/table\[0\]\.unverifiable_km2/);
     for (const key of ["threshold_mm", "threshold_in"]) {
       expect(() =>
-        guardIndex({ ...index, storms: [{ ...storm, table: [{ ...validRow, [key]: 0 }] }] }),
+        guardIndex({ ...index, storms: [{ ...storm, table: [{ ...validRow, [key]: 0 }, ...TABLE.slice(1)] }] }),
       ).toThrow(new RegExp(String.raw`table\[0\]\.${key}`));
     }
     expect(() =>
-      guardIndex({ ...index, storms: [{ ...storm, table: [{ ...validRow, label: "" }] }] }),
+      guardIndex({ ...index, storms: [{ ...storm, table: [{ ...validRow, label: "" }, ...TABLE.slice(1)] }] }),
     ).toThrow(/table\[0\]\.label/);
 
     expect(() => guardIndex({ ...index, run_time: "2024-02-31T12:00:00Z" })).toThrow(/run_time is not a run time/);
@@ -1057,5 +1060,33 @@ describe("guardLive", () => {
     const doc = structuredClone(fixture("hail", "now"));
     mutate(doc);
     expect(() => guardLive(doc)).toThrow(new DataError("now", reason));
+  });
+});
+
+describe("guard strictness (S-04)", () => {
+  const row = (threshold_mm: number) => ({ threshold_mm, threshold_in: 1, label: "a", hits: 0, misses: 0, false_alarms: 0, correct_negatives: 0, pod: null, far: null, csi: null, hss: null, swath_km2: 0, unverifiable_km2: 0 });
+  const table = [19.05, 25.4, 31.75, 38.1, 44.45, 50.8, 63.5].map(row);
+  const doc = (over: object) => ({ ...index, storms: [{ ...storm, table, ...over }] });
+
+  it("refuses an index table without the 7 size classes in ruler order", () => {
+    expect(() => guardIndex(doc({}))).not.toThrow();
+    expect(() => guardIndex(doc({ table: table.slice(1) }))).toThrow(/storms\[0\]\.table/);
+    expect(() => guardIndex(doc({ table: [...table].reverse() }))).toThrow(/storms\[0\]\.table/);
+  });
+
+  it("refuses a report count that is not a count", () => {
+    for (const key of ["scored_reports", "excluded_reports"]) {
+      expect(() => guardIndex(doc({ [key]: -3.5 }))).toThrow(new RegExp(`${key} is not a count`));
+    }
+  });
+
+  it("refuses a county outline without a text fips and name", () => {
+    const outline = (properties: object) => ({
+      type: "FeatureCollection",
+      features: [{ type: "Feature", properties, geometry: { type: "MultiPolygon", coordinates: [[[[0, 0], [1, 0], [1, 1], [0, 0]]]] } }],
+    });
+    expect(() => guardOutline(outline({ fips: "48201", name: "Harris" }))).not.toThrow();
+    expect(() => guardOutline(outline({ GEOID: "48201", name: "Harris" }))).toThrow(/fips/);
+    expect(() => guardOutline(outline({ fips: "48201" }))).toThrow(/name/);
   });
 });

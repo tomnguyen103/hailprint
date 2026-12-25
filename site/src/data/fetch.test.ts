@@ -95,7 +95,7 @@ it("aborts a hung request after FETCH_TIMEOUT_MS and throws DataError", async ()
         }),
     );
     const pending = fetchJson("storms.json", (v) => v);
-    const assertion = expect(pending).rejects.toThrow(/storms\.json: network error/);
+    const assertion = expect(pending).rejects.toThrow(/storms\.json: timed out after 15 s/);
     await vi.advanceTimersByTimeAsync(FETCH_TIMEOUT_MS);
     await assertion;
   } finally {
@@ -103,7 +103,7 @@ it("aborts a hung request after FETCH_TIMEOUT_MS and throws DataError", async ()
   }
 });
 
-it("reports a body-read abort from FETCH_TIMEOUT_MS as a network error instead of invalid JSON", async () => {
+it("reports a body-read abort from FETCH_TIMEOUT_MS as a timeout instead of invalid JSON", async () => {
   vi.useFakeTimers();
   try {
     setFetch(async (_input, init) => ({
@@ -117,7 +117,7 @@ it("reports a body-read abort from FETCH_TIMEOUT_MS as a network error instead o
         }),
     } as Response));
     const pending = fetchJson("storms.json", (v) => v);
-    const assertion = expect(pending).rejects.toThrow(/storms\.json: network error/);
+    const assertion = expect(pending).rejects.toThrow(/storms\.json: timed out after 15 s/);
     await vi.advanceTimersByTimeAsync(FETCH_TIMEOUT_MS);
     await assertion;
   } finally {
@@ -142,7 +142,7 @@ it("waits for the given timeout instead of the default one (US-02.5)", async () 
         }),
     );
     const pending = fetchUrlJson("/api/live", "api/live", (v) => v, 60_000);
-    const assertion = expect(pending).rejects.toThrow(/api\/live: network error/);
+    const assertion = expect(pending).rejects.toThrow(/api\/live: timed out after 60 s/);
     await vi.advanceTimersByTimeAsync(59_999);
     expect(aborted).toBe(false);
     await vi.advanceTimersByTimeAsync(1);
@@ -243,7 +243,7 @@ it("starts the 15 s timeout only when a queued request acquires a slot", async (
     const firstSix = Array.from({ length: 6 }, (_, i) =>
       fetchUrlJson(`/slot-${i}.json`, `slot-${i}`, (v) => v),
     );
-    const rejectedChecks = firstSix.slice(1).map((p) => expect(p).rejects.toThrow(/network error/));
+    const rejectedChecks = firstSix.slice(1).map((p) => expect(p).rejects.toThrow(/timed out/));
     const seventh = fetchUrlJson("/queued.json", "queued.json", (v) => (v as { url: string }).url);
 
     await vi.advanceTimersByTimeAsync(10_000);
@@ -308,7 +308,7 @@ it("frees slots when 6 hung requests time out so queued requests start after eac
       fetchUrlJson(`/after-${i}.json`, `after-${i}.json`, (v) => (v as { url: string }).url),
     );
 
-    const hungAssertions = hung.map((p) => expect(p).rejects.toThrow(/network error/));
+    const hungAssertions = hung.map((p) => expect(p).rejects.toThrow(/timed out/));
     await vi.advanceTimersByTimeAsync(FETCH_TIMEOUT_MS);
     await Promise.all(hungAssertions);
     await expect(Promise.all(queued)).resolves.toEqual([
@@ -415,4 +415,99 @@ it("evicts an unscoped entry when a scope is adopted after clearFetchCache()", a
   } finally {
     fresh.setFetch(null);
   }
+});
+
+it("reports a body read that fails as a network error, not as bad JSON (S-05)", async () => {
+  setFetch(async () => ({ ok: true, status: 200, text: () => Promise.reject(new TypeError("connection reset")) }) as unknown as Response);
+  await expect(fetchJson("storms.json", (v) => v)).rejects.toThrow(/storms\.json: network error, TypeError: connection reset/);
+});
+
+/** A fetch that records each URL and signal and answers only when the test says so. */
+function heldFetch() {
+  const calls: { url: string; signal: AbortSignal; answer: () => void }[] = [];
+  setFetch(
+    (input, init) =>
+      new Promise<Response>((resolve, reject) => {
+        const signal = init!.signal!;
+        signal.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")));
+        calls.push({ url: String(input), signal, answer: () => resolve(response(200, "{}")) });
+      }),
+  );
+  return calls;
+}
+
+const settle = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+
+it("drops the queued and the running requests of a caller that left (S-01)", async () => {
+  const calls = heldFetch();
+  const reader = new AbortController();
+  const gone = Array.from({ length: 8 }, (_, i) =>
+    fetchUrlJson(`/gone-${i}.json`, "gone", (v) => v, FETCH_TIMEOUT_MS, reader.signal).catch((e: Error) => e.name),
+  );
+  const live = fetchUrlJson("/api/live", "api/live", (v) => v);
+  await settle();
+  expect(calls).toHaveLength(MAX_IN_FLIGHT);
+  reader.abort();
+  await settle();
+  expect(calls.map((c) => c.url).slice(MAX_IN_FLIGHT)).toEqual(["/api/live"]);
+  calls[MAX_IN_FLIGHT]!.answer();
+  await expect(live).resolves.toEqual({});
+  expect(await Promise.all(gone)).toEqual(Array(8).fill("AbortError"));
+});
+
+it("aborts a shared storm request only when its last caller leaves, then fetches it again (S-01)", async () => {
+  const calls = heldFetch();
+  const path = "storms/2024-05-28/pairs.json";
+  const guard = (v: unknown) => v;
+  const first = new AbortController();
+  const second = new AbortController();
+  const a = fetchJson(path, guard, DATA_BASE, first.signal);
+  const b = fetchJson(path, guard, DATA_BASE, second.signal);
+  a.catch(() => {});
+  b.catch(() => {});
+  await settle();
+  first.abort();
+  expect(calls[0]!.signal.aborted).toBe(false);
+  second.abort();
+  expect(calls[0]!.signal.aborted).toBe(true);
+  const again = fetchJson(path, guard);
+  await settle();
+  expect(calls).toHaveLength(2);
+  calls[1]!.answer();
+  await expect(again).resolves.toEqual({});
+});
+
+it("adds the run time to a storm URL once the index gave one (S-02)", async () => {
+  const urls: string[] = [];
+  setFetch(async (input) => {
+    urls.push(String(input));
+    return response(200, "{}");
+  });
+  setFetchCacheScope("2026-12-24T01:02:03Z");
+  await fetchJson("storms/2024-05-28/swath.geojson", (v) => v);
+  await fetchJson("storms.json", (v) => v);
+  expect(urls).toEqual([
+    `${DATA_BASE}storms/2024-05-28/swath.geojson?v=2026-12-24T01%3A02%3A03Z`,
+    `${DATA_BASE}storms.json`,
+  ]);
+});
+
+it("starts no request for a caller that left after it got a slot", async () => {
+  const calls = heldFetch();
+  const reader = new AbortController();
+  // the guard of the first request runs after its slot passed on and before the waiter resumes
+  const first = fetchUrlJson("/0.json", "0", () => reader.abort());
+  for (let i = 1; i < MAX_IN_FLIGHT; i++) void fetchUrlJson(`/${i}.json`, "held", (v) => v);
+  const gone = fetchUrlJson("/gone.json", "gone", (v) => v, FETCH_TIMEOUT_MS, reader.signal).catch((e: Error) => e.name);
+  await settle();
+  calls[0]!.answer();
+  await first;
+  await expect(gone).resolves.toBe("AbortError");
+  expect(calls.map((c) => c.url)).not.toContain("/gone.json");
+  // the slot is free again
+  void fetchUrlJson("/next.json", "next", (v) => v);
+  await settle();
+  expect(calls.at(-1)!.url).toBe("/next.json");
+  for (const call of calls.slice(1)) call.answer();
+  await settle();
 });

@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Receipt } from "../data/types";
 import { resetPinStore } from "../state/pin";
 import { Inspector } from "../storms/map/inspector";
+import { useEscape } from "./modal-focus";
 import { ReceiptChip, getActiveReceiptChipId } from "./receipt-chip";
 
 interface FakeDomNode {
@@ -368,32 +369,32 @@ describe("ReceiptChip Escape layering & Inspector mobile modal (US-14.1, US-14.2
     expect(mobileBlock).not.toContain("bottom: 60px");
   });
 
-  it("yields Escape when focus is inside another dialog or menu overlay", async () => {
+  it("yields Escape to an overlay that opened after it (U-08)", async () => {
     const host = makeFakeElement("div");
-    await act(() =>
-      render(h(ReceiptChip, { receipt, file: "pairs.json" }), host as unknown as HTMLElement),
-    );
+    const onLater = vi.fn();
+    function Later() {
+      useEscape(true, onLater);
+      return null;
+    }
+    const show = (later: boolean) =>
+      act(() =>
+        render(
+          h("div", null, h(ReceiptChip, { receipt, file: "pairs.json" }), later ? h(Later, null) : null),
+          host as unknown as HTMLElement,
+        ),
+      );
+    await show(false);
     const chipBtn = findDomNodes(host, (n) => n.tagName === "BUTTON" && n["class"] === "chip mono")[0]!;
     await act(() => {
       (chipBtn["on_click"] as (e: { type: string }) => void)({ type: "click" });
     });
-    expect(getActiveReceiptChipId()).not.toBeNull();
+    await show(true);
 
-    // Move focus into a separate role="menu" element outside the chip and popover
-    const externalMenu = makeFakeElement("div");
-    externalMenu["role"] = "menu";
-    const menuItem = makeFakeElement("button", "Dark");
-    externalMenu.appendChild(menuItem);
-    menuItem.focus();
-
-    let result = { defaultPrevented: false, propagationStopped: false };
     await act(() => {
-      result = dispatchDocumentKey("Escape");
+      dispatchDocumentKey("Escape");
     });
-    expect(result.defaultPrevented).toBe(false);
-    expect(result.propagationStopped).toBe(false);
+    expect(onLater).toHaveBeenCalledTimes(1);
     expect(getActiveReceiptChipId()).not.toBeNull();
-    expect(activeEl).toBe(menuItem);
 
     await act(() => render(null, host as unknown as HTMLElement));
   });

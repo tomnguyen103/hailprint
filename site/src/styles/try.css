@@ -94,7 +94,8 @@
 
 .point-form input[type="text"],
 .point-form input:not([type="range"]) {
-  width: 10ch;
+  /* 11 digits and signs, plus the padding and the border */
+  width: calc(11ch + 26px);
   height: 40px;
   padding: 0 12px;
   border: 1px solid var(--border-input);
@@ -121,6 +122,13 @@
 .point-date-cell .button[aria-pressed="true"] {
   outline: 2px solid var(--text);
   font-weight: 600;
+}
+
+/* The pressed outline outranks :focus-visible, so the focus colour is set again. */
+.point-presets .button[aria-pressed="true"]:focus-visible,
+.point-filter-group .button[aria-pressed="true"]:focus-visible,
+.point-date-cell .button[aria-pressed="true"]:focus-visible {
+  outline-color: var(--primary);
 }
 
 .point-hint {
@@ -371,6 +379,12 @@
   .point-form input[type="text"],
   .point-form input:not([type="range"]) {
     height: 44px;
+    font-size: 16px;
+  }
+
+  /* The thumb centre sits on the split line, so half of it passes the frame edge. */
+  .compare-stage {
+    margin-inline: calc(22px - var(--gutter));
   }
 }
 

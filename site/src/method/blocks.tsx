@@ -1,5 +1,5 @@
 import { Fragment } from "preact";
-import { fetchJson } from "../data/fetch";
+import { DATA_BASE, fetchJson } from "../data/fetch";
 import { guardPairs, guardReports } from "../data/guard";
 import type { StormsIndex } from "../data/types";
 import { InternetLegend, PowerLegend } from "../impact/power-fill";
@@ -90,8 +90,8 @@ function Receipt({ index }: { index: StormsIndex }) {
 
 function StampFigure({ index }: { index: StormsIndex }) {
   const storm = index.storms.find((s) => s.storm_date === EXAMPLE_DATE) ?? index.storms[0]!;
-  const reports = useLoad(`${index.run_time}:${storm.files.reports}`, () =>
-    fetchJson(storm.files.reports, guardReports),
+  const reports = useLoad(`${index.run_time}:${storm.files.reports}`, (signal) =>
+    fetchJson(storm.files.reports, guardReports, DATA_BASE, signal),
   );
   if (reports.status === "error") return <ErrorState error={reports.error} onRetry={reports.retry} />;
   if (reports.status === "loading") return reports.showLoading ? <LoadingState file="reports.geojson" shape="text" /> : null;

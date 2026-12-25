@@ -1,13 +1,13 @@
 // The optional Protomaps basemap. Present: layers in the token colours. Absent: paper.
 // shortcut: one local PMTiles file found by a HEAD probe, upgrade to a hosted tile source when every deploy needs a basemap.
-// shortcut: Protomaps glyphs and sprites load from https://protomaps.github.io/basemaps-assets, copy the font and sprite folders into site/public/ when offline air-gapped operation is required.
+// shortcut: `public/basemap/fonts` holds only the glyph ranges that the labels of `basemap.pmtiles` use, add a range after an extract of a wider area.
 import { type Flavor, layers, namedFlavor } from "@protomaps/basemaps";
 import type { LayerSpecification } from "maplibre-gl";
 import { type Theme, token } from "./layers";
 
 export const BASEMAP_FILE = "/basemap.pmtiles";
 export const BASEMAP_SOURCE = "basemap";
-export const GLYPHS_URL = "https://protomaps.github.io/basemaps-assets/fonts/{fontstack}/{range}.pbf";
+export const GLYPHS_URL = "/basemap/fonts/{fontstack}/{range}.pbf";
 const PROBE_TIMEOUT_MS = 3000;
 const EXCLUDED_LABELS = new Set([
   "pois",
@@ -18,9 +18,9 @@ const EXCLUDED_LABELS = new Set([
   "places_country",
 ]);
 
-/** Return the Protomaps v4 sprite URL for the active theme. */
+/** Return the Protomaps v4 sprite URL for the active theme. MapLibre takes an absolute sprite URL only. */
 export function spriteUrl(theme: Theme): string {
-  return `https://protomaps.github.io/basemaps-assets/sprites/v4/${theme}`;
+  return `${window.location.origin}/basemap/sprites/v4/${theme}`;
 }
 
 /**
