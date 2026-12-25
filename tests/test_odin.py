@@ -257,6 +257,14 @@ def test_merge_replaces_the_rows_of_its_slot_and_keeps_the_other_slots_sorted():
     assert str(merged["slot_utc"].dtype) == "datetime64[us, UTC]"
 
 
+def test_merge_keeps_the_older_rows_of_a_county_that_a_rerun_has_no_count_for():
+    stored = _frame(SLOT, ("48157", "A", 9), ("48201", "A", 1), ("48201", "B", 2))
+
+    merged = odin.merge(stored, _frame(SLOT, ("48157", "A", 3)))
+
+    assert _rows(merged) == [("48157", "A", 3), ("48201", "A", 1), ("48201", "B", 2)]
+
+
 def test_merge_reads_a_day_file_whose_time_unit_differs():
     stored = _frame(SLOT, ("48201", "A", 1))
     stored["slot_utc"] = stored["slot_utc"].dt.as_unit("ns")
