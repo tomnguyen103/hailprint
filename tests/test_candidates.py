@@ -173,13 +173,19 @@ def test_fetch_database_wraps_a_short_read(tmp_path, monkeypatch):
     assert list(path.parent.glob("*.tmp")) == []
 
 
-def test_fetch_database_fetches_again_a_cached_zip_with_a_corrupt_member(tmp_path, monkeypatch):
+@pytest.mark.parametrize("fault", ["member", "encrypted flag"])
+def test_fetch_database_fetches_again_a_corrupt_cached_zip(tmp_path, monkeypatch, fault):
     good = io.BytesIO()
     with zipfile.ZipFile(good, "w", zipfile.ZIP_DEFLATED) as archive:
         archive.writestr("wcm.csv", "".join(f"{i},{i * i}\n" for i in range(2000)))
     raw = good.getvalue()
+    bad = bytearray(raw)
+    if fault == "member":
+        bad[200:300] = bytes(100)
+    else:
+        bad[raw.index(b"PK\x01\x02") + 8] |= 1  # a flag bit of the central directory
     path = tmp_path / "hail.csv.zip"
-    path.write_bytes(raw[:200] + bytes(100) + raw[300:])  # the directory stays readable
+    path.write_bytes(bad)
     monkeypatch.setattr(urllib.request, "urlopen", _fake_urlopen(raw))
 
     assert candidates.fetch_database(path).read_bytes() == raw

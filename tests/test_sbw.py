@@ -372,10 +372,11 @@ def test_parse_raises_for_an_empty_geometry(geometry):
         sbw.parse(_with_101(geometry=geometry), STORM_DATE)
 
 
-def test_parse_never_fails_on_a_property_of_a_warning_outside_the_metro():
+@pytest.mark.parametrize("change", [{}, {"utc_polygon_end": 5}])
+def test_parse_never_fails_on_a_property_of_a_warning_outside_the_metro(change):
     document = feed()
     far = next(f for f in document["features"] if f["properties"]["eventid"] == 106)
-    far["properties"].update(event_label=None, eventid="x")
+    far["properties"].update({"event_label": None, "eventid": "x", **change})
     del far["properties"]["product_id"]
 
     assert sbw.parse(json.dumps(document), STORM_DATE)["eventid"].tolist() == KEPT

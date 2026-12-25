@@ -67,7 +67,8 @@ def warnings_settled(directory: Path, storm_date: date, now: datetime) -> bool:
 def ratios(path: Path) -> int:
     """The number of ratios in an internet file; 0 for an absent or unreadable file."""
     try:
-        return int(pd.read_parquet(path, columns=["ratio"])["ratio"].notna().to_numpy().sum())
+        frame = pd.read_parquet(path, columns=["fips", "ratio"])
+        return int(frame["ratio"].notna().to_numpy().sum())
     except UNREADABLE:
         return 0
 

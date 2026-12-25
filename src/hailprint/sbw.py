@@ -88,7 +88,7 @@ def parse(text: str, storm_date: date) -> gpd.GeoDataFrame:
     allow-listed property, a null or empty event_label or product_id, or a malformed value
     raises ValueError that names the eventid. So does an end at or before its begin, a
     coordinate outside the lon and lat range, or an empty geometry. A warning outside the metro
-    fails on its times or its geometry only, never on a property. The message cuts each feed
+    fails on its geometry only. The message cuts each feed
     value to 40 characters.
     """
     try:

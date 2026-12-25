@@ -1244,6 +1244,16 @@ def test_internet_missing_keeps_a_partial_file_when_ioda_now_answers_less(env, i
     assert "2024-05-30: kept" in capsys.readouterr().out
 
 
+def test_internet_missing_replaces_a_file_that_lost_its_county_column(env, ioda):
+    env.add_day(LATER)
+    frame = internet.derive(LATER, {}).drop(columns="fips").assign(ratio=1.0)
+    files.write_atomic(frame, _internet_file(env, LATER), internet.METADATA)
+
+    assert cli.main(["internet", "--missing"]) == 0
+
+    assert "fips" in pd.read_parquet(_internet_file(env, LATER))
+
+
 def test_internet_missing_fetches_again_a_date_whose_file_cannot_be_read(env, ioda):
     env.add_day(LATER)
     _add_signal(ioda, LATER)

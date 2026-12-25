@@ -125,7 +125,7 @@ def fetch_database(path: Path | None = None) -> Path:
             with zipfile.ZipFile(path) as archive:
                 if archive.testzip() is None:
                     return path
-        except (zipfile.BadZipFile, zlib.error):
+        except (zipfile.BadZipFile, zlib.error, RuntimeError, OSError):
             pass
         print(f"WCM cache {path.name} is not a sound zip archive, fetched again", file=sys.stderr)
     try:
