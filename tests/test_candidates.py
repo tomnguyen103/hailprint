@@ -751,3 +751,23 @@ def test_read_failures_is_empty_for_an_unreadable_file(tmp_path, text):
 
     assert candidates.read_failures(path) == {}
     assert candidates.read_failures(tmp_path / "absent.json") == {}
+
+
+@pytest.mark.parametrize("text", ["{not json", '{"2026-01-09": 1}', "[1]", '["2026-13-01"]'])
+def test_a_bad_skipped_days_file_gives_no_day_and_one_line_that_names_it(tmp_path, capsys, text):
+    path = tmp_path / candidates.SKIPPED_FILE
+    path.write_text(text, encoding="utf-8")
+
+    assert candidates.read_skipped(path) == set()
+
+    [line] = capsys.readouterr().err.splitlines()
+    assert str(path) in line
+
+
+def test_fetch_database_replaces_a_cut_cached_zip(tmp_path, monkeypatch):
+    whole = _wcm_csv(tmp_path).read_bytes()
+    path = tmp_path / "cache.zip"
+    path.write_bytes(whole[: len(whole) // 2])
+    monkeypatch.setattr(urllib.request, "urlopen", _fake_urlopen(whole))
+
+    assert candidates.fetch_database(path).read_bytes() == whole

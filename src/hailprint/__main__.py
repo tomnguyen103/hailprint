@@ -6,6 +6,7 @@ Run ``hailprint <command> --help`` for the arguments of one command.
 """
 
 import argparse
+import http.client
 import json
 import math
 import re
@@ -50,9 +51,11 @@ INTERNET_DIR = paths.DERIVED_DIR / "internet"
 SITE_DATA_DIR = paths.SITE_DATA_DIR
 LOCK_FILE = "publish.lock"
 ODIN_LOCK_FILE = "odin.lock"
+FIRST_STORM_DATE = date(2020, 10, 13)  # the first day of the MRMS archive index
+FIRST_EAGLEI_YEAR = 2014
 
 
-def _storm_date(text: str) -> date:
+def _iso_date(text: str) -> date:
     try:
         if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", text):
             raise ValueError(text)
@@ -61,10 +64,20 @@ def _storm_date(text: str) -> date:
         raise argparse.ArgumentTypeError(f"not a YYYY-MM-DD date: {text!r}") from exc
 
 
+def _storm_date(text: str) -> date:
+    value, today = _iso_date(text), _utc_now().date()
+    if not FIRST_STORM_DATE <= value <= today:
+        raise argparse.ArgumentTypeError(f"{text} is outside {FIRST_STORM_DATE} to {today}")
+    return value
+
+
 def _year(text: str) -> int:
     if not re.fullmatch(r"\d{4}", text):
         raise argparse.ArgumentTypeError(f"not a YYYY year: {text!r}")
-    return int(text)
+    value, this_year = int(text), _utc_now().year
+    if not FIRST_EAGLEI_YEAR <= value <= this_year:
+        raise argparse.ArgumentTypeError(f"{text} is outside {FIRST_EAGLEI_YEAR} to {this_year}")
+    return value
 
 
 def _radius_km(text: str) -> float:
@@ -227,7 +240,7 @@ def main(argv: list[str] | None = None) -> int:
         print(exc, file=sys.stderr)
         return publish_run.PARTIAL_EXIT
     except (RuntimeError, OSError, ValueError, *runs.UNREADABLE) as exc:
-        print(exc, file=sys.stderr)
+        print(runs.error_text(exc), file=sys.stderr)
         return 1
     return 0
 
@@ -252,7 +265,8 @@ def ingest(storm_dates: list[date], *, plot: bool = False) -> list[Path]:
             try:
                 points = reports.harris_reports(storm_date)
                 report_count = str(len(points))
-            except Exception as exc:  # noqa: BLE001 - the picture still lands without points
+            # the picture still lands without points
+            except (RuntimeError, OSError, ValueError, http.client.HTTPException) as exc:
                 points = None
                 report_count = "unknown (fetch failed)"
                 print(f"SPC fetch failed: {exc!r}", file=sys.stderr)
@@ -338,7 +352,7 @@ def _swath_files(storm_dates: list[date]) -> list[tuple[date, Path]]:
         found = []
         for path in sorted(DERIVED_DIR.glob("swaths-????-??-??.parquet")):
             try:
-                found.append((_storm_date(path.stem.removeprefix("swaths-")), path))
+                found.append((_iso_date(path.stem.removeprefix("swaths-")), path))
             except argparse.ArgumentTypeError as exc:
                 raise ValueError(f"not a swath file name: {path.name}") from exc
     for _, path in found:
@@ -371,12 +385,12 @@ def score_days(storm_dates: list[date], radius_km: float) -> int:
                 storm_date,
                 radius_km,
             )
+            for name, frame in (("pairs", day.pairs), ("scores", day.table)):
+                files.write_atomic(frame, SCORES_DIR / f"{name}-{storm_date}.parquet", meta)
         except runs.UNREADABLE as exc:  # one bad date never stops the others
-            print(f"score {storm_date}: {exc}", file=sys.stderr)
+            print(f"score {storm_date}: {runs.error_text(exc)}", file=sys.stderr)
             failed = True
             continue
-        for name, frame in (("pairs", day.pairs), ("scores", day.table)):
-            files.write_atomic(frame, SCORES_DIR / f"{name}-{storm_date}.parquet", meta)
         tables.append(day.table)
         print(f"{storm_date}: {len(day.pairs)} scored reports, {day.excluded} excluded")
     if not tables:

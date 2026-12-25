@@ -846,9 +846,9 @@ def test_a_broken_eaglei_stream_exits_1_with_one_line_and_leaves_no_file(env, fi
 
 
 def test_a_year_without_a_figshare_file_exits_1_and_names_the_file(env, figshare, capsys):
-    assert cli.main(["eaglei", "1999"]) == 1
+    assert cli.main(["eaglei", "2015"]) == 1
 
-    assert capsys.readouterr().err == "EAGLE-I 1999: no file eaglei_outages_1999.csv in Figshare\n"
+    assert capsys.readouterr().err == "EAGLE-I 2015: no file eaglei_outages_2015.csv in Figshare\n"
     assert figshare.urls == [power.LISTING_URL]
 
 
@@ -903,7 +903,7 @@ def test_a_failed_figshare_listing_request_exits_1_with_one_line(env, monkeypatc
 
 
 def test_eaglei_stops_at_the_first_failed_year(env, figshare, capsys):
-    assert cli.main(["eaglei", "1999", "2024"]) == 1
+    assert cli.main(["eaglei", "2015", "2024"]) == 1
 
     assert not _eaglei_file(env, 2024).exists()
 
@@ -2297,3 +2297,75 @@ def test_a_date_with_a_bad_file_error_does_not_stop_the_later_date(
     ]
     assert captured.out.startswith(f"{LATER}: ")
     assert list(getattr(env, command).glob(f"*{LATER}.parquet"))
+
+
+@pytest.mark.parametrize("published_before", [False, True])
+def test_publish_with_a_bad_commit_value_leaves_every_file_unchanged(
+    env, monkeypatch, capsys, published_before
+):
+    env.add_day(LATER)
+    if published_before:
+        assert cli.main(["publish"]) == 0
+        env.add_day(EARLIER)
+        env.add_zips(LATER, [("77002", swath.SIZE_CLASSES_MM[0], 3)])
+    before = env.tree() if published_before else {}
+    monkeypatch.setenv("VERCEL_GIT_COMMIT_SHA", "not a sha")
+
+    assert cli.main(["publish"]) == 1
+
+    assert "pipeline: $.runs[0].commit" in capsys.readouterr().err
+    assert (env.tree() if env.site.exists() else {}) == before
+
+
+def test_main_names_the_type_of_an_error_that_holds_only_a_key(monkeypatch, capsys):
+    def broken():
+        raise KeyError("storm_date")
+
+    monkeypatch.setattr(cli, "index", broken)
+
+    assert cli.main(["index"]) == 1
+
+    assert capsys.readouterr().err == "KeyError('storm_date')\n"
+
+
+@pytest.mark.parametrize(
+    ("argv", "message"),
+    [
+        (["warnings", "2020-10-12"], "outside 2020-10-13 to 2024-05-29"),
+        (["warnings", "9999-12-31"], "outside 2020-10-13 to 2024-05-29"),
+        (["eaglei", "2013"], "outside 2014 to 2024"),
+        (["eaglei", "2025"], "outside 2014 to 2024"),
+    ],
+)
+def test_a_date_or_year_outside_the_archive_era_is_an_argument_error(
+    monkeypatch, capsys, argv, message
+):
+    monkeypatch.setattr(cli, "_utc_now", lambda: datetime(2024, 5, 29, 13, tzinfo=UTC))
+
+    def reached(*args):
+        raise AssertionError("the command ran")
+
+    # without the range check the command would fetch and write under the real root
+    monkeypatch.setattr(cli, "warn_days", reached)
+    monkeypatch.setattr(cli, "eaglei_years", reached)
+
+    with pytest.raises(SystemExit) as stop:
+        cli.main(argv)
+
+    assert stop.value.code == 2
+    assert message in capsys.readouterr().err
+
+
+def test_score_fails_only_the_date_whose_score_file_cannot_be_written(
+    env, tmp_path, monkeypatch, capsys
+):
+    scores_dir = tmp_path / "scores"
+    monkeypatch.setattr(cli, "SCORES_DIR", scores_dir)
+    env.add_day(EARLIER)
+    env.add_day(LATER)
+    (scores_dir / f"pairs-{EARLIER}.parquet").mkdir(parents=True)
+
+    assert cli.main(["score"]) == 1
+
+    assert f"score {EARLIER}:" in capsys.readouterr().err
+    assert (scores_dir / f"scores-{LATER}.parquet").is_file()

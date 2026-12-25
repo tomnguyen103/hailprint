@@ -120,7 +120,11 @@ def fetch_database(path: Path | None = None) -> Path:
     """Return the cached zip; download it once to a per-process .tmp name and rename."""
     path = Path(WCM_PATH if path is None else path)
     if path.exists():
-        return path
+        try:
+            with zipfile.ZipFile(path):
+                return path
+        except zipfile.BadZipFile:
+            print(f"WCM cache {path.name} is not a zip archive, fetched again", file=sys.stderr)
     try:
         raw = net.get(WCM_URL, timeout=60)
     except (OSError, http.client.HTTPException) as exc:
@@ -220,8 +224,21 @@ def read_facts(path: Path) -> dict[str, dict]:
 
 
 def read_skipped(path: Path) -> set[str]:
-    """The storm dates that the last ranking left out because their SPC daily CSV failed."""
-    return set(json.loads(path.read_text(encoding="utf-8"))) if path.exists() else set()
+    """The storm dates that the last ranking left out because their SPC daily CSV failed.
+
+    A file that is not a JSON list of ISO dates gives no date and one stderr line.
+    """
+    if not path.exists():
+        return set()
+    try:
+        days = json.loads(path.read_text(encoding="utf-8"))
+        # the round trip refuses the other ISO forms, such as 20260109
+        if isinstance(days, list) and all(date.fromisoformat(d).isoformat() == d for d in days):
+            return set(days)
+    except (OSError, ValueError, TypeError):
+        pass
+    print(f"{path}: not a JSON list of dates, ignored", file=sys.stderr)
+    return set()
 
 
 def _daily_or_failure(storm_date: date, cache_dir: Path, today: date) -> str | BadDay | None:

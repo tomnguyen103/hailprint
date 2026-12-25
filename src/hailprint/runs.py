@@ -65,16 +65,20 @@ def warnings_settled(directory: Path, storm_date: date, now: datetime) -> bool:
 
 
 def internet_settled(directory: Path, storm_date: date, now: datetime) -> bool:
-    """True when the internet file holds a ratio, or holds none for a date older than FRESH_DAYS."""
+    """True when every metro county holds a ratio, or the date is older than FRESH_DAYS.
+
+    An absent or unreadable file is never settled.
+    """
     path = directory / internet.file_name(storm_date)
     if not path.exists():
         return False
     try:
-        has_ratio = bool(pd.read_parquet(path, columns=["ratio"])["ratio"].notna().any())
+        frame = pd.read_parquet(path, columns=["fips", "ratio"])
+        held = set(frame.loc[frame["ratio"].notna(), "fips"])
     except UNREADABLE:  # an unreadable file is fetched again and rewritten
         return False
-    # a gap is never zero: an all-null file of a fresh date may be a late IODA feed
-    return has_ratio or (now.date() - storm_date).days > candidates.FRESH_DAYS
+    # a gap is never zero: a county without a ratio on a fresh date may be a late IODA feed
+    return held >= set(impact.METRO_FIPS) or (now.date() - storm_date).days > candidates.FRESH_DAYS
 
 
 def needs_power(storm_date: date, power_dir: Path, eaglei_dir: Path) -> bool:
@@ -92,6 +96,11 @@ def needs_power(storm_date: date, power_dir: Path, eaglei_dir: Path) -> bool:
     # row time if a partial year file is ever ingested
     covered = all((eaglei_dir / power.file_name(y)).exists() for y in power.years_of(storm_date))
     return covered and source == odin.METADATA["source"]
+
+
+def error_text(exc: Exception) -> str:
+    """The message of the error; the `repr` when the text alone does not name the fault."""
+    return str(exc) if isinstance(exc, (RuntimeError, ValueError, OSError)) else repr(exc)
 
 
 @dataclass
@@ -117,7 +126,7 @@ def run_dates(
 
     `build` returns True for a done date and False for a skipped date. A member of `errors`
     prints `<storm_date>: <message>` to stderr, puts the date in `failed`, and the loop goes on.
-    The message of an error that is no RuntimeError, ValueError, or OSError is its `repr`.
+    `error_text` gives the message.
     Any other error, `NoSource` included, leaves the loop.
     """
     # shortcut: an explicit date runs for an open window too and writes a file that `--missing`
@@ -128,9 +137,7 @@ def run_dates(
         try:
             built = build(storm_date)
         except errors as exc:
-            # the text of a KeyError or a TypeError alone does not name the fault
-            text = exc if isinstance(exc, (RuntimeError, ValueError, OSError)) else repr(exc)
-            print(f"{storm_date}: {text}", file=sys.stderr)
+            print(f"{storm_date}: {error_text(exc)}", file=sys.stderr)
             tally.failed.append(storm_date)
             continue
         (tally.done if built else tally.skipped).append(storm_date)
