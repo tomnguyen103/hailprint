@@ -52,7 +52,8 @@
   top: 0;
   z-index: 30;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(360px, 480px) minmax(0, 1fr);
+  /* "Storms / 2026-08-28 / Parcels" needs 240px; the outer columns stay equal where they can */
+  grid-template-columns: minmax(240px, 1fr) minmax(360px, 480px) minmax(40px, 1fr);
   align-items: center;
   gap: 12px;
   height: var(--bar-height);
@@ -923,7 +924,7 @@
 
 @media (768px <= width < 1024px) {
   .top-bar {
-    grid-template-columns: minmax(200px, 1fr) minmax(200px, 360px) auto;
+    grid-template-columns: minmax(216px, 1fr) minmax(200px, 360px) auto;
   }
 }
 
