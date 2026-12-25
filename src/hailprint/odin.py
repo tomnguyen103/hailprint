@@ -146,12 +146,14 @@ def snapshot(response: str | bytes, slot: datetime) -> pd.DataFrame:
 
 
 def merge(existing: pd.DataFrame | None, fresh: pd.DataFrame) -> pd.DataFrame:
-    """Return the day rows with the slot of `fresh` replaced, sorted by slot, FIPS, and utility.
+    """Return the day rows with the counties of `fresh` replaced in its slot, sorted by `KEY`.
 
-    A rerun in one slot overwrites that slot, so a slot never holds two rows of one key.
+    `snapshot` gives a county with no incident a 0 row, so a county that `fresh` lacks has an
+    unknown count. A rerun in one slot keeps the older rows of that county.
     """
     if existing is None:
         return fresh
     kept = existing.assign(slot_utc=existing["slot_utc"].dt.as_unit("us"))
-    kept = kept.loc[~kept["slot_utc"].isin(fresh["slot_utc"])]
+    replaced = kept["slot_utc"].isin(fresh["slot_utc"]) & kept["fips"].isin(fresh["fips"])
+    kept = kept.loc[~replaced]
     return pd.concat([kept, fresh], ignore_index=True).sort_values(KEY, ignore_index=True)

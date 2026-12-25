@@ -122,6 +122,7 @@ def fetch_database(path: Path | None = None) -> Path:
     path = Path(WCM_PATH if path is None else path)
     if path.exists():
         try:
+            _check_wcm_zip(path)  # the size limit comes before the full read of testzip
             with zipfile.ZipFile(path) as archive:
                 if archive.testzip() is None:
                     return path

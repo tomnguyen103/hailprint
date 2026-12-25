@@ -98,7 +98,7 @@ class TaskHandler(_JsonHandler):
         if self.headers.get("ce-type") != SCHEDULE_EVENT:
             self.send_json(400, json.dumps({"error": "not a schedule run"}))
             return
-        length = self.headers.get("Content-Length", "0")
+        length = self.headers.get("Content-Length", "0").strip()
         if length.isdecimal():
             # the digit count first: int() raises over 4300 digits
             if len(length) > 20 or int(length) > MAX_BODY:
