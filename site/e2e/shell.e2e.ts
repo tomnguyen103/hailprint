@@ -1017,8 +1017,7 @@ test.describe("Storm pane states and overlays", () => {
   test("Inspect on map carries the point and leaves the Point check pin (U-05)", async ({ page }) => {
     await page.goto("/try/point");
     await page.getByRole("button", { name: /Downtown/ }).click();
-    const pinned = await page.locator(".pane, main").first().innerText();
-    expect(pinned).toContain("29.7604");
+    await expect(page.locator(".pane, main").first()).toContainText("29.7604");
 
     await goTo(page, "/storms/2026-08-28/score");
     await page.getByRole("button", { name: /^Inspect #/ }).first().click();
