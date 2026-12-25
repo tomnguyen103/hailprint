@@ -30,3 +30,6 @@ Each line reads `<scenario> — <route or command> — <expected result>`.
 - In-app API US-03.6 — `GET` and `POST /api/odin` on the public site — no run starts.
 - Review 2026-12-24 US-03.1 — `/live` with a county count above 0 and a share of 0 — the county row reads `<0.1%`.
 - Review 2026-12-24 US-04.1 — `/storms/2024-05-28/map`, click the map, Pin point, then Unpin — the inspector stays open and the camera does not move.
+- Owner list US-01.2 — `HAILPRINT_ROOT=<a git checkout> uv run hailprint cloud nightly` with test storage values — it stops before any network call and names `HAILPRINT_ROOT`.
+- Owner list US-01.4 — `POST /api/nightly` with no schedule header on a local handler — 400, and no run starts.
+- Owner list US-02.2 — `uv run hailprint warnings 2024-05-28` in an empty `HAILPRINT_ROOT` — one warnings file with metadata; the live IEM answer passes each check.

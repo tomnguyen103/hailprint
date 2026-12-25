@@ -60,7 +60,15 @@ class Ioda:
             data: list = [[]]
         else:
             values = [table.get(epoch) for epoch in range(first, last, 600)]
-            data = [[{"from": first, "until": last, "step": 600, "values": values}]]
+            signal = {
+                "entityCode": parts.path.rsplit("/", 1)[1],
+                "datasource": internet.DATASOURCE,
+                "from": first,
+                "until": last,
+                "step": 600,
+                "values": values,
+            }
+            data = [[signal]]
         return json.dumps({"type": "signals", "error": None, "data": data}).encode()
 
 

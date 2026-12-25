@@ -6,6 +6,7 @@ Run ``hailprint <command> --help`` for the arguments of one command.
 """
 
 import argparse
+import http.client
 import json
 import math
 import re
@@ -50,9 +51,11 @@ INTERNET_DIR = paths.DERIVED_DIR / "internet"
 SITE_DATA_DIR = paths.SITE_DATA_DIR
 LOCK_FILE = "publish.lock"
 ODIN_LOCK_FILE = "odin.lock"
+FIRST_STORM_DATE = date(2020, 10, 13)  # the first day of the MRMS archive index
+FIRST_EAGLEI_YEAR = 2014
 
 
-def _storm_date(text: str) -> date:
+def _iso_date(text: str) -> date:
     try:
         if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", text):
             raise ValueError(text)
@@ -61,10 +64,20 @@ def _storm_date(text: str) -> date:
         raise argparse.ArgumentTypeError(f"not a YYYY-MM-DD date: {text!r}") from exc
 
 
+def _storm_date(text: str) -> date:
+    value, today = _iso_date(text), _utc_now().date()
+    if not FIRST_STORM_DATE <= value <= today:
+        raise argparse.ArgumentTypeError(f"{text} is outside {FIRST_STORM_DATE} to {today}")
+    return value
+
+
 def _year(text: str) -> int:
     if not re.fullmatch(r"\d{4}", text):
         raise argparse.ArgumentTypeError(f"not a YYYY year: {text!r}")
-    return int(text)
+    value, this_year = int(text), _utc_now().year
+    if not FIRST_EAGLEI_YEAR <= value <= this_year:
+        raise argparse.ArgumentTypeError(f"{text} is outside {FIRST_EAGLEI_YEAR} to {this_year}")
+    return value
 
 
 def _radius_km(text: str) -> float:
@@ -227,7 +240,7 @@ def main(argv: list[str] | None = None) -> int:
         print(exc, file=sys.stderr)
         return publish_run.PARTIAL_EXIT
     except (RuntimeError, OSError, ValueError, *runs.UNREADABLE) as exc:
-        print(exc, file=sys.stderr)
+        print(runs.error_text(exc), file=sys.stderr)
         return 1
     return 0
 
@@ -252,7 +265,8 @@ def ingest(storm_dates: list[date], *, plot: bool = False) -> list[Path]:
             try:
                 points = reports.harris_reports(storm_date)
                 report_count = str(len(points))
-            except Exception as exc:  # noqa: BLE001 - the picture still lands without points
+            # the picture still lands without points
+            except (RuntimeError, OSError, ValueError, http.client.HTTPException) as exc:
                 points = None
                 report_count = "unknown (fetch failed)"
                 print(f"SPC fetch failed: {exc!r}", file=sys.stderr)
@@ -338,7 +352,7 @@ def _swath_files(storm_dates: list[date]) -> list[tuple[date, Path]]:
         found = []
         for path in sorted(DERIVED_DIR.glob("swaths-????-??-??.parquet")):
             try:
-                found.append((_storm_date(path.stem.removeprefix("swaths-")), path))
+                found.append((_iso_date(path.stem.removeprefix("swaths-")), path))
             except argparse.ArgumentTypeError as exc:
                 raise ValueError(f"not a swath file name: {path.name}") from exc
     for _, path in found:
@@ -371,12 +385,12 @@ def score_days(storm_dates: list[date], radius_km: float) -> int:
                 storm_date,
                 radius_km,
             )
+            for name, frame in (("pairs", day.pairs), ("scores", day.table)):
+                files.write_atomic(frame, SCORES_DIR / f"{name}-{storm_date}.parquet", meta)
         except runs.UNREADABLE as exc:  # one bad date never stops the others
-            print(f"score {storm_date}: {exc}", file=sys.stderr)
+            print(f"score {storm_date}: {runs.error_text(exc)}", file=sys.stderr)
             failed = True
             continue
-        for name, frame in (("pairs", day.pairs), ("scores", day.table)):
-            files.write_atomic(frame, SCORES_DIR / f"{name}-{storm_date}.parquet", meta)
         tables.append(day.table)
         print(f"{storm_date}: {len(day.pairs)} scored reports, {day.excluded} excluded")
     if not tables:
@@ -514,8 +528,9 @@ def odin_snapshot() -> Path:
     """Add one ODIN snapshot to the file of its UTC day, keyed by the 15-minute slot.
 
     A failed fetch, a bad answer, or an unreadable day file writes nothing and exits 1.
-    A rerun in one slot replaces the rows of that slot. A run that finds the ODIN lock held
-    exits 1, so two overlapping runs never merge from the same stale day file.
+    A rerun in one slot replaces the rows of each county that has a count.
+    A run that finds the ODIN lock held exits 1, so two overlapping runs never merge from the
+    same stale day file.
     """
     slot = odin.slot_of(_utc_now())
     fresh = odin.snapshot(odin.fetch(), slot)
@@ -527,6 +542,10 @@ def odin_snapshot() -> Path:
             raise ValueError(f"{path}: not a readable ODIN day file: {exc}") from exc
         written = files.write_atomic(odin.merge(existing, fresh), path, odin.METADATA)
     print(f"{slot:%Y-%m-%d %H:%M} UTC: {len(fresh)} rows")
+    unknown = sorted(set(county.METRO_NAMES) - set(fresh["fips"]))
+    if unknown:
+        names = ", ".join(county.METRO_NAMES[fips] for fips in unknown)
+        print(f"ODIN gave no count for: {names}", file=sys.stderr)
     return written
 
 
@@ -534,10 +553,11 @@ def internet_days(storm_dates: list[date], missing: bool = False) -> list[Path]:
     """One internet file per storm date from the IODA county signals of the impact window.
 
     With `missing`, the dates are the swath dates whose window has closed and that have no
-    settled internet file. A file with no ratio at all settles only after `candidates.FRESH_DAYS`,
-    so a date with no IODA signal costs no request on a later run once it is old. A failed date
-    writes no file and does not stop the other dates. The run prints one line per failed date,
-    then exits 1. The next `--missing` run starts again with the failed dates.
+    settled internet file. A county with no ratio settles only after `candidates.FRESH_DAYS`,
+    so a date with no IODA signal costs no request on a later run once it is old. The run keeps a
+    file that holds more ratios than the new answer. A failed date writes no file and does not
+    stop the other dates. The run prints one line per failed date, then exits 1. The next
+    `--missing` run starts again with the failed dates.
     """
     if missing:
         now = _utc_now()
@@ -550,12 +570,13 @@ def internet_days(storm_dates: list[date], missing: bool = False) -> list[Path]:
 
     def build(storm_date: date) -> bool:
         frame = internet.build(storm_date)
-        written.append(
-            files.write_atomic(
-                frame, INTERNET_DIR / internet.file_name(storm_date), internet.METADATA
-            )
-        )
-        print(f"{storm_date}: {frame['ratio'].count()} of {len(frame)} county steps have a ratio")
+        path = INTERNET_DIR / internet.file_name(storm_date)
+        found = int(frame["ratio"].notna().to_numpy().sum())
+        if missing and (held := runs.ratios(path)) > found:
+            print(f"{storm_date}: kept the file with {held} ratios, IODA now answers fewer")
+            return False
+        written.append(files.write_atomic(frame, path, internet.METADATA))
+        print(f"{storm_date}: {found} of {len(frame)} county steps have a ratio")
         return True
 
     tally = runs.run_dates(storm_dates, build, errors=(RuntimeError, *runs.UNREADABLE))

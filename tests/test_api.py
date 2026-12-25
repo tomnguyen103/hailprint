@@ -1,7 +1,9 @@
 """The API functions under api/, called over a real local HTTP server."""
 
+import http.client
 import importlib.util
 import json
+import socket
 import threading
 import tomllib
 import urllib.error
@@ -10,6 +12,7 @@ from contextlib import contextmanager
 from dataclasses import replace
 from datetime import timedelta
 from http.server import ThreadingHTTPServer
+from urllib.parse import urlsplit
 
 import pytest
 
@@ -64,6 +67,7 @@ def upstream(monkeypatch):
     monkeypatch.setattr(live, "Fetchers", lambda: state["fetchers"])
     monkeypatch.setattr(web, "_utc_now", lambda: state["now"])
     monkeypatch.setattr(web, "_last", None, raising=False)
+    monkeypatch.setattr(web, "_failed_at", None, raising=False)
     return state
 
 
@@ -211,6 +215,51 @@ def test_a_failed_build_after_an_old_answer_stores_nothing(live_url, upstream):
     assert web._last == kept
 
 
+def test_a_failed_build_answers_502_for_30_seconds_with_no_new_build(live_url, upstream):
+    """US-01.3"""
+    good = upstream["client"]
+    upstream["client"] = FakeMrms({})
+    assert call(live_url)[0] == 502
+    upstream["client"] = good
+    upstream["now"] = NOW + timedelta(seconds=29)
+
+    status, headers, _ = call(live_url)
+
+    assert (status, headers["Cache-Control"], upstream["clients"]) == (502, "no-store", 1)
+
+    upstream["now"] = NOW + timedelta(seconds=30)
+
+    assert (call(live_url)[0], upstream["clients"]) == (200, 2)
+
+
+def test_a_request_that_waits_on_a_failing_build_does_not_build_again(
+    live_url, upstream, monkeypatch
+):
+    """US-01.3"""
+    entered, release = threading.Event(), threading.Event()
+
+    def slow_failure(*args):
+        entered.set()
+        assert release.wait(30)
+        # a build that takes 40 s: the 30 s start when it fails, not when it starts
+        upstream["now"] = NOW + timedelta(seconds=40)
+        raise RuntimeError("radar is down")
+
+    monkeypatch.setattr(live, "build", slow_failure)
+    statuses: list[int] = []
+    threads = [threading.Thread(target=lambda: statuses.append(call(live_url)[0])) for _ in "ab"]
+    threads[0].start()
+    assert entered.wait(30)
+    threads[1].start()
+    threads[1].join(0.5)  # time for the second request to reach the lock
+    release.set()
+    for thread in threads:
+        thread.join()
+
+    assert statuses == [502, 502]
+    assert upstream["clients"] == 1
+
+
 def test_linux_install_holds_the_native_eccodes_library():
     lock = tomllib.loads((paths.ROOT / "uv.lock").read_text(encoding="utf-8"))
     project = next(p for p in lock["package"] if p["name"] == "hailprint")
@@ -295,6 +344,42 @@ def test_a_call_that_is_not_a_schedule_run_starts_nothing(runs, headers):
 
     assert status == 400
     assert runs["calls"] == []
+
+
+def post_head(task: str, headers: dict[str, str], body: bytes = b"") -> int:
+    """POST with the given headers and only `body`: a handler that reads more hangs."""
+    with serve(load_handler(task)) as base:
+        connection = http.client.HTTPConnection(base.removeprefix("http://"), timeout=5)
+        try:
+            connection.putrequest("POST", f"/api/{task}")
+            for name, value in headers.items():
+                connection.putheader(name, value)
+            connection.endheaders(body or None)
+            return connection.getresponse().status
+        finally:
+            connection.close()
+
+
+def test_a_call_without_the_schedule_header_is_answered_before_its_body(runs):
+    """US-01.4"""
+    assert post_head("nightly", {"Content-Length": "100"}) == 400
+    assert runs["calls"] == []
+
+
+@pytest.mark.parametrize(
+    "length", ["65537", "65537 ", "9" * 5000], ids=len
+)  # int() refuses 5000 digits
+def test_a_body_over_64_kib_gets_413_and_starts_no_run(runs, length):
+    """US-01.4"""
+    assert post_head("nightly", {**SCHEDULE, "Content-Length": length}) == 413
+    assert runs["calls"] == []
+
+
+def test_a_body_of_64_kib_runs(runs):
+    """US-01.4"""
+    headers = {**SCHEDULE, "Content-Length": "65536"}
+
+    assert post_head("odin", headers, b"x" * 65536) == 200
 
 
 def test_a_second_run_in_one_process_gets_409(monkeypatch, storage):
@@ -405,3 +490,14 @@ def test_a_deploy_uploads_only_the_folders_of_the_build():
         "!/vercel.json",
     }
     assert "/site/data" in rules
+
+
+def test_live_answers_a_head_request_with_headers_only(live_url, upstream):
+    port = urlsplit(live_url).port
+    with socket.create_connection(("127.0.0.1", port), timeout=10) as conn:
+        conn.sendall(b"HEAD /api/live HTTP/1.0\r\n\r\n")
+        answer = b"".join(iter(lambda: conn.recv(4096), b""))
+
+    assert answer.startswith(b"HTTP/1.0 501 ")
+    assert answer.endswith(b"\r\n\r\n")  # no byte after the headers
+    assert upstream["clients"] == 0

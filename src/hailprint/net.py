@@ -23,6 +23,11 @@ MAX_STREAM_BYTES = 2 * 1024 * 1024 * 1024  # 2 GiB cap on chunked stream respons
 USER_AGENT = f"hailprint/{version('hailprint')} (+https://hailprint.tomnguyen.me)"
 
 
+def clip(text: str) -> str:
+    """A feed value for an error message, cut to 40 characters."""
+    return text if len(text) <= 40 else text[:37] + "..."
+
+
 def _check_url(url: str) -> None:
     if not url.startswith(("https://", "http://")):
         raise ValueError(f"unsupported URL scheme: {url}")
@@ -36,7 +41,11 @@ class _HttpsOnlyRedirectHandler(urllib.request.HTTPRedirectHandler):
             if fp is not None:
                 fp.close()
             raise RuntimeError(f"{req.full_url}: redirect left https")
-        return super().redirect_request(req, fp, code, msg, headers, newurl)
+        followed = super().redirect_request(req, fp, code, msg, headers, newurl)
+        # urllib reads the redirect body whole, with no size limit; a closed response reads empty
+        if fp is not None:
+            fp.close()
+        return followed
 
 
 _STDLIB_URLOPEN = urllib.request.urlopen
@@ -55,8 +64,8 @@ def time_limit(seconds: float) -> Iterator[None]:
     pass the limit by that timeout. The block replaces an outer limit, and its end restores that
     limit.
     """
-    # shortcut: the limit does not reach boto3, a redirect body, or the size lines of a chunked
-    # body; add a boto3 timeout or a watchdog when one of these uses up a run
+    # shortcut: the limit does not reach boto3 or the size lines of a chunked body; add a boto3
+    # timeout or a watchdog when one of these uses up a run
     global _deadline
     previous, _deadline = _deadline, time.monotonic() + seconds
     try:
@@ -216,6 +225,10 @@ class _Body(io.RawIOBase):
         self._read_bytes = 0
         length = response.getheader("Content-Length") if hasattr(response, "getheader") else None
         if length is None:
+            # with no length and no chunks, an early close reads as the end of the body
+            if not getattr(response, "chunked", False):
+                response.close()
+                raise RuntimeError(f"{url}: no Content-Length and no chunked body")
             self._left = None
         else:
             try:

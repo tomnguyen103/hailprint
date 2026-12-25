@@ -55,9 +55,8 @@ def forbidden_cells(frame):
     return [
         str(column)
         for column in frame.columns
-        if frame[column]
-        .map(lambda cell: isinstance(cell, str) and FORBIDDEN_WORD in cell.lower())
-        .any()
+        # a loop: `map` keeps the datetime dtype of an empty column, and `any` then raises
+        if any(isinstance(cell, str) and FORBIDDEN_WORD in cell.lower() for cell in frame[column])
     ]
 
 
@@ -214,6 +213,13 @@ def test_forbidden_cells_reports_the_column_of_an_upper_case_hit():
     assert forbidden_cells(frame.drop(columns="note")) == []
 
 
+def test_forbidden_cells_reads_an_empty_time_column():
+    # a storm date with no warning writes this shape
+    frame = pd.DataFrame({"polygon_begin": pd.to_datetime([], utc=True)})
+
+    assert forbidden_cells(frame) == []
+
+
 def test_the_scan_flags_the_forbidden_word_in_a_parquet_string_cell(tmp_path):
     pq.write_table(pa.table({"note": ["fine", "Hail DAMAGE"]}), tmp_path / "x.parquet")
 
@@ -267,3 +273,8 @@ def test_non_json_tokens_flags_nan_and_infinity_and_allows_quoted_strings(tmp_pa
     combined = scan_fixtures([tmp_path])
     assert f"{bad_json}: NaN" in combined
     assert all(str(ok_string) not in hit for hit in combined)
+
+
+def test_the_repository_holds_no_github_workflow():
+    # Actions stay disabled; scheduling runs on Vercel
+    assert not (paths.ROOT / ".github" / "workflows").exists()

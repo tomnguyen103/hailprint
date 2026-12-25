@@ -2175,3 +2175,19 @@ def test_run_entry_names_the_commit_of_a_deployed_build(monkeypatch):
     entry["commit"] = "main; rm"
     with pytest.raises(ValueError):
         publish.validate(publish.pipeline_doc([entry], None, [], RUN_TIME), "pipeline")
+
+
+def test_a_warning_time_without_a_zone_is_named_by_its_field():
+    frame = _warnings_frame()
+    frame["polygon_end"] = frame["polygon_end"].dt.tz_localize(None)
+
+    with pytest.raises(ValueError, match="^polygon_end needs a time zone$"):
+        _warnings_doc(frame)
+
+
+@pytest.mark.parametrize("layer", LAYERS)
+def test_a_document_names_a_fips_column_that_is_not_text(layer):
+    frame = _layer_frame(layer).astype({"fips": "int64"})
+
+    with pytest.raises(ValueError, match=f"^{layer}: the fips column is not text$"):
+        _layer_doc(layer, frame)

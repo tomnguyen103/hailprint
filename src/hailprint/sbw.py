@@ -49,11 +49,34 @@ def fetch(storm_date: date) -> str:
 
 def _show(value: object) -> str:
     """A feed value for an error message: its repr cut to 40 characters."""
-    return _clip(repr(value))
+    return net.clip(repr(value))
 
 
-def _clip(text: str) -> str:
-    return text if len(text) <= 40 else text[:37] + "..."
+MALFORMED = (ShapelyError, TypeError, ValueError, KeyError, AttributeError, OverflowError)
+
+
+def _malformed(eventid: object, exc: Exception) -> ValueError:
+    return ValueError(f"warning {_show(eventid)} has a malformed value: {net.clip(str(exc))}")
+
+
+def _polygon(geometry: dict) -> shapely.Polygon | shapely.MultiPolygon:
+    """The repaired polygon parts of a feed geometry, in longitude and latitude."""
+    if geometry.get("type") not in GEOMETRY_TYPES:
+        raise ValueError(f"geometry type {_show(geometry.get('type'))} is not a polygon")
+    raw = shape(geometry)
+    # a NaN fails the comparison too
+    if not (abs(shapely.get_coordinates(raw)) <= (180, 90)).all():
+        raise ValueError("coordinate is out of range")
+    polygons = [
+        poly
+        for part in shapely.get_parts(shapely.make_valid(raw))
+        if isinstance(part, shapely.Polygon | shapely.MultiPolygon)
+        for poly in shapely.get_parts(part)
+        if isinstance(poly, shapely.Polygon) and not poly.is_empty
+    ]
+    if not polygons:
+        raise ValueError("geometry is empty")
+    return polygons[0] if len(polygons) == 1 else shapely.MultiPolygon(polygons)
 
 
 def parse(text: str, storm_date: date) -> gpd.GeoDataFrame:
@@ -63,7 +86,10 @@ def parse(text: str, storm_date: date) -> gpd.GeoDataFrame:
     start. A polygon that touches a county edge reaches that county. The rows sort by begin
     time, so the feed order never changes the file. A kept type with no geometry, a missing
     allow-listed property, a null or empty event_label or product_id, or a malformed value
-    raises ValueError that names the eventid. The message cuts each feed value to 40 characters.
+    raises ValueError that names the eventid. So does an end at or before its begin, a
+    coordinate outside the lon and lat range, or an empty geometry. A warning outside the metro
+    fails on its geometry only. The message cuts each feed
+    value to 40 characters.
     """
     try:
         document = json.loads(text)
@@ -80,18 +106,27 @@ def parse(text: str, storm_date: date) -> gpd.GeoDataFrame:
         props = feature.get("properties") or {}
         if props.get("phenomena") not in PHENOMENA or props.get("significance") != SIGNIFICANCE:
             continue
+        times = [props.get(FEED_KEY[key]) for key in ("polygon_begin", "polygon_end")]
+        # text only: a number would parse as 1970 and drop the row with no error
         begins, ends = pd.to_datetime(
-            pd.Series(
-                [props.get(FEED_KEY.get(key, key)) for key in ("polygon_begin", "polygon_end")]
-            ),
+            pd.Series([time if isinstance(time, str) else None for time in times]),
             utc=True,
             errors="coerce",
             format="mixed",
         )
-        # NaT compares false, so a row without a readable time still reaches the checks below
-        if begins >= end or ends <= start:
+        # NaT compares false: an unreadable time or an end before its begin reaches the checks below
+        if begins <= ends and (begins >= end or ends <= start):
             continue
         eventid = props.get("eventid")
+        geometry = feature.get("geometry")
+        if geometry is None:
+            raise ValueError(f"warning {_show(eventid)} has no geometry")
+        try:
+            polygon = _polygon(geometry)
+            if not polygon.intersects(metro):
+                continue
+        except MALFORMED as exc:
+            raise _malformed(eventid, exc) from exc
         for key in ALLOWED:
             if FEED_KEY.get(key, key) not in props:
                 raise ValueError(f"warning {_show(eventid)} lacks {FEED_KEY.get(key, key)}")
@@ -100,9 +135,6 @@ def parse(text: str, storm_date: date) -> gpd.GeoDataFrame:
                 raise ValueError(f"warning {_show(eventid)} has a null {key}")
             if props[key] == "":
                 raise ValueError(f"warning {_show(eventid)} has an empty {key}")
-        geometry = feature.get("geometry")
-        if geometry is None:
-            raise ValueError(f"warning {_show(eventid)} has no geometry")
         try:
             row = {key: props[FEED_KEY.get(key, key)] for key in ALLOWED}
             # a list or an object breaks the sort and the drop of duplicate rows with a TypeError
@@ -116,37 +148,17 @@ def parse(text: str, storm_date: date) -> gpd.GeoDataFrame:
             row["eventid"] = int(raw)
             if not -(2**63) <= row["eventid"] < 2**63:
                 raise ValueError("eventid is outside int64")
-            row["polygon_begin"] = pd.to_datetime(row["polygon_begin"], utc=True)
-            row["polygon_end"] = pd.to_datetime(row["polygon_end"], utc=True)
-            if pd.isna(row["polygon_begin"]) or pd.isna(row["polygon_end"]):
-                raise ValueError("polygon time is empty")
-            if geometry.get("type") not in GEOMETRY_TYPES:
-                raise ValueError(f"geometry type {_show(geometry.get('type'))} is not a polygon")
-            repaired = shapely.make_valid(shape(geometry))
-            polygons = [
-                poly
-                for part in shapely.get_parts(repaired)
-                if isinstance(part, shapely.Polygon | shapely.MultiPolygon)
-                for poly in shapely.get_parts(part)
-                if isinstance(poly, shapely.Polygon) and not poly.is_empty
-            ]
-            if not polygons:
-                continue
-            row["geometry"] = polygons[0] if len(polygons) == 1 else shapely.MultiPolygon(polygons)
-            reaches = row["geometry"].intersects(metro)
-        except (
-            ShapelyError,
-            TypeError,
-            ValueError,
-            KeyError,
-            AttributeError,
-            OverflowError,
-        ) as exc:
-            raise ValueError(
-                f"warning {_show(eventid)} has a malformed value: {_clip(str(exc))}"
-            ) from exc
-        if reaches:
-            rows.append(row)
+            for key in ("polygon_begin", "polygon_end"):
+                if not isinstance(row[key], str):
+                    raise ValueError(f"{key} {_show(row[key])} is not text")
+                row[key] = pd.to_datetime(row[key], utc=True)
+                if pd.isna(row[key]):
+                    raise ValueError("polygon time is empty")
+            if row["polygon_end"] <= row["polygon_begin"]:
+                raise ValueError("polygon end is not after its begin")
+        except MALFORMED as exc:
+            raise _malformed(eventid, exc) from exc
+        rows.append({**row, "geometry": polygon})
     frame = pd.DataFrame(rows, columns=[*ALLOWED, "geometry"])
     frame["eventid"] = frame["eventid"].astype("int64")
     for column in ("polygon_begin", "polygon_end"):

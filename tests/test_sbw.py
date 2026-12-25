@@ -248,7 +248,7 @@ def test_the_live_feed_count_after_the_filter_equals_the_parquet_row_count():
     assert len(sbw.parse(text, STORM_DATE)) == len(expected)
 
 
-def test_parse_repairs_a_self_intersecting_bowtie_polygon_and_drops_non_polygon_or_collapsed():
+def test_parse_repairs_a_self_intersecting_bowtie_polygon():
     document = feed()
     base = next(f for f in document["features"] if f["properties"]["eventid"] == 101)
     # Bow-tie with a dangling spike in Harris -> GeometryCollection(MultiPolygon, LineString)
@@ -267,21 +267,7 @@ def test_parse_repairs_a_self_intersecting_bowtie_polygon_and_drops_non_polygon_
             ]
         ],
     }
-    # Collapsed collinear polygon -> LineString only -> drops after polygon extraction
-    collapsed = json.loads(json.dumps(base))
-    collapsed["properties"]["eventid"] = 202
-    collapsed["geometry"] = {
-        "type": "Polygon",
-        "coordinates": [
-            [
-                [-95.50, 29.75],
-                [-95.40, 29.75],
-                [-95.30, 29.75],
-                [-95.50, 29.75],
-            ]
-        ],
-    }
-    document["features"] = [bowtie, collapsed]
+    document["features"] = [bowtie]
 
     frame = sbw.parse(json.dumps(document), STORM_DATE)
 
@@ -331,3 +317,66 @@ def test_parse_rejects_a_property_of_the_wrong_type(key, value):
 
     with pytest.raises(ValueError, match="warning "):
         sbw.parse(json.dumps(document), STORM_DATE)
+
+
+def _with_101(**changes) -> str:
+    """The fixture feed with `geometry` or properties of warning 101 replaced."""
+    document = feed()
+    kept = next(f for f in document["features"] if f["properties"]["eventid"] == 101)
+    if "geometry" in changes:
+        kept["geometry"] = changes.pop("geometry")
+    kept["properties"].update(changes)
+    return json.dumps(document)
+
+
+@pytest.mark.parametrize("key", ["utc_polygon_begin", "utc_polygon_end"])
+def test_parse_raises_for_a_kept_type_whose_time_is_a_number(key):
+    """A number would parse as 1970 and drop the warning with no error."""
+    with pytest.raises(ValueError, match=r"warning 101 has a malformed value"):
+        sbw.parse(_with_101(**{key: 1716930000}), STORM_DATE)
+
+
+# the live feed holds HGX rows of 2020 whose end is in 2003, outside each window
+@pytest.mark.parametrize(
+    "end", ["2024-05-28T21:00:00Z", "2024-05-28T20:00:00Z", "2003-07-16T00:00:00Z"]
+)
+def test_parse_raises_for_a_warning_that_ends_at_or_before_its_begin(end):
+    with pytest.raises(ValueError, match=r"warning 101 has a malformed value"):
+        sbw.parse(_with_101(utc_polygon_end=end), STORM_DATE)
+
+
+def _ring(*points) -> dict:
+    return {"type": "Polygon", "coordinates": [[*points, points[0]]]}
+
+
+@pytest.mark.parametrize(
+    "point", [(181.0, 29.7), (-181.0, 29.7), (-95.3, 91.0), (-95.3, -91.0), (-95.3, float("nan"))]
+)
+def test_parse_raises_for_a_coordinate_outside_the_lon_lat_range(point):
+    geometry = _ring((-95.5, 29.7), (-95.4, 29.9), point)
+
+    with pytest.raises(ValueError, match=r"warning 101 has a malformed value"):
+        sbw.parse(_with_101(geometry=geometry), STORM_DATE)
+
+
+@pytest.mark.parametrize(
+    "geometry",
+    [
+        {"type": "Polygon", "coordinates": []},
+        # collinear: the repair leaves a line and no polygon
+        _ring((-95.5, 29.75), (-95.4, 29.75), (-95.3, 29.75)),
+    ],
+)
+def test_parse_raises_for_an_empty_geometry(geometry):
+    with pytest.raises(ValueError, match=r"warning 101 has a malformed value"):
+        sbw.parse(_with_101(geometry=geometry), STORM_DATE)
+
+
+@pytest.mark.parametrize("change", [{}, {"utc_polygon_end": 5}])
+def test_parse_never_fails_on_a_property_of_a_warning_outside_the_metro(change):
+    document = feed()
+    far = next(f for f in document["features"] if f["properties"]["eventid"] == 106)
+    far["properties"].update({"event_label": None, "eventid": "x", **change})
+    del far["properties"]["product_id"]
+
+    assert sbw.parse(json.dumps(document), STORM_DATE)["eventid"].tolist() == KEPT

@@ -504,3 +504,10 @@ def test_a_2023_header_with_sum_maps_to_customers_out():
         power.read_eaglei(io.BytesIO(csv_2023.encode("utf-8")), 2023),
         EXPECTED,
     )
+
+
+def test_a_customers_out_below_zero_raises_with_the_year():
+    text = "fips_code,customers_out,run_start_time\n48201,-1,2024-05-16 22:45:00\n"
+
+    with pytest.raises(ValueError, match="EAGLE-I 2024: customers_out is below 0"):
+        power.read_eaglei(io.BytesIO(text.encode()), 2024)

@@ -54,8 +54,10 @@ def _count(value: object) -> bool:
         return False
 
 
-def parse(body: bytes) -> dict[int, float]:
+def parse(body: bytes, code: str) -> dict[int, float]:
     """Return the non-null points of an IODA signal response as {epoch seconds: value}.
+
+    A signal of another county than `code`, or of another datasource, raises ValueError.
 
     A window with no signal answers `"data": [[]]` and gives no point. A null value is a gap and
     gives no point. Any other shape raises ValueError.
@@ -66,7 +68,7 @@ def parse(body: bytes) -> dict[int, float]:
     except (ValueError, TypeError, KeyError, IndexError) as exc:
         raise ValueError("IODA: the response is not a signal document") from exc
     if error is not None:
-        raise ValueError(f"IODA: the response holds an error: {error!r}")
+        raise ValueError(f"IODA: the response holds an error: {net.clip(repr(error))}")
     if not isinstance(series, list) or len(series) > 1:
         raise ValueError("IODA: the response does not hold one signal")
     if not series:
@@ -75,6 +77,8 @@ def parse(body: bytes) -> dict[int, float]:
         first, step, values = series[0]["from"], series[0]["step"], series[0]["values"]
     except (TypeError, KeyError) as exc:
         raise ValueError("IODA: the signal has no from, step, or values") from exc
+    if series[0].get("entityCode") != code or series[0].get("datasource") != DATASOURCE:
+        raise ValueError(f"IODA: the signal is not the {DATASOURCE} of county {code}")
     if (
         not isinstance(first, int)
         or isinstance(first, bool)
@@ -87,7 +91,9 @@ def parse(body: bytes) -> dict[int, float]:
         if value is None:
             continue
         if not _count(value):
-            raise ValueError(f"IODA: a signal value is not a non-negative number: {value!r}")
+            raise ValueError(
+                f"IODA: a signal value is not a non-negative number: {net.clip(repr(value))}"
+            )
         points[first + n * SIGNAL_STEP_S] = value
     return points
 
@@ -99,7 +105,7 @@ def fetch(fips: str, first: int, last: int) -> dict[int, float]:
     except (OSError, http.client.HTTPException) as exc:
         raise RuntimeError(f"IODA {fips}: the request failed: {exc!r}") from exc
     try:
-        return parse(body)
+        return parse(body, IODA_CODES[fips])
     except ValueError as exc:
         raise ValueError(f"{exc} (county {fips})") from exc
 

@@ -241,6 +241,8 @@ def power_now(text: str, run_time: datetime) -> tuple[Doc, datetime]:
     """The ODIN customers out per metro county now, with the share out, and the slot time."""
     slot = odin.slot_of(run_time)
     frame = odin.snapshot(text, slot)
+    if absent := sorted(set(county.METRO_NAMES) - set(frame["fips"])):
+        raise ValueError(f"ODIN holds no count for county {', '.join(absent)}")
     sums = {fips: 0 for fips in county.METRO_NAMES}
     for fips, count in zip(frame["fips"], frame["customers_out"], strict=True):
         sums[fips] += int(count)

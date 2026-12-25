@@ -179,9 +179,9 @@ def run(
     named in the final error. A bad warnings, power, or internet file skips that layer of its
     date and fails nothing.
     The index holds the dates of this run over the entries of the earlier runs.
-    A malformed storms.json, pipeline.json, or archive index stops the run before any write. A
-    malformed per-date file of an earlier run, or a pipeline document that fails its schema,
-    stops the run before the index write. Without `with_internet` no date gets an internet.json
+    A malformed storms.json, pipeline.json, or archive index, a malformed per-date file of an
+    earlier run, or a new index or pipeline document that fails its check stops the run before
+    any write. Without `with_internet` no date gets an internet.json
     and a stale one is removed. The run removes every stale file after the index write, so a run
     that fails before the write leaves the old index and the old files together.
     A per-date file whose content differs from the file on disk only in `receipt.run_time` keeps
@@ -281,30 +281,37 @@ def run(
     untouched_receipts = publish.index_receipts(
         publish.merge_entries(untouched, [], dirs.site, absent=untouched_absent), dirs.site
     )
+    # the files that change; a kept file stays out, so its receipt comes from the disk
+    pending: dict[Path, str] = {}
     for storm_date, texts, entry in built:
         folder = dirs.site / publish.STORMS_DIR / storm_date.isoformat()
         for name, body in texts.items():
             path = folder / name
             if not _same_but_run_time(path, body):
-                files.write_text_atomic(body, path)
+                pending[path] = body
             written.append(path)
         entries.append(entry)
         file_count += len(texts)
-        print(f"{storm_date}: published {len(texts)} files")
     stale = stale_files(written, with_internet, dirs.site)
-    merged = publish.merge_entries(old, entries, dirs.site, absent=frozenset(stale))
+    merged = publish.merge_entries(
+        old, entries, dirs.site, absent=frozenset(stale), pending=pending
+    )
     built_entries = [e for e in merged if e["storm_date"] in built_dates]
-    receipts = untouched_receipts + publish.index_receipts(built_entries, dirs.site)
+    receipts = untouched_receipts + publish.index_receipts(built_entries, dirs.site, pending)
     doc = publish.storms_doc(merged, run_time)
     this_run = [entry["storm_date"] for entry in entries]
     pipeline = pipeline_doc(
         old_runs, this_run, receipts, summary, file_count, run_time, skipped_layers=skipped_layers
     )
-    # both documents pass validate and dumps before the first index write
+    # both documents pass validate and dumps before the first write
     publish.validate(doc, "storms")
     publish.validate(pipeline, "pipeline")
     index_text = publish.dumps(doc, "storms")
     pipeline_text = publish.dumps(pipeline, "pipeline")
+    for path, body in pending.items():
+        files.write_text_atomic(body, path)
+    for storm_date, texts, _ in built:
+        print(f"{storm_date}: published {len(texts)} files")
     written.append(files.write_text_atomic(index_text, index_path))
     print(f"storms index: {len(doc['storms'])} entries")
     written.append(files.write_text_atomic(pipeline_text, pipeline_path))

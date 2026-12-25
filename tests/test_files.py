@@ -315,3 +315,22 @@ def test_lock_heartbeat_continues_after_a_failed_ownership_read(tmp_path, monkey
         assert _wait_until(lambda: time.time() - path.stat().st_mtime < files.STALE_LOCK_S)
 
     assert not path.exists()
+
+
+@pytest.mark.parametrize(
+    ("frame", "metadata"),
+    [
+        (pd.DataFrame({"n": [1]}), {"note": "from currowner"}),
+        (pd.DataFrame({"note": ["mail_addr_1 kept"]}), None),
+    ],
+)
+def test_write_atomic_rejects_an_owner_field_name_in_metadata_or_a_cell(tmp_path, frame, metadata):
+    with pytest.raises(ValueError, match="owner field"):
+        files.write_atomic(frame, tmp_path / "x.parquet", metadata)
+
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_the_lock_heartbeat_is_shorter_than_the_stale_age():
+    # a longer heartbeat lets a second run evict a live lock
+    assert files.HEARTBEAT_S < files.STALE_LOCK_S

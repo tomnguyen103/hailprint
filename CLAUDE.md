@@ -30,9 +30,9 @@ uv run hailprint odin                       # one ODIN snapshot into the day fil
 uv run hailprint internet --missing         # IODA ping-slash24 reachability per metro county and step for each swath date with a closed impact window
 uv run hailprint publish                    # needs `ingest` and `candidates`; writes site/data/ (ZIP counts only where `parcels` ran, warnings only where `warnings` ran, power only where `power` ran)
 uv run hailprint publish --with-internet    # also writes internet.json where `internet` ran; cloud nightly passes it only when PUBLISH_INTERNET=1
-uv run hailprint cloud nightly              # syncs Supabase S3 state/public down, runs nightly pipeline, syncs state up on every exit and public up on publish exit 0 or 3; exits 3 when a step failed before a clean publish
+uv run hailprint cloud nightly              # needs HAILPRINT_ROOT on a folder with no .git; syncs Supabase S3 state/public down, runs nightly pipeline, syncs state up on every exit and public up on publish exit 0 or 3; exits 3 when a step failed before a clean publish
 uv run hailprint cloud odin                 # downloads the ODIN files of today and the next UTC day, runs `odin`, uploads only the slot, post-slot, and next-day keys
-uv run hailprint cloud backfill             # syncs state/public down, runs warnings/eaglei/power/internet/publish, syncs state up on every exit and public up on publish exit 0 or 3
+uv run hailprint cloud backfill             # needs HAILPRINT_ROOT on a folder with no .git; syncs state/public down, runs warnings/eaglei/power/internet/publish, syncs state up on every exit and public up on publish exit 0 or 3
 uv run hailprint cloud parcels 2024-05-28    # uploads the parcel files of the dates to the state bucket; needs `parcels` for each date
 uv run python api/live.py                   # serves GET /api/live on port 8787; the Vite dev server sends /api there
 make site                                   # cd site && npm ci && npx playwright install chromium && npm run check && npm run test:e2e
@@ -95,7 +95,7 @@ live.py       the live view: newest_key (today or the previous UTC day folder) -
               build_swath (mesh.decode + swath.build_swaths); window_reports, window_warnings, power_now fill the optional layers (ok: false on a failure);
               the six network reads run in threads and share one deadline, SOURCE_WAIT_S = 25 s;
               bundle validates every part (`now` follows live.schema.json) and joins them into one JSON document; a MESH failure raises, so no document exists
-web.py        the HTTP handlers of the files under api/: LiveHandler (GET /api/live, 502 on a failed build, no query string; a process keeps a good answer for LIVE_FRESH_S = 600 s and s-maxage is the rest of that time) and TaskHandler (POST from the schedule trigger only, one run per process);
+web.py        the HTTP handlers of the files under api/: LiveHandler (GET /api/live, 502 on a failed build, no query string; a process keeps a good answer for LIVE_FRESH_S = 600 s and s-maxage is the rest of that time; for LIVE_RETRY_S = 30 s after a failed build it answers 502 with no new build) and TaskHandler (POST from the schedule trigger only, one run per process);
               api/live.py, api/nightly.py, and api/odin.py are thin files that set the handler class, because Vercel finds a function by its file
 county.py     committed GeoJSON (package data): outline() and bbox() for Harris County; metro() and metro_bbox() for the 8 metro counties (the impact layers only)
 files.py      write_atomic() and write_text_atomic(): <name>.<pid>.tmp sibling then rename; owns SOURCE/PRODUCT/CONFIDENCE; stamps them as metadata;

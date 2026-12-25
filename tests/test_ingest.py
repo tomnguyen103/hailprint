@@ -164,3 +164,25 @@ def test_harris_reports_over_the_golden_csv_keeps_the_ten_harris_rows():
     assert len(harris) == 10
     assert set(harris["county"]) == {"Harris"}
     assert set(harris["state"]) == {"TX"}
+
+
+def test_ingest_plot_does_not_swallow_a_code_error_of_the_report_read(
+    tmp_path, monkeypatch, capsys
+):
+    _stub_ingest(monkeypatch, tmp_path)
+    da = xr.DataArray(
+        [[30.0, 0.0], [0.0, 0.0]],
+        coords={"latitude": [29.8, 29.7], "longitude": [-95.4, -95.3]},
+        dims=("latitude", "longitude"),
+    )
+    monkeypatch.setattr(cli.mesh, "daily_max", lambda storm_date, raw_dir: da)
+
+    def broken(storm_date):
+        raise TypeError("a code error")
+
+    monkeypatch.setattr(cli.reports, "harris_reports", broken)
+
+    assert main(["ingest", "--plot", "2024-05-28"]) == 1
+
+    assert "a code error" in capsys.readouterr().err
+    assert not (tmp_path / "out" / "ingest-2024-05-28.png").exists()

@@ -14,11 +14,11 @@ The Vercel project holds the site and the server code. Each file under `api/` is
 
 The free plan starts a scheduled run up to 15 minutes after its time.
 
-`GET /api/live` answers one JSON object with `now`, `swath`, `reports`, and `warnings`. The `Cache-Control` header tells the CDN to keep a good answer for 10 minutes. For 10 minutes more, the CDN serves the old answer and builds the next one. After that, a request waits for a new build. When the build fails, the CDN can serve the last good answer for 1 day. A query string gets 400. A MESH failure gets 502. An SPC, IEM, or ODIN failure gets 200 with `ok: false` on that source.
+`GET /api/live` answers one JSON object with `now`, `swath`, `reports`, and `warnings`. The `Cache-Control` header tells the CDN to keep a good answer for 10 minutes. For 10 minutes more, the CDN serves the old answer and builds the next one. After that, a request waits for a new build. When the build fails, the CDN can serve the last good answer for 1 day. A query string gets 400. A MESH failure gets 502, and for the next 30 s the process answers 502 with no new build. An SPC, IEM, or ODIN failure gets 200 with `ok: false` on that source.
 
 One process also keeps a good answer for 10 minutes, because a request can skip the CDN cache. The CDN time of that answer is the rest of the 10 minutes. The six reads (the two MESH files, SPC today, SPC yesterday, warnings, ODIN) share 25 s. A hanging optional source then fails alone, and a hanging 24-hour MESH file gives the 502 answer.
 
-The two other functions have only the schedule trigger, so they have no public URL. A public request for `/api/nightly` or `/api/odin` gets the site page and starts no run. Each try uses a new empty folder. Exit 0 and exit 3 end the run with status 200, and exit 3 reads `"partial": true`. Status 500 means that the last try failed, or that a storage variable is missing. A missing variable stops the run before the first try, and the log names it. In one process, a second request gets 409 while a run works.
+The two other functions have only the schedule trigger, so they have no public URL. A public request for `/api/nightly` or `/api/odin` gets the site page and starts no run. Each try uses a new empty folder. Exit 0 and exit 3 end the run with status 200, and exit 3 reads `"partial": true`. Status 500 means that the last try failed, or that a storage variable is missing. A missing variable stops the run before the first try, and the log names it. In one process, a second request gets 409 while a run works. A request without the schedule header gets 400, and a body over 64 KiB gets 413.
 
 The network reads of a scheduled run stop after 180 s, so that publish and upload still run. All tries share that time. In `nightly`, publish has at least 40 s, because it reads the newest SPC files again. The limit does not cover the S3 transfers or the Supabase token request.
 
@@ -31,12 +31,12 @@ The network reads of a scheduled run stop after 180 s, so that publish and uploa
 3. Runs `ingest` for each missing candidate day (and `parcels` when `data/raw/hcad/extracted/Parcels.gdb` exists). A failed ingest logs one line and skips to the next date.
 4. Runs `score`, `warnings --missing`, `power --missing`, and `internet --missing`. A failed score or layer step logs `<step> failed; publish goes on`. A `candidates` exit 3, or a failed ingest, parcels, score, or layer step, makes the run return 3 when `publish` exits 0.
 5. Runs `publish` (adding `--with-internet` only when `PUBLISH_INTERNET=1`, per `docs/DECISIONS.md` row 14). Per-date files whose content changes only in `receipt.run_time` keep their existing bytes on disk, so unchanged files are not re-uploaded. A `publish` that fails some dates and builds at least one exits 3 (`PartialPublish`); the run still runs step 6 and then returns 3. Any other non-zero `publish` exit wins over a failed step, uploads the state files, and uploads no public file.
-6. Mints a fresh S3 client, uploads changed state files for every exit code (excluding `derived/odin/`) to `HAILPRINT_STATE_BUCKET`, and then, on exit 0 or 3 only, uploads changed per-date files to `HAILPRINT_PUBLIC_BUCKET` before `storms.json` and `pipeline.json` with `Cache-Control: max-age=60` and deletes stale remote public objects last.
+6. Mints a fresh S3 client (when that fails, it logs one line and keeps the first client), uploads changed state files for every exit code (excluding `derived/odin/`) to `HAILPRINT_STATE_BUCKET`, and then, on exit 0 or 3 only, uploads changed per-date files to `HAILPRINT_PUBLIC_BUCKET` before `storms.json` and `pipeline.json` with `Cache-Control: max-age=60` and deletes stale remote public objects last.
 
 `cloud odin`:
 
 1. Downloads the ODIN file of today and of the next UTC day (`derived/odin/odin-<YYYY-MM-DD>.parquet`) when they are present.
-2. Runs `odin` to add one snapshot to the file under its 15-minute slot. A second run in the same slot replaces the rows of that slot. The schedule runs hourly, so an ODIN-sourced power file is null at three steps of each hour.
+2. Runs `odin` to add one snapshot to the file under its 15-minute slot. A second run in the same slot replaces the rows of each county that has a count. The schedule runs hourly, so an ODIN-sourced power file is null at three steps of each hour.
 3. Uploads only the slot, post-slot, and next-day ODIN keys. `nightly` never uploads `derived/odin/`, so the two schedules never race.
 
 In the public bucket, `nightly` and `backfill` read, write, and delete only the published file names, so they leave `live/` alone.
@@ -49,7 +49,7 @@ Run these commands on a machine that holds the storage variables.
 
 ### Backfill
 
-`backfill` uploads the files of its root folder. Set `HAILPRINT_ROOT` to a new empty folder first, so that no old local file goes up. Nothing locks `backfill` against `nightly`. Start `backfill` after 15:20 UTC, and make sure that it ends before the next 15:00 UTC.
+`backfill` uploads the files of its root folder. Set `HAILPRINT_ROOT` to a new empty folder first, so that no old local file goes up. `backfill` and `nightly` refuse a root folder that holds `.git`, so neither runs in a checkout. Nothing locks `backfill` against `nightly`. Start `backfill` after 15:20 UTC, and make sure that it ends before the next 15:00 UTC.
 
 ```bash
 uv run hailprint cloud backfill

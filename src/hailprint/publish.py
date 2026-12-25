@@ -139,10 +139,10 @@ def _inches(threshold_mm: float) -> float:
     return round(threshold_mm / 25.4, 2)
 
 
-def utc_text(run_time: datetime) -> str:
-    """Format `run_time` as UTC `YYYY-MM-DDTHH:MM:SSZ`; ValueError when naive."""
+def utc_text(run_time: datetime, field: str = "run_time") -> str:
+    """Format `run_time` as UTC `YYYY-MM-DDTHH:MM:SSZ`; a naive time raises ValueError."""
     if run_time.tzinfo is None:
-        raise ValueError("run_time needs a time zone")
+        raise ValueError(f"{field} needs a time zone")
     return run_time.astimezone(UTC).strftime(RUN_TIME_FORMAT)
 
 
@@ -220,8 +220,8 @@ def warnings_doc(frame: gpd.GeoDataFrame, rcpt: Doc) -> Doc:
                 "significance": str(row["significance"]),
                 "event_label": str(row["event_label"]),
                 "eventid": int(row["eventid"]),
-                "polygon_begin": utc_text(row["polygon_begin"]),
-                "polygon_end": utc_text(row["polygon_end"]),
+                "polygon_begin": utc_text(row["polygon_begin"], "polygon_begin"),
+                "polygon_end": utc_text(row["polygon_end"], "polygon_end"),
                 "product_id": str(row["product_id"]),
             },
             "geometry": _multipolygon(row["geometry"], WARNINGS_COORD_DECIMALS),
@@ -235,6 +235,9 @@ def _county_rows(
     frame: pd.DataFrame, fips: str, steps: pd.DatetimeIndex, layer: str
 ) -> pd.DataFrame:
     """The rows of one county, indexed by step. ValueError when they differ from the window."""
+    # a number column matches no county code, so the step message below would name the wrong cause
+    if not pd.api.types.is_string_dtype(frame["fips"]):
+        raise ValueError(f"{layer}: the fips column is not text")
     rows = frame.loc[frame["fips"] == fips]
     # the Parquet unit varies, so both sides take the unit of the window before they meet
     got = rows["step_utc"].dt.as_unit(steps.unit)
@@ -475,7 +478,12 @@ def storms_doc(entries: list[Doc], run_time: datetime) -> Doc:
 
 
 def merge_entries(
-    old: list[Doc], new: list[Doc], data_dir: Path, *, absent: frozenset[Path] = frozenset()
+    old: list[Doc],
+    new: list[Doc],
+    data_dir: Path,
+    *,
+    absent: frozenset[Path] = frozenset(),
+    pending: Mapping[Path, str] | None = None,
 ) -> list[Doc]:
     """The old entries with the new entries over them by storm date.
 
@@ -483,13 +491,16 @@ def merge_entries(
     entry whose ZIP count file is gone loses `zip_counts` and `parcel_total`. An entry whose
     impact file is gone loses that path, so `index_receipts` never reads a missing file.
     A path in `absent` counts as gone. The caller removes that file after it writes the index.
+    A path in `pending` counts as present. The caller writes that file before the index.
     """
+    pending = pending or {}
     # shortcut: an entry stays until its directory vanishes, upgrade when a prune command is needed
     merged = {e["storm_date"]: e for e in old} | {e["storm_date"]: e for e in new}
     required = ("swath", "reports", "pairs")
 
     def present(path: str) -> bool:
-        return data_dir / path not in absent and (data_dir / path).exists()
+        full = data_dir / path
+        return full not in absent and (full in pending or full.exists())
 
     kept = [e for e in merged.values() if all(present(e["files"][k]) for k in required)]
 
@@ -515,10 +526,21 @@ def read_published(path: Path, kind: str) -> Doc:
     return doc
 
 
-def index_receipts(entries: list[Doc], data_dir: Path) -> list[Doc]:
-    """The receipts of every non-null file of every index entry, read from `data_dir`."""
+def index_receipts(
+    entries: list[Doc], data_dir: Path, pending: Mapping[Path, str] | None = None
+) -> list[Doc]:
+    """The receipts of every non-null file of every index entry, read from `data_dir`.
+
+    A path in `pending` gives the receipt of its pending text, not of the file on disk.
+    """
+    pending = pending or {}
+
+    def receipt_of(path: Path, kind: str) -> Doc:
+        text = pending.get(path)
+        return (read_published(path, kind) if text is None else json.loads(text))["receipt"]
+
     return [
-        read_published(data_dir / e["files"][key], kind)["receipt"]
+        receipt_of(data_dir / e["files"][key], kind)
         for e in entries
         for key, kind in RECEIPT_FILES
         if e["files"][key]

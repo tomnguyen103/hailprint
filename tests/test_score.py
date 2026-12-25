@@ -10,7 +10,7 @@ import pytest
 import shapely
 
 import hailprint.__main__ as cli
-from hailprint import candidates, county, reports, swath
+from hailprint import candidates, county, reports, score, swath
 from hailprint.__main__ import main
 from hailprint.parcels import OWNER_FIELDS
 from hailprint.score import (
@@ -670,3 +670,22 @@ def test_score_command_prints_the_areas_and_notes_a_row_without_a_non_event(scor
     assert "swath_km2" in header and "unverifiable_km2" in header
     no_non_event = (table["false_alarms"] + table["correct_negatives"]) == 0
     assert ("no non-event" in out) == bool(no_non_event.any())
+
+
+@pytest.mark.parametrize("radius", ["0", "20"])
+def test_score_command_accepts_the_two_ends_of_the_radius_range(score_env, radius):
+    tmp_path, serve = score_env
+    _write_swath_file(tmp_path / "swaths", DAY_A)
+    serve({DAY_A: _spc_csv()})
+
+    assert main(["score", "2024-05-28", "--radius-km", radius]) == 0
+
+    meta = pq.read_schema(tmp_path / "scores" / "scores-2024-05-28.parquet").metadata
+    assert meta[b"radius_km"] == radius.encode()
+
+
+def test_in_domain_excludes_a_report_at_exactly_the_radius_plus_one_cell(monkeypatch):
+    # 5 km radius and one 1000 m cell: 6000 m from the edge is still outside
+    monkeypatch.setattr(score, "edge_m", lambda reports: pd.Series([6000.0, 6000.001]))
+
+    assert in_domain(_paper_reports(), 5).tolist() == [False, True]

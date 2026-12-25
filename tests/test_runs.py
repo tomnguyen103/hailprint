@@ -19,7 +19,8 @@ def _warnings(directory: Path, storm_date: date, rows: int) -> Path:
 
 
 def _internet(directory: Path, storm_date: date, *, ratio: bool) -> Path:
-    frame = pd.DataFrame({"ratio": [1.0]}) if ratio else pd.DataFrame({"ratio": [float("nan")] * 3})
+    values = [1.0 if ratio else float("nan")] * len(impact.METRO_FIPS)
+    frame = pd.DataFrame({"fips": list(impact.METRO_FIPS), "ratio": values})
     return files.write_atomic(frame, directory / internet.file_name(storm_date), internet.METADATA)
 
 
@@ -181,3 +182,17 @@ def test_a_no_source_error_leaves_the_loop_at_once(capsys):
 
     assert seen == DAYS[:2]
     assert capsys.readouterr().err == ""
+
+
+@pytest.mark.parametrize(
+    ("age_days", "settled"), [(candidates.FRESH_DAYS, False), (candidates.FRESH_DAYS + 1, True)]
+)
+def test_a_file_with_a_county_without_a_ratio_settles_only_after_fresh_days(
+    tmp_path, age_days, settled
+):
+    storm_date = NOW.date() - timedelta(days=age_days)
+    values = [1.0] + [float("nan")] * (len(impact.METRO_FIPS) - 1)
+    frame = pd.DataFrame({"fips": list(impact.METRO_FIPS), "ratio": values})
+    files.write_atomic(frame, tmp_path / internet.file_name(storm_date), internet.METADATA)
+
+    assert runs.internet_settled(tmp_path, storm_date, NOW) is settled

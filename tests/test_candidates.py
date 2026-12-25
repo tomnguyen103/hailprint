@@ -2,6 +2,7 @@ import http.client
 import io
 import urllib.error
 import urllib.request
+import zipfile
 from contextlib import contextmanager
 from datetime import date, time, timedelta
 from email.message import Message as EmailMessage
@@ -170,6 +171,24 @@ def test_fetch_database_wraps_a_short_read(tmp_path, monkeypatch):
         candidates.fetch_database(path)
 
     assert list(path.parent.glob("*.tmp")) == []
+
+
+@pytest.mark.parametrize("fault", ["member", "encrypted flag"])
+def test_fetch_database_fetches_again_a_corrupt_cached_zip(tmp_path, monkeypatch, fault):
+    good = io.BytesIO()
+    with zipfile.ZipFile(good, "w", zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr("wcm.csv", "".join(f"{i},{i * i}\n" for i in range(2000)))
+    raw = good.getvalue()
+    bad = bytearray(raw)
+    if fault == "member":
+        bad[200:300] = bytes(100)
+    else:
+        bad[raw.index(b"PK\x01\x02") + 8] |= 1  # a flag bit of the central directory
+    path = tmp_path / "hail.csv.zip"
+    path.write_bytes(bad)
+    monkeypatch.setattr(urllib.request, "urlopen", _fake_urlopen(raw))
+
+    assert candidates.fetch_database(path).read_bytes() == raw
 
 
 @needs_wcm
@@ -598,6 +617,17 @@ def test_wcm_zip_rejects_oversized_uncompressed_entry(tmp_path, monkeypatch):
         _harris_days(path)
 
 
+def test_an_oversized_cached_zip_is_refused_before_its_full_read(tmp_path, monkeypatch):
+    path = _wcm_csv(tmp_path)
+    raw = path.read_bytes()
+    monkeypatch.setattr(candidates, "MAX_WCM_UNCOMPRESSED_BYTES", 10)
+    monkeypatch.setattr(zipfile.ZipFile, "testzip", lambda self: pytest.fail("a full read"))
+    monkeypatch.setattr(urllib.request, "urlopen", _fake_urlopen(raw))
+
+    with pytest.raises(RuntimeError, match="zip uncompressed size exceeds 10 bytes"):
+        candidates.fetch_database(path)
+
+
 def test_wcm_chunk_selection_handles_unsorted_dates_midnight_rollovers_nulls_and_non_iso(
     tmp_path, monkeypatch
 ):
@@ -751,3 +781,23 @@ def test_read_failures_is_empty_for_an_unreadable_file(tmp_path, text):
 
     assert candidates.read_failures(path) == {}
     assert candidates.read_failures(tmp_path / "absent.json") == {}
+
+
+@pytest.mark.parametrize("text", ["{not json", '{"2026-01-09": 1}', "[1]", '["2026-13-01"]'])
+def test_a_bad_skipped_days_file_gives_no_day_and_one_line_that_names_it(tmp_path, capsys, text):
+    path = tmp_path / candidates.SKIPPED_FILE
+    path.write_text(text, encoding="utf-8")
+
+    assert candidates.read_skipped(path) == set()
+
+    [line] = capsys.readouterr().err.splitlines()
+    assert str(path) in line
+
+
+def test_fetch_database_replaces_a_cut_cached_zip(tmp_path, monkeypatch):
+    whole = _wcm_csv(tmp_path).read_bytes()
+    path = tmp_path / "cache.zip"
+    path.write_bytes(whole[: len(whole) // 2])
+    monkeypatch.setattr(urllib.request, "urlopen", _fake_urlopen(whole))
+
+    assert candidates.fetch_database(path).read_bytes() == whole
