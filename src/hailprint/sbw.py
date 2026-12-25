@@ -111,8 +111,8 @@ def parse(text: str, storm_date: date) -> gpd.GeoDataFrame:
             errors="coerce",
             format="mixed",
         )
-        # a row without two readable times still reaches the checks below
-        if pd.notna(begins) and pd.notna(ends) and (begins >= end or ends <= start):
+        # NaT compares false, so a row without two readable times in order reaches the checks below
+        if begins < ends and (begins >= end or ends <= start):
             continue
         eventid = props.get("eventid")
         geometry = feature.get("geometry")

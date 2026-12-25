@@ -336,7 +336,10 @@ def test_parse_raises_for_a_kept_type_whose_time_is_a_number(key):
         sbw.parse(_with_101(**{key: 1716930000}), STORM_DATE)
 
 
-@pytest.mark.parametrize("end", ["2024-05-28T21:00:00Z", "2024-05-28T20:00:00Z"])
+# the live feed holds HGX rows of 2020 whose end is in 2003, outside each window
+@pytest.mark.parametrize(
+    "end", ["2024-05-28T21:00:00Z", "2024-05-28T20:00:00Z", "2003-07-16T00:00:00Z"]
+)
 def test_parse_raises_for_a_warning_that_ends_at_or_before_its_begin(end):
     with pytest.raises(ValueError, match=r"warning 101 has a malformed value"):
         sbw.parse(_with_101(utc_polygon_end=end), STORM_DATE)
@@ -372,7 +375,7 @@ def test_parse_raises_for_an_empty_geometry(geometry):
 def test_parse_never_fails_on_a_property_of_a_warning_outside_the_metro():
     document = feed()
     far = next(f for f in document["features"] if f["properties"]["eventid"] == 106)
-    far["properties"].update(event_label=None, eventid="x", utc_polygon_end=5)
+    far["properties"].update(event_label=None, eventid="x")
     del far["properties"]["product_id"]
 
     assert sbw.parse(json.dumps(document), STORM_DATE)["eventid"].tolist() == KEPT

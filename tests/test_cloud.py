@@ -1796,9 +1796,10 @@ def test_upload_uses_the_first_client_when_the_second_build_fails(
 
     assert rc == 0
     assert ("hailprint-public", "storms/2024-05-28/swath.geojson") in first.objects
-    err = capsys.readouterr().err + capsys.readouterr().out
-    assert "RuntimeError" in err
-    assert "ref.supabase.co" not in err
+    captured = capsys.readouterr()
+    printed = captured.err + captured.out
+    assert "RuntimeError" in printed
+    assert "ref.supabase.co" not in printed
 
 
 def test_run_cloud_nightly_through_the_real_cli_writes_only_under_its_root(
