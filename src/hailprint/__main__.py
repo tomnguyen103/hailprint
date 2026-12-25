@@ -433,7 +433,7 @@ def warn_days(storm_dates: list[date], missing: bool = False) -> list[Path]:
         print(f"{storm_date}: {len(frame)} warnings")
         return True
 
-    tally = runs.run_dates(storm_dates, build, errors=(RuntimeError, ValueError))
+    tally = runs.run_dates(storm_dates, build, errors=(RuntimeError, *runs.UNREADABLE))
     if tally.failed:
         raise ValueError(f"warnings failed for: {', '.join(d.isoformat() for d in tally.failed)}")
     return written
@@ -495,7 +495,7 @@ def power_days(storm_dates: list[date], missing: bool = False) -> list[Path]:
         return True
 
     try:
-        tally = runs.run_dates(storm_dates, build, errors=(RuntimeError, ValueError, OSError))
+        tally = runs.run_dates(storm_dates, build, errors=(RuntimeError, *runs.UNREADABLE))
     except runs.NoSource as exc:
         raise ValueError(str(exc)) from None
     skipped = len(tally.skipped)
@@ -557,7 +557,7 @@ def internet_days(storm_dates: list[date], missing: bool = False) -> list[Path]:
         print(f"{storm_date}: {frame['ratio'].count()} of {len(frame)} county steps have a ratio")
         return True
 
-    tally = runs.run_dates(storm_dates, build, errors=(RuntimeError, ValueError, OSError))
+    tally = runs.run_dates(storm_dates, build, errors=(RuntimeError, *runs.UNREADABLE))
     if tally.failed:
         raise ValueError(f"internet failed for: {', '.join(d.isoformat() for d in tally.failed)}")
     return written

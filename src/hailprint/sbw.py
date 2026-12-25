@@ -106,6 +106,8 @@ def parse(text: str, storm_date: date) -> gpd.GeoDataFrame:
         try:
             row = {key: props[FEED_KEY.get(key, key)] for key in ALLOWED}
             row["eventid"] = int(row["eventid"])
+            if not -(2**63) <= row["eventid"] < 2**63:
+                raise ValueError("eventid is outside int64")
             row["polygon_begin"] = pd.to_datetime(row["polygon_begin"], utc=True)
             row["polygon_end"] = pd.to_datetime(row["polygon_end"], utc=True)
             if pd.isna(row["polygon_begin"]) or pd.isna(row["polygon_end"]):
@@ -124,7 +126,14 @@ def parse(text: str, storm_date: date) -> gpd.GeoDataFrame:
                 continue
             row["geometry"] = polygons[0] if len(polygons) == 1 else shapely.MultiPolygon(polygons)
             reaches = row["geometry"].intersects(metro)
-        except (ShapelyError, TypeError, ValueError, KeyError, AttributeError) as exc:
+        except (
+            ShapelyError,
+            TypeError,
+            ValueError,
+            KeyError,
+            AttributeError,
+            OverflowError,
+        ) as exc:
             raise ValueError(
                 f"warning {_show(eventid)} has a malformed value: {_clip(str(exc))}"
             ) from exc
