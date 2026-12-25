@@ -46,7 +46,7 @@ import type {
   WarningsFile,
 } from "../data/types";
 import { clearFileCache } from "../state/pairs-all";
-import { getPinState, resetPinStore, setPinRadiusKm, setPresetPin } from "../state/pin";
+import { clearPin, getPinState, resetPinStore, setPinRadiusKm, setPresetPin } from "../state/pin";
 import { MapPane } from "../storms/map-pane";
 import { LiveMap } from "../storms/map/live-map";
 import { Inspector, InspectorView } from "../storms/map/inspector";
@@ -642,6 +642,48 @@ describe("PointCheck workbench (US-04.1, US-04.2, US-04.4)", () => {
     expect(fitCalls).toHaveLength(0);
     await show("2026-12-22T14:00:00Z", "2024-05-16");
     expect(fitCalls).toHaveLength(1);
+  });
+
+  it("keeps the MapPane camera and the pick when the pin clears (US-04.1)", async () => {
+    setPresetPin("memorial");
+    const host = makeFakeElement("div");
+    const show = async () => {
+      for (let i = 0; i < 2; i++) {
+        await act(() =>
+          render(
+            h(MapPane, {
+              storm: stormRow,
+              reports: { status: "ready", data: reportsFixture, retry: () => {} },
+              power: { status: "ready", data: powerFixture },
+              internet: { status: "ready", data: internetFixture },
+              step: 46,
+              onStep: () => {},
+              fips: "48201",
+              onCounty: () => {},
+            }),
+            host as unknown as HTMLElement,
+          ),
+        );
+        await act(async () => void (await vi.advanceTimersByTimeAsync(50)));
+      }
+    };
+    await show();
+    expect(domText(host)).toContain("Open in Point check");
+    fitCalls.length = 0;
+    await act(() => {
+      clearPin();
+    });
+    await show();
+    expect(fitCalls).toHaveLength(0);
+    expect(domText(host)).toContain("Open in Point check");
+  });
+
+  it("offers a minus on the longitude keypad and keeps decimal for latitude (US-04.3)", async () => {
+    const host = makeFakeElement("div");
+    await act(() => render(h(PointCheck, { index: indexFixture }), host as unknown as HTMLElement));
+    const input = (name: string) => findDomNodes(host, (n) => n.tagName === "INPUT" && n["name"] === name)[0]!;
+    expect(input("latitude")["inputMode"]).toBe("decimal");
+    expect(input("longitude")["inputMode"]).toBeUndefined();
   });
 
   it("fits the live map when a swath appears and not on each refresh", async () => {
