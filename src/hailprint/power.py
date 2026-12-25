@@ -35,6 +35,8 @@ COLUMNS = ("fips_code", "customers_out", "run_start_time")
 READ_COLUMNS = (*COLUMNS, "sum")
 CHUNK_ROWS = 500_000  # rows per pandas chunk: the whole year CSV never sits in memory
 METADATA = {"source": "eaglei", "product": "customers-out"}
+# An ODIN power file without this key has null where a snapshot found no incident: it is rebuilt.
+GAP_RULE = {"gap_rule": "snapshot"}
 
 
 def file_name(year: int) -> str:
@@ -149,16 +151,15 @@ def derive_odin(frame: pd.DataFrame, storm_date: date) -> tuple[pd.DataFrame, li
     """Return the impact window from ODIN rows, and the utility names that appear in it.
 
     `frame` holds `slot_utc`, `fips`, `utility`, and `customers_out` (the ODIN day files).
-    A step is the sum over utilities at the slot equal to the step start. A step with no
-    snapshot is null. A county with no incident in any snapshot of the window is null at every
-    step: ODIN cannot show that its utility reports to ODIN.
+    A step is the sum over utilities at the slot equal to the step start. A county with no
+    incident has a 0 row, so its step is 0. A step with no snapshot row is null: there was no
+    snapshot, or the snapshot dropped the county.
     """
     steps = impact.steps(storm_date)
     slot = frame["slot_utc"].dt.as_unit(steps.unit)
     rows = frame.assign(slot_utc=slot).loc[slot.isin(steps)]
     incidents = rows.loc[rows["utility"] != odin.NO_INCIDENT]
     totals = rows.groupby(["fips", "slot_utc"])["customers_out"].sum()
-    totals = totals[totals.index.get_level_values("fips").isin(set(incidents["fips"]))]
     totals.index = totals.index.set_names(["fips", "step_utc"])
     grid = pd.MultiIndex.from_product(
         [sorted(impact.METRO_FIPS), steps], names=["fips", "step_utc"]
@@ -167,20 +168,31 @@ def derive_odin(frame: pd.DataFrame, storm_date: date) -> tuple[pd.DataFrame, li
     return day, sorted(set(incidents["utility"]))
 
 
+def eaglei_window(storm_date: date, eaglei_dir: Path) -> pd.DataFrame | None:
+    """The EAGLE-I frame of the window, or None when EAGLE-I does not cover it.
+
+    It covers the window when every year file exists and a row of the window holds a value.
+    """
+    paths = [eaglei_dir / file_name(year) for year in years_of(storm_date)]
+    if not all(path.exists() for path in paths):
+        return None
+    frames = [pd.read_parquet(path) for path in paths]
+    day = derive(pd.concat(frames, ignore_index=True), storm_date)
+    return day if bool(day["customers_out"].notna().any()) else None
+
+
 def build(
     storm_date: date, eaglei_dir: Path, odin_dir: Path
 ) -> tuple[pd.DataFrame, dict[str, str]] | None:
     """Return the power frame of the window and the metadata of its file, or None.
 
-    A window whose every year has an EAGLE-I file reads EAGLE-I. Any other window reads the ODIN
-    day files and lists the utilities in the metadata. One file never mixes the two sources.
-    None means no source covers the window: no ODIN incident falls inside it, so every step
-    would be null.
+    A window that EAGLE-I covers reads EAGLE-I. Any other window reads the ODIN day files and
+    lists the utilities with an incident in the metadata. One file never mixes the two sources.
+    None means no source covers the window: every step would be null.
     """
-    paths = [eaglei_dir / file_name(year) for year in years_of(storm_date)]
-    if all(path.exists() for path in paths):
-        frames = [pd.read_parquet(path) for path in paths]
-        return derive(pd.concat(frames, ignore_index=True), storm_date), METADATA
+    covered = eaglei_window(storm_date, eaglei_dir)
+    if covered is not None:
+        return covered, METADATA
     start, _ = impact.window(storm_date)
     last = start + (impact.STEPS - 1) * impact.STEP
     days = [start.date() + timedelta(days=n) for n in range((last.date() - start.date()).days + 1)]
@@ -189,9 +201,9 @@ def build(
     if not frames:
         return None
     day, utilities = derive_odin(pd.concat(frames, ignore_index=True), storm_date)
-    if not utilities:
+    if bool(day["customers_out"].isna().all()):
         return None
-    return day, {**odin.METADATA, "utilities": json.dumps(utilities)}
+    return day, {**odin.METADATA, **GAP_RULE, "utilities": json.dumps(utilities)}
 
 
 def file_source(path: Path) -> str | None:

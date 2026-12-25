@@ -1,6 +1,7 @@
 """EAGLE-I ingest and the power window: `read_eaglei`, `derive`, and the real 2024 file."""
 
 import io
+import json
 from datetime import date
 from pathlib import Path
 
@@ -364,6 +365,7 @@ def test_a_window_without_an_eaglei_file_reads_the_odin_day_files_and_lists_the_
         "source": "odin",
         "product": "odin-real-time-outages-county",
         "utilities": '["CENTERPOINT ENERGY"]',
+        "gap_rule": "snapshot",
     }
     assert list(frame.columns) == ["fips", "step_utc", "customers_out"]
     assert len(frame) == 8 * 192
@@ -374,7 +376,7 @@ def test_a_window_without_an_eaglei_file_reads_the_odin_day_files_and_lists_the_
     assert harris.notna().sum() == 2
 
 
-def test_a_county_with_no_incident_in_the_window_is_null_at_all_192_steps(tmp_path):
+def test_a_step_with_a_snapshot_and_no_incident_is_0_and_a_step_with_no_snapshot_is_null(tmp_path):
     _write_odin(
         tmp_path / "o",
         "2024-05-28",
@@ -385,8 +387,51 @@ def test_a_county_with_no_incident_in_the_window_is_null_at_all_192_steps(tmp_pa
 
     frame, _ = power.build(STORM, tmp_path / "e", tmp_path / "o")
 
-    liberty = frame.loc[frame["fips"] == LIBERTY, "customers_out"]
-    assert len(liberty) == 192 and liberty.isna().all()
+    liberty = frame.loc[frame["fips"] == LIBERTY].set_index("step_utc")["customers_out"]
+    assert liberty.dropna().to_dict() == {
+        _at("2024-05-28 14:00"): 0,
+        _at("2024-05-28 14:15"): 0,
+    }
+
+
+def test_a_window_with_snapshots_and_no_incident_is_an_odin_file_of_zeros(tmp_path):
+    _write_odin(tmp_path / "o", "2024-05-28", ("2024-05-28 14:00", HARRIS, odin.NO_INCIDENT, 0))
+
+    frame, metadata = power.build(STORM, tmp_path / "e", tmp_path / "o")
+
+    assert frame["customers_out"].dropna().tolist() == [0]
+    assert (metadata["source"], metadata["utilities"]) == ("odin", "[]")
+
+
+def test_a_county_that_the_snapshot_dropped_for_a_null_sum_stays_null(tmp_path):
+    answer = {
+        "total_count": 1,
+        "results": [{"communitydescriptor": LIBERTY, "name": CENTERPOINT, "customers_out": None}],
+    }
+    fresh = odin.snapshot(json.dumps(answer), _at("2024-05-28 14:00"))
+    files.write_atomic(fresh, tmp_path / "o" / "odin-2024-05-28.parquet", odin.METADATA)
+
+    frame, _ = power.build(STORM, tmp_path / "e", tmp_path / "o")
+
+    at_slot = frame.loc[frame["step_utc"] == _at("2024-05-28 14:00")].set_index("fips")
+    assert pd.isna(at_slot.loc[LIBERTY, "customers_out"])
+    assert at_slot.loc[HARRIS, "customers_out"] == 0
+
+
+def test_an_eaglei_year_with_no_value_in_the_window_leaves_the_window_to_odin(tmp_path):
+    _write_eaglei(
+        tmp_path / "e",
+        2024,
+        (HARRIS, "2024-05-01 00:00", 7),
+        (HARRIS, "2024-05-28 20:00", None),
+    )
+    assert power.build(STORM, tmp_path / "e", tmp_path / "o") is None
+    _write_odin(tmp_path / "o", "2024-05-28", ("2024-05-28 14:00", HARRIS, CENTERPOINT, 3))
+
+    frame, metadata = power.build(STORM, tmp_path / "e", tmp_path / "o")
+
+    assert metadata["source"] == "odin"
+    assert _harris(frame).dropna().tolist() == [3]
 
 
 def test_odin_sums_the_utilities_of_a_county_at_one_slot(tmp_path):
